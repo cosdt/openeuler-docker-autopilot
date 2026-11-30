@@ -200,8 +200,14 @@ _SHORT_HASH_RE = re.compile(r"^[0-9a-fA-F]{7,11}$")
 
 
 def _dockerfile_has_version(text: str, version: str) -> bool:
+    # 版本来自上游 tag 时可能自带 v 前缀（如 Gradle 的 v9.9.3），而 Dockerfile
+    # 的 ARG、下载路径、安装目录通常不带 v。统一剥掉再用可选的 v? 匹配，
+    # 否则会拼成 vv?9.9.3，只认带 v 的写法。
+    probe = version
+    if len(version) > 1 and version[0] in {"v", "V"}:
+        probe = version[1:]
     pattern = re.compile(
-        rf"(?<![0-9A-Za-z])v?{re.escape(version)}(?![0-9A-Za-z])",
+        rf"(?<![0-9A-Za-z])v?{re.escape(probe)}(?![0-9A-Za-z])",
         re.IGNORECASE,
     )
     if pattern.search(text) is not None:

@@ -340,6 +340,26 @@ class CheckDockerfileTest(unittest.TestCase):
         findings = version_upgrade.check_dockerfile("FROM x\nARG VERSION=2.1.0\n", "2.2.0")
         self.assertTrue(any("2.2.0" in item for item in findings))
 
+    def test_accepts_bare_dockerfile_when_target_version_has_v_prefix(self) -> None:
+        # Gradle 的 release tag 是 v9.9.3，但 ARG 与下载路径写 9.9.3。
+        self.assertEqual(
+            version_upgrade.check_dockerfile(
+                _new_dockerfile("9.9.3"), "v9.9.3"
+            ),
+            [],
+        )
+        self.assertEqual(
+            version_upgrade.check_dockerfile(
+                "FROM x\nARG VERSION=v9.9.3\n", "v9.9.3"
+            ),
+            [],
+        )
+        self.assertTrue(
+            version_upgrade.check_dockerfile(
+                "FROM x\nARG VERSION=9.9.2\n", "v9.9.3"
+            )
+        )
+
     def test_accepts_full_hash_when_naming_uses_short_hash(self) -> None:
         full = "fb32cae86117254cb27c4695e6aa77299724d62d"
 
