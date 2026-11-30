@@ -63,6 +63,26 @@ main() {
 main "$@"
 """
 
+_NO_VERSION_SCRIPT = """#!/bin/bash
+# KunpengTest: version-evidence=upstream
+
+: "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
+
+test_frontend() {
+    local status
+    status="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)"
+    if [ "${status}" = "200" ]; then
+        echo "PASS: frontend served HTTP 200"
+        return 0
+    fi
+    echo "FAIL: frontend returned ${status}"
+    return 1
+}
+
+main() { test_frontend; }
+main "$@"
+"""
+
 
 def _write_script(tmp_path: Path, content: str, *, executable: bool = True) -> Path:
     path = tmp_path / "test.sh"
@@ -217,6 +237,51 @@ class CheckTestScriptTest(unittest.TestCase):
             path = _write_script(Path(tmp), script)
             self.assertIn(
                 "kunpeng.expected_version_not_asserted",
+                _codes(check_test_script(path)),
+            )
+
+    def test_upstream_version_evidence_allows_functional_only_script(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_script(Path(tmp), _NO_VERSION_SCRIPT)
+            self.assertEqual(check_test_script(path), [])
+
+    def test_functional_only_script_without_upstream_marker_is_flagged(self) -> None:
+        import tempfile
+
+        script = _NO_VERSION_SCRIPT.replace(
+            "# KunpengTest: version-evidence=upstream\n", ""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_script(Path(tmp), script)
+            self.assertIn(
+                "kunpeng.expected_version_not_asserted",
+                _codes(check_test_script(path)),
+            )
+
+    def test_upstream_marker_does_not_allow_ci_tag_self_check(self) -> None:
+        import tempfile
+
+        script = _NO_VERSION_SCRIPT.replace(
+            "test_frontend() {",
+            """test_version() {
+    local tag_version
+    tag_version="${DOCKER_TAG%%-*}"
+    if [ "${tag_version}" = "${EXPECTED_VERSION}" ]; then
+        echo "PASS: tag version"
+        return 0
+    fi
+    echo "FAIL: unexpected tag"
+    return 1
+}
+
+test_frontend() {""",
+        ).replace("main() { test_frontend; }", "main() { test_version; test_frontend; }")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_script(Path(tmp), script)
+            self.assertIn(
+                "kunpeng.expected_version_from_ci_tag",
                 _codes(check_test_script(path)),
             )
 

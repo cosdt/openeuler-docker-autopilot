@@ -84,6 +84,12 @@ _VERSION_ALIAS_RE = re.compile(
     r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)="
     r"\"?\$\{?EXPECTED_VERSION\b"
 )
+# 无独立版本证据的应用可显式声明由流水线根据上游 tag / commit / 制品证据核对版本。
+# 该标记只豁免“必须有精确版本断言”，不允许借它用 DOCKER_TAG 等自我声明伪造版本检查。
+_UPSTREAM_VERSION_EVIDENCE_RE = re.compile(
+    r"^#\s*KunpengTest:\s*version-evidence=upstream\s*$",
+    re.MULTILINE,
+)
 # 可接受的「真实版本来源」：软件自身输出或发行包元数据。
 # CI 注入的 DOCKER_TAG 是镜像 tag，不是软件输出，不能拿来和 EXPECTED_VERSION 自证。
 _SOFTWARE_VERSION_SOURCE_RES = (
@@ -332,7 +338,7 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
             _finding(
                 "kunpeng.expected_version_missing",
                 "EXPECTED_VERSION is never referenced: the CI injects it and "
-                "the script must assert the exact version",
+                "the script must guard it as required",
             )
         )
     elif not any(guard.search(text) for guard in _VERSION_GUARD_RES):
@@ -346,16 +352,19 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
         )
     if _EXPECTED_VERSION_RE.search(text):
         if not _asserts_expected_version(text):
-            findings.append(
-                _finding(
-                    "kunpeng.expected_version_not_asserted",
-                    "EXPECTED_VERSION is only guarded, never compared with the "
-                    "actual software output: the test must assert the exact "
-                    "version, e.g. [ \"${out}\" = \"${EXPECTED_VERSION}\" ]; "
-                    "if the tool has no --version, read the package metadata "
-                    "(importlib.metadata.version / pip show / rpm -q)",
+            if not _UPSTREAM_VERSION_EVIDENCE_RE.search(text):
+                findings.append(
+                    _finding(
+                        "kunpeng.expected_version_not_asserted",
+                        "EXPECTED_VERSION is only guarded, never compared with "
+                        "the actual software output: assert the exact version, "
+                        "e.g. [ \"${out}\" = \"${EXPECTED_VERSION}\" ], or read "
+                        "package metadata (importlib.metadata / pip show / rpm "
+                        "-q). If the application has no independent version "
+                        "source, add '# KunpengTest: version-evidence=upstream' "
+                        "and keep real functional assertions instead",
+                    )
                 )
-            )
         elif (
             _compares_ci_tag_version(text)
             and not _has_software_version_source(text)

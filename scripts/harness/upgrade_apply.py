@@ -221,7 +221,10 @@ def _repair_existing_test_script(
         "- 只允许修改该文件；不得新建、修改或删除其它任何文件。\n"
         "- 保留原脚本已有的测试用例覆盖与命令，不要整体重写成无关测试。\n"
         "- 删除 `set -e` / `set -o errexit`，失败分支自己收集并输出 FAIL。\n"
-        "- 必须保留 EXPECTED_VERSION 守卫，并新增与实际输出比较的精确断言。\n"
+        "- 必须保留 EXPECTED_VERSION 守卫；有真实版本输出或发行包元数据时，"
+        "新增与实际输出比较的精确断言。没有独立版本证据时，按 testgen-creator.md "
+        "使用 `# KunpengTest: version-evidence=upstream` 并保留真实功能断言，"
+        "不得用 DOCKER_TAG、镜像 label 或构建期 VERSION 文件自证版本。\n"
         "\n## 当前脚本\n\n```bash\n"
         + original
         + "\n```\n\n## 静态契约违规（必须逐条修复）\n\n"
