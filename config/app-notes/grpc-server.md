@@ -32,3 +32,9 @@ app: grpc-server
 ## 验证
 - tests/test.sh 用 EXPECTED_VERSION 比对 `installDist` 产出的 `grpc-core-*.jar` 版本，并跑 hello-world 回环；因此镜像产出的 jar 版本必须与目标 grpc-java tag 严格一致。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:1.86.0/24.03-lts-sp4 -->
+## 自动沉淀：1.86.0 / 24.03-lts-sp4
+
+grpc-java v1.86.0 tag 存在（commit 184e6fa81a68c）。该 tag 的 build.gradle 与 examples/build.gradle 仍显式声明 sourceCompatibility/targetCompatibility = JavaVersion.VERSION_1_8，Gradle wrapper 为 8.14.6，使用 dnf 的 java-1.8.0-openjdk 即可完成 installDist 构建，无需升级 JDK。
+<!-- /oe-app-note:auto -->
