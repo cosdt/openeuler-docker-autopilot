@@ -77,7 +77,7 @@ _TITLE_RE = re.compile(
 )
 _UPGRADE_TITLE_RE = re.compile(
     r"^\s*【自动升级需求】\s*upgrade\s+"
-    r"(?P<app>\S+)\s+to\s+(?P<version>\S+)\s+"
+    r"(?P<app>.+?)\s+to\s+(?P<version>\S+)\s+"
     r"on\s+openEuler\s+(?P<os_version>\d{2}\.\d{2}"
     r"(?:-lts)?(?:-sp\d+)?)\s*$",
     re.IGNORECASE,
@@ -86,7 +86,9 @@ _FENCED_JSON_RE = re.compile(
     r"```(?:json)?\s*(?P<payload>.*?)\s*```",
     re.IGNORECASE | re.DOTALL,
 )
-_APP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# 标题里的 app 是软件清单里的展示名（如 ``.NET Core`` / ``Spring Boot``），
+# 允许空格、点号等字符；目录名由清单的 ``docker.app`` 决定，不直接用这里。
+_APP_NAME_RE = re.compile(r"^[A-Za-z0-9.][A-Za-z0-9 ._+\-]*$")
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 _TAG_VERSION_RE = re.compile(
     r"(?<!\d)(\d+(?:\.\d+)+(?:[A-Za-z][A-Za-z0-9]*)?"
