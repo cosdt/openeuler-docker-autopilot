@@ -1,5 +1,5 @@
 <!-- oe-app-note:auto:0.4.1/24.03-lts-sp4 -->
 ## 自动沉淀：0.4.1 / 24.03-lts-sp4
 
-DeathStarBench 仓库的 release tag 统一以 socialNetwork-* 命名（如 socialNetwork-0.4.1），但同一 tag 下包含 hotelReservation、socialNetwork、mediaMicroservices 等多个微服务应用；hotelReservation 是独立 Go module（go 1.18），自带 vendor/ 与 cmd/{attractions,frontend,geo,profile,rate,recommendation,reservation,review,search,user}，用 `GOARCH=<arch> GOBIN=/usr/local/bin go install -mod=vendor ./cmd/...` 可一次性产出全部服务二进制。注意 frontend 的 main 启动时强读 ./config.json（os.Open 失败后后续 jsonFile.Close() 会 nil 引用 panic），镜像未内置 config.json，必须运行时挂载（见 doc/image-info.yml 用法）。
+本应用通过下载 go1.21.13 预编译二进制 tarball（golang.google.cn）作为构建工具链，且构建后未删除 /usr/local/go，导致最终镜像保留完整 Go 工具链（运行期不依赖）。后续如需瘦身，可改用 dnf 安装 openEuler 的 golang 包，或在构建完成后 rm -rf /usr/local/go（服务二进制已装至 /usr/local/bin）；同时 frontend 的 config.json 必须运行时挂载，否则默认 CMD 立即 panic。
 <!-- /oe-app-note:auto -->
