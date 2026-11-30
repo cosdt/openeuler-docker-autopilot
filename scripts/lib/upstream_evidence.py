@@ -286,7 +286,7 @@ def render_markdown(evidence: dict[str, Any] | None) -> str:
         lines.append(f"- 看板获取时间：{evidence['fetched_at']}")
     lines.append(
         "- 看板采集证据："
-        + (f"{len(collector)} 条（见下）" if collector else "本次未返回（看板未提供或抓取失败）")
+        + (f"{len(collector)} 条（见下）" if collector else "本次未返回（看板未提供）")
     )
 
     if probe_result:
@@ -327,7 +327,7 @@ def _render_manual_markdown(evidence: dict[str, Any]) -> str:
         lines.append(f"- 上游 tag：`{evidence['tag']}`")
     if evidence.get("repo_url"):
         lines.append(f"- 上游仓库：{evidence['repo_url']}")
-    lines.append("- 来源：清单手动提供（未查询看板）")
+    lines.append("- 来源：清单手动提供")
     lines += [
         "",
         "> 版本由人工提供，是否可用以双架构原生构建 + 功能测试结果为准。",
