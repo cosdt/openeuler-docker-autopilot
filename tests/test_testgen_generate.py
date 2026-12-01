@@ -93,42 +93,19 @@ def _script_writer(scripts: list[str]):
     return fake_run_agent
 
 
-class AppendBlankLineTest(unittest.TestCase):
-    def test_appends_single_blank_line(self) -> None:
+class MinimalScriptTest(unittest.TestCase):
+    def test_fallback_script_satisfies_the_contract(self) -> None:
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "Dockerfile"
-            path.write_bytes(b"FROM x\nEXPOSE 80\n")
-            self.assertTrue(testgen_generate.append_blank_line(path))
-            self.assertEqual(path.read_bytes(), b"FROM x\nEXPOSE 80\n\n")
-
-    def test_idempotent_when_blank_line_exists(self) -> None:
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "Dockerfile"
-            path.write_bytes(b"FROM x\n\n")
-            self.assertFalse(testgen_generate.append_blank_line(path))
-            self.assertEqual(path.read_bytes(), b"FROM x\n\n")
-
-    def test_normalizes_missing_trailing_newline(self) -> None:
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "Dockerfile"
-            path.write_bytes(b"FROM x")
-            self.assertTrue(testgen_generate.append_blank_line(path))
-            self.assertEqual(path.read_bytes(), b"FROM x\n\n")
-
-    def test_preserves_crlf(self) -> None:
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "Dockerfile"
-            path.write_bytes(b"FROM x\r\nEXPOSE 80\r\n")
-            self.assertTrue(testgen_generate.append_blank_line(path))
-            self.assertEqual(path.read_bytes(), b"FROM x\r\nEXPOSE 80\r\n\r\n")
+            path = Path(tmp) / "test.sh"
+            path.write_text(
+                testgen_generate.minimal_test_script(),
+                encoding="utf-8",
+                newline="\n",
+            )
+            path.chmod(0o755)
+            self.assertEqual(check_test_script(path), [])
 
 
 class BuildPromptTest(unittest.TestCase):
@@ -277,6 +254,26 @@ class GenerateTestScriptTest(unittest.TestCase):
             self.assertEqual(agent.call_count, 3)
             self.assertTrue(any(f["code"] == "kunpeng.set_e" for f in findings))
 
+    def test_zero_budget_returns_timeout_without_running_agent(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_target_repo(Path(tmp))
+            with mock.patch.object(testgen_generate, "run_agent") as agent:
+                findings = testgen_generate.generate_test_script(
+                    repo_dir=repo,
+                    app="myapp",
+                    domain="Database",
+                    dockerfile_rel="Database/myapp/2.0.0/24.03-lts-sp4/Dockerfile",
+                    source_url="",
+                    latest_version="2.0.0",
+                    api_key="key",
+                    executable=Path("/fake/opencode"),
+                    timeout=0,
+                )
+            self.assertEqual(agent.call_count, 0)
+            self.assertEqual(findings[0]["code"], "kunpeng.timeout")
+
 
 class RunGenerateTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -299,7 +296,7 @@ class RunGenerateTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _full_run(self, scripts, pr_existing=None):
+    def _full_run(self, scripts, pr_existing=None, **kwargs):
         pushes: list[list[str]] = []
 
         def fake_push(repo_dir, *args, **kwargs):
@@ -310,7 +307,13 @@ class RunGenerateTest(unittest.TestCase):
 
         def fake_create(repo, head, base, title, body, token):
             created.append(
-                {"repo": repo, "head": head, "base": base, "title": title}
+                {
+                    "repo": repo,
+                    "head": head,
+                    "base": base,
+                    "title": title,
+                    "body": body,
+                }
             )
             return {"web_url": "https://gitcode.com/pr/99"}
 
@@ -329,7 +332,7 @@ class RunGenerateTest(unittest.TestCase):
                               side_effect=fake_create),
             mock.patch("shutil.which", return_value="/fake/opencode"),
         ):
-            code = testgen_generate.run_generate(dict(_ITEM))
+            code = testgen_generate.run_generate(dict(_ITEM), **kwargs)
         return {
             "code": code,
             "created": created,
@@ -344,11 +347,20 @@ class RunGenerateTest(unittest.TestCase):
         self.assertEqual(pr["repo"], "openeuler/openeuler-docker-images")
         self.assertEqual(pr["head"], "m0_fork:auto/test-script/myapp")
         self.assertEqual(pr["base"], "master")
-        # Dockerfile got its blank line
+        self.assertNotIn("Fallback", pr["body"])
+        # 目标仓 CI 直接拉最新镜像跑测试，Dockerfile 不再被改动。
         dockerfile = (
             self.repo / "Database" / "myapp" / "2.0.0" / "24.03-lts-sp4" / "Dockerfile"
         )
-        self.assertTrue(dockerfile.read_bytes().endswith(b"\n\n"))
+        self.assertEqual(
+            dockerfile.read_bytes(),
+            b"FROM openeuler/openeuler:24.03-lts-sp4\nRUN install myapp\n",
+        )
+        # 提交只包含 tests 目录，不碰 Dockerfile。
+        commit_args = [
+            push_args for push_args in result["pushes"] if push_args and push_args[0] == "add"
+        ]
+        self.assertTrue(all("Dockerfile" not in " ".join(args) for args in commit_args))
 
     def test_existing_open_pr_skips_creation(self) -> None:
         existing = {"web_url": "https://gitcode.com/pr/40"}
@@ -360,6 +372,53 @@ class RunGenerateTest(unittest.TestCase):
         self.assertEqual(result["code"], 1)
         self.assertEqual(result["created"], [])
 
+    def test_repeated_failure_falls_back_to_minimal_script(self) -> None:
+        result = self._full_run([_BAD_SCRIPT] * 3, fallback=True)
+        self.assertEqual(result["code"], 0)
+        self.assertEqual(len(result["created"]), 1)
+        self.assertIn("Fallback", result["created"][0]["body"])
+        test_path = self.repo / "Database" / "myapp" / "tests" / "test.sh"
+        self.assertEqual(
+            test_path.read_text(encoding="utf-8"),
+            testgen_generate.minimal_test_script(),
+        )
+        self.assertEqual(check_test_script(test_path), [])
+
+    def test_agent_exception_falls_back_to_minimal_script(self) -> None:
+        with (
+            mock.patch.object(
+                testgen_generate,
+                "generate_test_script",
+                side_effect=RuntimeError("agent timed out"),
+            ),
+            mock.patch.object(testgen_generate, "_git",
+                              return_value=mock.Mock(returncode=0, stdout="")),
+            mock.patch.object(testgen_generate, "find_any_pr_by_head_branch",
+                              return_value=None),
+            mock.patch.object(
+                testgen_generate,
+                "create_pull_request",
+                return_value={"web_url": "https://gitcode.com/pr/99"},
+            ),
+            mock.patch("shutil.which", return_value="/fake/opencode"),
+        ):
+            code = testgen_generate.run_generate(dict(_ITEM), fallback=True)
+        self.assertEqual(code, 0)
+        test_path = self.repo / "Database" / "myapp" / "tests" / "test.sh"
+        self.assertEqual(
+            test_path.read_text(encoding="utf-8"),
+            testgen_generate.minimal_test_script(),
+        )
+
+    def test_existing_test_script_is_not_overwritten(self) -> None:
+        test_path = self.repo / "Database" / "myapp" / "tests" / "test.sh"
+        test_path.parent.mkdir(parents=True)
+        test_path.write_text("#!/bin/bash\n", encoding="utf-8")
+        result = self._full_run([_GOOD_SCRIPT])
+        self.assertEqual(result["code"], 0)
+        self.assertEqual(result["created"], [])
+        self.assertEqual(test_path.read_text(encoding="utf-8"), "#!/bin/bash\n")
+
 
 class MainTest(unittest.TestCase):
     def test_main_parses_item_json(self) -> None:
@@ -370,7 +429,11 @@ class MainTest(unittest.TestCase):
             mock.patch.object(sys, "argv", ["prog", "--item", json.dumps(_ITEM)]),
         ):
             self.assertEqual(testgen_generate.main(), 0)
-        run.assert_called_once_with(_ITEM)
+        run.assert_called_once_with(
+            _ITEM,
+            timeout=testgen_generate.DEFAULT_AGENT_TIMEOUT,
+            fallback=False,
+        )
 
 
 if __name__ == "__main__":
