@@ -17,3 +17,9 @@ app: ansible
 
 ## 验证
 - `ansible --version`；tests/test.sh 存在时以其为准。
+
+<!-- oe-app-note:auto:2.22.1/24.03-lts-sp4 -->
+## 自动沉淀：2.22.1 / 24.03-lts-sp4
+
+ansible-core 2.22.x 的 PyPI 元数据要求 python>=3.13；openEuler 24.03-lts-sp4 的 dnf 仓库只有 python3 3.11.6（无 python3.12/3.13 包），因此必须保留源码编译 CPython 3.13.18 的方式，不能用 dnf 的 python3 替代。后续升级若 ansible-core 继续抬高 Python 下限，需同步评估更换/升级源码编译的 Python 版本及其 sha256。
+<!-- /oe-app-note:auto -->
