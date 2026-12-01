@@ -1639,7 +1639,7 @@ apps:
     domain: Others
 - name: grpc
   docker:
-    app: grpc-server
+    app: grpc
     domain: Others
   conda:
     package: libgrpc
