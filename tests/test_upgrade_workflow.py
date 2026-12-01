@@ -41,8 +41,8 @@ def test_manual_dispatch_only_app_and_version():
 def test_discover_uses_manual_versions_and_feeds_the_matrix():
     jobs = _workflow(UPGRADE)['jobs']
     assert list(jobs) == [
-        'discover', 'upgrade', 'conda-upgrade', 'create-image', 'plan-repairs',
-        'repair', 'audit', 'summary', 'finalize-issue',
+        'discover', 'upgrade', 'conda-upgrade', 'conda-cases', 'create-image',
+        'plan-repairs', 'repair', 'audit', 'summary', 'finalize-issue',
     ]
 
     scan_text = _squash(jobs['discover']['steps'])
@@ -128,6 +128,17 @@ def test_conda_updates_are_registered_through_the_reusable_workflow():
     assert 'workflow_call' in trigger
     assert trigger['workflow_call']['inputs']['items']['required'] is True
     assert trigger['workflow_call']['inputs']['runner_arch']['default'] == 'any'
+    assert trigger['workflow_call']['inputs']['cases_only']['default'] == 'false'
+
+    # 版本无法登记的包，用 cases_only 只补 tests/cases.yml
+    assert 'conda_case_backfills' in discover['outputs']
+    cases_job = data['jobs']['conda-cases']
+    assert cases_job['needs'] == 'discover'
+    assert cases_job['uses'] == './.github/workflows/conda_ecopkgs_pr.yml'
+    assert 'conda_case_backfills' in _squash(cases_job['if'])
+    assert cases_job['with']['items'] == \
+        '${{ needs.discover.outputs.conda_case_backfills }}'
+    assert cases_job['with']['cases_only'] == 'true'
 
 
 def test_missing_apps_dispatch_create_new_images():

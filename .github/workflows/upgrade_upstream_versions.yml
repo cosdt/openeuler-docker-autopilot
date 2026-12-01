@@ -7,7 +7,8 @@ name: App Version Upgrade
 #   同时对比两个目标仓：
 #     - openeuler/openeuler-docker-images：缺新版本 → 补测试 + AI 生成
 #       Dockerfile + 双架构原生验证 + 跨仓 PR；版本目录已存在 → audit 修复；
-#     - openeuler/conda-ecopkgs：supported-versions.yml 未登记 → 追加版本并开 PR。
+#     - openeuler/conda-ecopkgs：supported-versions.yml 未登记 → 追加版本并开 PR；
+#       版本无法升级的包也会补 tests/cases.yml（生成失败回退通用用例）。
 #   清单里同一个软件两个仓都有时两边都会升级；只有一边存在时只升级那一边。
 #
 # 自动升级不查询外部版本服务；Issue 驱动时版本与上游证据都来自 Issue，
@@ -117,6 +118,7 @@ jobs:
       updates: ${{ steps.scan.outputs.updates }}
       audits: ${{ steps.scan.outputs.audits }}
       conda_updates: ${{ steps.scan.outputs.conda_updates }}
+      conda_case_backfills: ${{ steps.scan.outputs.conda_case_backfills }}
       new_images: ${{ steps.scan.outputs.new_images }}
       skipped: ${{ steps.scan.outputs.skipped }}
     steps:
@@ -230,6 +232,20 @@ jobs:
     secrets: inherit
     with:
       items: ${{ needs.discover.outputs.conda_updates }}
+      runner_arch: any
+
+  # ── conda 用例：版本无法升级，但缺 tests/cases.yml 的包────────────────
+  conda-cases:
+    name: Backfill conda test cases
+    needs: discover
+    if: >-
+      needs.discover.outputs.conda_case_backfills != '[]' &&
+      needs.discover.outputs.conda_case_backfills != ''
+    uses: ./.github/workflows/conda_ecopkgs_pr.yml
+    secrets: inherit
+    with:
+      items: ${{ needs.discover.outputs.conda_case_backfills }}
+      cases_only: 'true'
       runner_arch: any
 
   # ── 新建：两库都没有的软件，调用场景一先建镜像 ───────────────────
@@ -366,7 +382,7 @@ jobs:
   # ── 汇总：本轮跳过原因（含 blocked_reason / 已有 PR / 审计上限）─────
   summary:
     name: Summarize round
-    needs: [discover, upgrade, conda-upgrade, create-image, plan-repairs, repair, audit]
+    needs: [discover, upgrade, conda-upgrade, conda-cases, create-image, plan-repairs, repair, audit]
     if: ${{ always() }}
     runs-on: >-
       ${{ fromJSON(inputs.runner_labels || vars.UPGRADE_NEUTRAL_RUNNER_LABELS ||
@@ -376,6 +392,7 @@ jobs:
         env:
           SKIPPED: ${{ needs.discover.outputs.skipped }}
           CONDA_UPDATES: ${{ needs.discover.outputs.conda_updates }}
+          CONDA_CASES: ${{ needs.discover.outputs.conda_case_backfills }}
           NEW_IMAGES: ${{ needs.discover.outputs.new_images }}
         run: |
           {
@@ -383,6 +400,7 @@ jobs:
             echo ""
             echo "- 升级任务结果：\`${{ needs.upgrade.result || 'skipped' }}\`"
             echo "- conda 登记结果：\`${{ needs.conda-upgrade.result || 'skipped' }}\`"
+            echo "- conda 用例结果：\`${{ needs.conda-cases.result || 'skipped' }}\`"
             echo "- 新建镜像结果：\`${{ needs.create-image.result || 'skipped' }}\`"
             echo "- 自动修复任务结果：\`${{ needs.repair.result || 'skipped' }}\`"
             echo "- 审计/修复任务结果：\`${{ needs.audit.result || 'skipped' }}\`"
@@ -396,6 +414,11 @@ jobs:
             echo '```json'
             echo "${CONDA_UPDATES:-[]}"
             echo '```'
+            echo "- conda 待补用例："
+            echo ""
+            echo '```json'
+            echo "${CONDA_CASES:-[]}"
+            echo '```'
             echo "- 跳过明细："
             echo ""
             echo '```json'
@@ -406,7 +429,7 @@ jobs:
   # ── 回写：把本轮结果写回来源 GitCode Issue（仅 Issue 触发时）────────
   finalize-issue:
     name: Finalize source Issue
-    needs: [discover, upgrade, conda-upgrade, create-image, plan-repairs, repair, audit]
+    needs: [discover, upgrade, conda-upgrade, conda-cases, create-image, plan-repairs, repair, audit]
     if: ${{ always() && inputs.source_issue != '' }}
     runs-on: >-
       ${{ fromJSON(inputs.runner_labels || vars.UPGRADE_NEUTRAL_RUNNER_LABELS ||
@@ -422,6 +445,7 @@ jobs:
           DISCOVER_RESULT: ${{ needs.discover.result }}
           UPGRADE_RESULT: ${{ needs.upgrade.result }}
           CONDA_RESULT: ${{ needs.conda-upgrade.result }}
+          CONDA_CASES_RESULT: ${{ needs.conda-cases.result }}
           CREATE_RESULT: ${{ needs.create-image.result }}
           REPAIR_RESULT: ${{ needs.repair.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
@@ -431,6 +455,7 @@ jobs:
           for result in \
             "${DISCOVER_RESULT}" \
             "${CONDA_RESULT}" \
+            "${CONDA_CASES_RESULT}" \
             "${CREATE_RESULT}" \
             "${REPAIR_RESULT}" \
             "${AUDIT_RESULT}"; do
@@ -471,6 +496,7 @@ jobs:
           FAILURE_LOG: ${{ runner.temp }}/failure-log.md
           UPGRADE_RESULT: ${{ needs.upgrade.result }}
           CONDA_RESULT: ${{ needs.conda-upgrade.result }}
+          CONDA_CASES_RESULT: ${{ needs.conda-cases.result }}
           CREATE_RESULT: ${{ needs.create-image.result }}
           REPAIR_RESULT: ${{ needs.repair.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
@@ -485,6 +511,7 @@ jobs:
           summary="$(printf '%s\n' \
             "- 升级任务：\`${upgrade_label}\`" \
             "- conda 登记：\`${CONDA_RESULT:-skipped}\`" \
+            "- conda 用例：\`${CONDA_CASES_RESULT:-skipped}\`" \
             "- 新建镜像：\`${CREATE_RESULT:-skipped}\`" \
             "- 自动修复：\`${REPAIR_RESULT:-skipped}\`" \
             "- 审计/修复：\`${AUDIT_RESULT:-skipped}\`" \

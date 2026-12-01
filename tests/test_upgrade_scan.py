@@ -561,6 +561,92 @@ class CondaScanTest(unittest.TestCase):
         self.assertEqual(len(result["conda_updates"]), 1)
 
 
+class CondaCaseBackfillTest(unittest.TestCase):
+    """版本无法升级的 conda 包也要补 tests/cases.yml。"""
+
+    BASELINE = (
+        "# generated-by: auto-upgrade\n"
+        "cases:\n"
+        "- name: installed-version\n"
+        "  description: 版本核对\n"
+        "  category: functional\n"
+        "  cmd: ls \"$CONDA_PREFIX/conda-meta/demo-${PKG_VERSION}-\"*.json\n"
+        "  timeout: 60\n"
+        "- name: package-integrity\n"
+        "  description: 文件完整性\n"
+        "  category: functional\n"
+        "  cmd: python3 -c \"print('${PKG_VERSION}')\"\n"
+        "  timeout: 120\n"
+    )
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.conda = Path(self._tmp.name) / "conda-repo"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _package(self, name: str, cases: str | None = None) -> None:
+        package = self.conda / "packages" / name
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.yml").write_text(
+            "name: demo\nchannel: conda-forge\n", encoding="utf-8"
+        )
+        (package / "supported-versions.yml").write_text(
+            "24.03-LTS-SP4:\n    1.0.0:\n        - x86_64\n", encoding="utf-8"
+        )
+        if cases is not None:
+            (package / "tests").mkdir()
+            (package / "tests" / "cases.yml").write_text(cases, encoding="utf-8")
+
+    @staticmethod
+    def _entry(package: str = "demo") -> dict:
+        return {"name": package, "conda": {"package": package}}
+
+    def _backfill(self, *, conda_updates: list[dict] | None = None) -> list[dict]:
+        return upgrade_scan.find_conda_case_backfills(
+            conda_repo=self.conda,
+            entries=[self._entry()],
+            conda_updates=conda_updates or [],
+        )
+
+    def test_missing_cases_file_is_backfilled(self) -> None:
+        self._package("demo")
+        self.assertEqual(
+            self._backfill(),
+            [{"name": "demo", "package": "demo", "os_version": "24.03-LTS-SP4"}],
+        )
+
+    def test_baseline_only_cases_are_backfilled(self) -> None:
+        self._package("demo", cases=self.BASELINE)
+        self.assertEqual(len(self._backfill()), 1)
+
+    def test_human_maintained_cases_are_kept(self) -> None:
+        self._package("demo", cases="cases:\n- name: manual\n")
+        self.assertEqual(self._backfill(), [])
+
+    def test_missing_package_directory_is_skipped(self) -> None:
+        self.assertEqual(self._backfill(), [])
+
+    def test_package_already_registering_a_version_is_excluded(self) -> None:
+        self._package("demo")
+        self.assertEqual(
+            self._backfill(
+                conda_updates=[{"package": "demo", "version": "1.1.0"}]
+            ),
+            [],
+        )
+
+    def test_entries_without_a_conda_target_are_ignored(self) -> None:
+        self._package("demo")
+        result = upgrade_scan.find_conda_case_backfills(
+            conda_repo=self.conda,
+            entries=[{"name": "docker-only", "docker": {"app": "x", "domain": "AI"}}],
+            conda_updates=[],
+        )
+        self.assertEqual(result, [])
+
+
 class NewImageTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

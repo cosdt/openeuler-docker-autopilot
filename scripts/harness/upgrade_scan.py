@@ -12,7 +12,9 @@ Stage: 场景二 —— 应用升级候选发现（upgrade_scan）
   ``[{app, domain, version, os_version, dockerfile_path, source_url, evidence,
   has_test_script}]``，交给 ``upgrade_audit.py`` 做 AI 审计；
 - ``conda_updates``：需要在 ``openeuler/conda-ecopkgs`` 登记的版本
-  ``[{name, package, version, os_version, arches}]``。
+  ``[{name, package, version, os_version, arches}]``；
+- ``conda_case_backfills``：本轮不登记版本、但缺 ``packages/<pkg>/tests/cases.yml``
+  （或只有自动生成的两条基线用例）的包 ``[{name, package, os_version}]``。
 
 规则：
 - 软件清单来自 ``config/upgrade-apps.yml``（人工维护，可用 ``--apps-file``
@@ -413,6 +415,64 @@ def find_conda_updates(
     return updates
 
 
+def find_conda_case_backfills(
+    *,
+    conda_repo: Path,
+    entries: list[dict],
+    conda_updates: list[dict],
+) -> list[dict]:
+    """找出「版本无法升级、但需要补 conda 功能用例」的包。
+
+    命中条件：清单有 conda 映射、``packages/<pkg>`` 存在、``tests/cases.yml``
+    缺失或只有自动生成的两条基线用例，且本轮不参与版本登记。缺包目录的直接
+    跳过（没有 package.yml，目标仓 CI 无法验证）。
+    """
+    from scripts.lib.conda_test_contract import (
+        is_auto_generated,
+        is_baseline_only,
+    )
+
+    registering = {str(item.get("package") or "") for item in conda_updates}
+    backfills: list[dict] = []
+    for entry in entries:
+        target = entry.get("conda")
+        if not target:
+            continue
+        package = target["package"]
+        if package in registering:
+            continue
+        package_dir = conda_repo / "packages" / package
+        if not (package_dir / "package.yml").is_file():
+            continue
+        cases_path = package_dir / "tests" / "cases.yml"
+        if cases_path.is_file():
+            try:
+                text = cases_path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if not (is_auto_generated(text) and is_baseline_only(text)):
+                continue
+        os_version = ""
+        versions_path = package_dir / "supported-versions.yml"
+        if versions_path.is_file():
+            try:
+                versions = yaml.safe_load(
+                    versions_path.read_text(encoding="utf-8")
+                ) or {}
+            except (OSError, yaml.YAMLError):
+                versions = {}
+            if isinstance(versions, dict) and versions:
+                os_version = str(next(iter(versions)) or "")
+        backfills.append(
+            {
+                "name": entry["name"],
+                "package": package,
+                "os_version": os_version,
+            }
+        )
+    return backfills
+
+
 def _source_url_from_image_info(app_dir: Path) -> str:
     """没有手动 source_url 时，从目标仓 doc/image-info.yml 取上游地址。"""
     path = app_dir / "doc" / "image-info.yml"
@@ -745,6 +805,7 @@ def find_updates(
             break
 
     conda_updates: list[dict] = []
+    conda_case_backfills: list[dict] = []
     if conda_repo is not None:
         conda_updates = find_conda_updates(
             conda_repo=conda_repo,
@@ -752,6 +813,11 @@ def find_updates(
             forced_version=forced_version,
             forced_os=forced_os,
             skipped=skipped,
+        )
+        conda_case_backfills = find_conda_case_backfills(
+            conda_repo=conda_repo,
+            entries=entries,
+            conda_updates=conda_updates,
         )
 
     new_images: list[dict] = []
@@ -816,6 +882,7 @@ def find_updates(
         "updates": updates,
         "audits": audits,
         "conda_updates": conda_updates,
+        "conda_case_backfills": conda_case_backfills,
         "new_images": new_images,
         "skipped": skipped,
     }
@@ -915,10 +982,11 @@ def main() -> int:
     )
     log_stage(
         "upgrade-scan",
-        "updates={} audits={} conda={} create={} skipped={}".format(
+        "updates={} audits={} conda={} conda_cases={} create={} skipped={}".format(
             len(result["updates"]),
             len(result["audits"]),
             len(result["conda_updates"]),
+            len(result["conda_case_backfills"]),
             len(result["new_images"]),
             len(result["skipped"]),
         ),
@@ -933,6 +1001,10 @@ def main() -> int:
             handle.write(f"audits={json.dumps(result['audits'], ensure_ascii=False)}\n")
             handle.write(
                 f"conda_updates={json.dumps(result['conda_updates'], ensure_ascii=False)}\n"
+            )
+            handle.write(
+                "conda_case_backfills="
+                f"{json.dumps(result['conda_case_backfills'], ensure_ascii=False)}\n"
             )
             handle.write(
                 f"new_images={json.dumps(result['new_images'], ensure_ascii=False)}\n"

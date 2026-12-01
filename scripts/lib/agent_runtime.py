@@ -98,6 +98,7 @@ _WRITE_ROLES = {
     "image_creator",
     "testcase_creator",
     "testgen_creator",
+    "conda_testgen_creator",
     "upgrade_creator",
     "upgrade_auditor",
     "upgrade_fixer",
