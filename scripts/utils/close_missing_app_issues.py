@@ -96,13 +96,15 @@ def manifest_names(path: str | Path = DEFAULT_APPS_FILE) -> set[str]:
 
 
 def _get(session: requests.Session, path: str, **kwargs):
-    """统一 GET：429/5xx 重试，404 返回 None。"""
-    for attempt in range(4):
+    """统一 GET：429/5xx 退避重试，404 返回 None。"""
+    for attempt in range(6):
         response = session.get(f"{API}/{path}", timeout=40, **kwargs)
         if response.status_code == 404:
             return None
-        if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
-            time.sleep(5 * (attempt + 1))
+        if response.status_code in (429, 500, 502, 503, 504) and attempt < 5:
+            retry_after = response.headers.get("Retry-After", "").strip()
+            delay = int(retry_after) if retry_after.isdigit() else 15 * (attempt + 1)
+            time.sleep(min(delay, 90))
             continue
         response.raise_for_status()
         return response.json()
@@ -207,6 +209,15 @@ def run(
     conda = repo_dirs(session, CONDA_REPO, "packages")
 
     issues = list_open_issues(session, repo)
+    comments_cache: dict[int, list[str]] = {}
+
+    def comments_of(number: int) -> list[str]:
+        if number not in comments_cache:
+            comments_cache[number] = issue_comments(session, repo, number)
+            # GitCode 的 Issue 接口限流很紧，逐个请求之间留出间隔。
+            time.sleep(0.8)
+        return comments_cache[number]
+
     candidates: list[tuple[dict, str]] = []
     for issue in issues:
         app = parse_upgrade_app(str(issue.get("title") or ""))
@@ -214,8 +225,10 @@ def run(
             continue
         if not is_missing(app, manifest=manifest, docker=docker, conda=conda):
             continue
-        comments = issue_comments(session, repo, int(issue["number"]))
-        if not any(_PIPELINE_FAILURE_MARKER in body for body in comments):
+        if not any(
+            _PIPELINE_FAILURE_MARKER in body
+            for body in comments_of(int(issue["number"]))
+        ):
             continue
         candidates.append((issue, app))
 
@@ -231,8 +244,7 @@ def run(
         number = int(issue["number"])
         if dry_run:
             continue
-        comments = issue_comments(session, repo, number)
-        if not any(_OUR_MARKER in body for body in comments):
+        if not any(_OUR_MARKER in body for body in comments_of(number)):
             response = session.post(
                 f"{API}/repos/{repo}/issues/{number}/comments",
                 json={"body": _COMMENT_TEMPLATE.format(app=app)},
