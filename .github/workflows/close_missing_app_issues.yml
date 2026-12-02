@@ -1,0 +1,67 @@
+name: Close Missing-App Upgrade Issues
+
+# 关闭「应用尚未入库」的【自动升级需求】Issue：这类请求在 discover 阶段就会
+# 因 upgrade_scan 找不到目标目录而失败，永远不会收敛。脚本会回帖说明原因
+# （建议改提新建镜像请求）后关闭；dry_run 为 true 时只列出候选，不改动 Issue。
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只列出候选，不评论、不关闭'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      limit:
+        description: '最多处理几个 Issue（0=不限）'
+        required: false
+        default: '0'
+        type: string
+      runner_labels:
+        description: '本次运行使用的 runner 标签（JSON 数组），留空用 Variable / 默认值'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: close-missing-app-issues-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  close:
+    name: Close unsupported upgrade issues
+    runs-on: >-
+      ${{ fromJSON(inputs.runner_labels || vars.UPGRADE_NEUTRAL_RUNNER_LABELS ||
+          '["self-hosted","Linux","oe-any"]') }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up runner environment
+        id: tools
+        uses: ./.github/actions/phase1-setup
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Close missing-app issues
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          LIMIT: ${{ inputs.limit }}
+          TARGET_REPO: openeuler/openeuler-docker-images
+        run: |
+          ARGS=(--target-repo "${TARGET_REPO}" --limit "${LIMIT:-0}")
+          if [ "${DRY_RUN}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          "${RUNNER_TEMP}/phase1-venv/bin/python" \
+            scripts/utils/close_missing_app_issues.py "${ARGS[@]}"
