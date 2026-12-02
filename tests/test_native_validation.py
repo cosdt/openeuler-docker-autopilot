@@ -1815,6 +1815,31 @@ def test_release_run_builders_removes_only_current_run_and_architecture(tmp_path
     assert "oe-e2e-123456-aarch64-builder" in runner.builders
 
 
+def test_release_run_builders_scopes_to_build_key(tmp_path):
+    from scripts.lib.native_validation import release_run_builders
+
+    runner = RuntimeStateRunner()
+    owned = {
+        "oe-e2e-123456-curve-x86-64-builder",
+        "oe-smoke-123456-curve-x86-64-builder",
+    }
+    shared = "oe-e2e-123456-x86-64-builder"
+    runner.builders.update(owned | {shared})
+
+    result = release_run_builders(
+        run_id="123456",
+        architecture="x86_64",
+        workspace=tmp_path,
+        build_key="curve",
+        runner=runner,
+    )
+
+    assert set(result["released_builders"]) == owned
+    assert owned.isdisjoint(runner.builders)
+    # 同 run 其它应用共用的 builder 不能被误删
+    assert shared in runner.builders
+
+
 @pytest.mark.parametrize("failure", ["list", "remove"])
 def test_release_run_builders_propagates_buildx_failures(tmp_path, failure):
     from scripts.lib.native_validation import (

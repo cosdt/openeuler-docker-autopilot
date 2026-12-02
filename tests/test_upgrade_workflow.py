@@ -198,7 +198,8 @@ def test_arch_neutral_jobs_use_the_shared_oe_any_label():
 def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     jobs = _workflow(APP)['jobs']
     assert list(jobs) == [
-        'prepare', 'replay-aarch64', 'validate-x86_64', 'validate-aarch64', 'open-pr'
+        'prepare', 'replay-aarch64', 'validate-x86_64', 'validate-aarch64',
+        'release-x86_64-builder', 'release-aarch64-builder', 'open-pr',
     ]
     assert _squash(jobs['validate-x86_64']['runs-on']) == '${{ fromJSON(inputs.x64_runner_labels) }}'
     assert _squash(jobs['validate-aarch64']['runs-on']) == '${{ fromJSON(inputs.arm64_runner_labels) }}'
@@ -223,6 +224,8 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
         text = _squash(jobs[name]['steps'])
         assert 'phase1-native-validate' in text
         assert 'task-spec' in text
+        # builder 按应用隔离
+        assert '--build-key' in text
         # 验证失败不开 PR，但证据要保留
         assert 'always()' in _squash(jobs[name])
         # continue-on-error 之后必须有显式断言，否则 open-pr 仍会执行
@@ -232,6 +235,15 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     ]
     assert 'success()' in _squash(jobs['open-pr']['if'])
     assert 'upgrade_open_pr.py' in _squash(jobs['open-pr']['steps'])
+
+    # builder 状态卷不会随 job 释放，run 结束必须显式删除
+    for name in ('release-x86_64-builder', 'release-aarch64-builder'):
+        text = _squash(jobs[name]['steps'])
+        assert 'phase1-native-release' in text
+        assert '--run-id' in text
+        # builder 按应用隔离，避免同 run 并发应用互删
+        assert '--build-key' in text
+        assert 'always()' in _squash(jobs[name])
 
 
 def test_prepare_generates_tests_and_applies_the_upgrade():
@@ -314,7 +326,10 @@ def test_validation_failure_triggers_one_automatic_repair_round():
 def test_audit_app_validates_both_arches_before_the_fix_pr():
     data = _workflow(AUDIT)
     jobs = data['jobs']
-    assert list(jobs) == ['fix', 'validate-x86_64', 'validate-aarch64', 'deliver']
+    assert list(jobs) == [
+        'fix', 'validate-x86_64', 'validate-aarch64',
+        'release-x86_64-builder', 'release-aarch64-builder', 'deliver',
+    ]
 
     fix_text = _squash(jobs['fix']['steps'])
     assert 'upgrade_audit.py' in fix_text
@@ -338,6 +353,8 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
         text = _squash(jobs[name]['steps'])
         assert 'phase1-native-validate' in text
         assert 'task-spec' in text
+        # builder 按应用隔离
+        assert '--build-key' in text
         # 校验步骤是 continue-on-error，必须有显式断言让 job 失败
         assert 'Assert native validation passed' in text
         assert 'always()' in _squash(jobs[name])
@@ -352,3 +369,12 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     assert "needs.fix.outputs.has_changes == 'true'" in deliver_if
     assert '--open-pr' in _squash(deliver['steps'])
     assert '--delivery' in _squash(deliver['steps'])
+
+    # builder 状态卷不会随 job 释放，run 结束必须显式删除
+    for name in ('release-x86_64-builder', 'release-aarch64-builder'):
+        text = _squash(jobs[name]['steps'])
+        assert 'phase1-native-release' in text
+        assert '--run-id' in text
+        # builder 按应用隔离，避免同 run 并发应用互删
+        assert '--build-key' in text
+        assert 'always()' in _squash(jobs[name])

@@ -203,6 +203,7 @@ jobs:
             --task-spec "${RUNNER_TEMP}/audit/task-spec.json" \
             --architecture x86_64 \
             --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}" \
             --report "${RUNNER_TEMP}/audit-evidence/x86_64.json" \
             --junit "${RUNNER_TEMP}/audit-evidence/x86_64.junit.xml"
 
@@ -265,6 +266,7 @@ jobs:
             --task-spec "${RUNNER_TEMP}/audit/task-spec.json" \
             --architecture aarch64 \
             --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}" \
             --report "${RUNNER_TEMP}/audit-evidence/aarch64.json" \
             --junit "${RUNNER_TEMP}/audit-evidence/aarch64.junit.xml"
 
@@ -281,6 +283,53 @@ jobs:
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" -c \
             "import json,os,sys; r=json.load(open(os.environ['REPORT'])); print(r.get('status')); sys.exit(0 if r.get('status')=='passed' else 1)"
+
+  # ── 释放本 run 的 buildx builder ────────────────────────────────
+  # 校验用的 builder 跨轮次复用层缓存，不会随 job 结束消失；它的 BuildKit
+  # 状态卷可达几十 GB，必须在 run 结束后显式删除，否则会在镜像机上累积。
+  release-x86_64-builder:
+    name: "Clean Environment (x86_64)"
+    needs: [fix, validate-x86_64]
+    if: ${{ always() && needs.validate-x86_64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (x86_64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture x86_64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}"
+
+  release-aarch64-builder:
+    name: "Clean Environment (aarch64)"
+    needs: [fix, validate-aarch64]
+    if: ${{ always() && needs.validate-aarch64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (aarch64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture aarch64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}"
 
   # ── 交付：两个架构都通过才开 PR ─────────────────────────────────
   deliver:

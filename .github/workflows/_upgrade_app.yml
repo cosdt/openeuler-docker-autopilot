@@ -372,6 +372,7 @@ jobs:
             --task-spec "${RUNNER_TEMP}/upgrade-task/task-spec.json" \
             --architecture x86_64 \
             --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}" \
             --report "${RUNNER_TEMP}/upgrade-evidence/x86_64.json" \
             --junit "${RUNNER_TEMP}/upgrade-evidence/x86_64.junit.xml"
 
@@ -437,6 +438,7 @@ jobs:
             --task-spec "${RUNNER_TEMP}/upgrade-task/task-spec.json" \
             --architecture aarch64 \
             --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}" \
             --report "${RUNNER_TEMP}/upgrade-evidence/aarch64.json" \
             --junit "${RUNNER_TEMP}/upgrade-evidence/aarch64.junit.xml"
 
@@ -455,6 +457,53 @@ jobs:
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" -c \
             "import json,os,sys; p=os.environ['REPORT']; r=json.load(open(p)) if os.path.isfile(p) else {'status':'missing'}; s=r.get('status'); print(s); app=os.environ.get('APP',''); fl=[str(x.get('failure') or '').replace(chr(10),' | ') for x in (r.get('failures') or [])]; print('::error::'+(app+' aarch64 validation '+str(s)+': '+'; '.join(fl[:3])+'. 修复：运行 Repair upgrade branch 工作流，source_run_id='+os.environ.get('RUN_ID','')+'，app='+app)) if s!='passed' else None; sys.exit(0 if s=='passed' else 1)"
+
+  # ── 释放本 run 的 buildx builder ────────────────────────────────
+  # 校验用的 builder 跨轮次复用层缓存，不会随 job 结束消失；它的 BuildKit
+  # 状态卷可达几十 GB，必须在 run 结束后显式删除，否则会在镜像机上累积。
+  release-x86_64-builder:
+    name: "Clean Environment (x86_64)"
+    needs: [validate-x86_64]
+    if: ${{ always() && needs.validate-x86_64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (x86_64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture x86_64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}"
+
+  release-aarch64-builder:
+    name: "Clean Environment (aarch64)"
+    needs: [validate-aarch64]
+    if: ${{ always() && needs.validate-aarch64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (aarch64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture aarch64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}"
 
   open-pr:
     name: "Open PR for ${{ inputs.app }}"

@@ -608,10 +608,12 @@ def _builder_name(
     run_id: str,
     architecture: str,
     task_key: str = "",
+    build_key: str = "",
 ) -> str:
     task_part = f"-{task_key}" if task_key else ""
+    key_part = f"-{_docker_slug(build_key)}" if build_key else ""
     return (
-        f"oe-{kind}-{run_id}{task_part}-"
+        f"oe-{kind}-{run_id}{task_part}{key_part}-"
         f"{architecture.replace('_', '-')}-builder"
     )
 
@@ -657,6 +659,7 @@ def release_run_builders(
     architecture: str,
     workspace: Path,
     task_key: str = "",
+    build_key: str = "",
     runner: CommandRunner = _default_runner,
 ) -> dict[str, object]:
     """Remove the builders this run owns on one architecture's runner."""
@@ -679,7 +682,7 @@ def release_run_builders(
     }
     released = []
     for kind in ("e2e", "smoke"):
-        builder = _builder_name(kind, run_id, architecture, task_key)
+        builder = _builder_name(kind, run_id, architecture, task_key, build_key)
         if builder not in existing:
             continue
         _run(
@@ -1364,6 +1367,7 @@ def validate_native_image(
     junit_path: Path,
     runner: CommandRunner = _default_runner,
     format_validator: FormatValidator | None = None,
+    build_key: str = "",
 ) -> dict[str, object]:
     if architecture not in _PLATFORMS:
         raise NativeValidationError(
@@ -1404,7 +1408,8 @@ def validate_native_image(
     # 同一台机器上可能同时跑两个 runner，同名容器会互相冲突。
     resource = _docker_slug(task.image_name or task.app)
     task_part = f"-{task.task_key}" if task.task_key else ""
-    builder = f"oe-e2e-{run_id}{task_part}-{slug}-builder"
+    key_part = f"-{_docker_slug(build_key)}" if build_key else ""
+    builder = f"oe-e2e-{run_id}{task_part}{key_part}-{slug}-builder"
     prefix = f"oe-e2e-{run_id}{task_part}-{resource}-{slug}"
     container = f"{prefix}-runtime"
     test_container = f"{prefix}-runtime-test"
