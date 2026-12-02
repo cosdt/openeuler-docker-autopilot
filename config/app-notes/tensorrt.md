@@ -1,5 +1,5 @@
 <!-- oe-app-note:auto:2.15.0/24.03-lts-sp4 -->
 ## 自动沉淀：2.15.0 / 24.03-lts-sp4
 
-torch-tensorrt 2.15.0 为 binary wheel（x86_64: manylinux_2_28；aarch64: manylinux_2_39），requires_python>=3.11，硬依赖 torch>=2.15.0,<2.16.0 与 tensorrt-cu13（x86_64）/ tensorrt（aarch64），完整 pip 安装约拉取 5GB（torch+nvidia CUDA+tensorrt-cu13-libs 约 3.8GB）。openEuler 24.03-lts-sp4 自带 python3 3.11/glibc 2.38，x86_64 可直接安装并通过 import 校验；aarch64 仅提供 manylinux_2_39 wheel（需 glibc>=2.39），在 glibc 2.38 上可能因平台标签不匹配安装失败，需 glibc 升级或源码构建。另：本环境 pypi.tuna.tsinghua.edu.cn 对 simple 索引返回 403，构建时建议直接用 PyPI 默认源，避免清华镜像。
+AI/tensorrt 目录实际安装 PyPI 包 torch-tensorrt（模块 torch_tensorrt），其版本号与底层 NVIDIA TensorRT Python 包（tensorrt/tensorrt-cu13，11.x）不同，版本断言必须 import torch_tensorrt 取 __version__ 而非 import tensorrt。两架构均走 pip 预编译 wheel（binary）；aarch64 需先装 gcc-toolset-14-libstdc++ 并将 libstdc++.so.6.0.33 软链到 /lib64 以解决 GLIBCXX。CPU-only 环境导入会打印 CUDA device 警告，属无害。镜像约 6.9GB，pip 安装约 5 分钟。
 <!-- /oe-app-note:auto -->
