@@ -86,6 +86,20 @@ def test_deepseek_v4_pro_has_a_full_capability_declaration(monkeypatch):
     assert model["modalities"] == {"input": ["text"], "output": ["text"]}
 
 
+def test_deepseek_v4_1_flash_is_registered(monkeypatch):
+    _clear(monkeypatch)
+    monkeypatch.setenv("AI_MODEL", "gateway/volcengine/deepseek-v4.1-flash")
+
+    config = json.loads(ai_provider.config_content())
+    model = config["provider"]["gateway"]["models"]["volcengine/deepseek-v4.1-flash"]
+
+    assert model["name"] == "DeepSeek V4.1 Flash"
+    assert model["thinking"] == {"type": "enabled"}
+    assert model["reasoning_effort"] == "high"
+    assert model["interleaved"] == {"field": "reasoning_content"}
+    assert model["modalities"] == {"input": ["text"], "output": ["text"]}
+
+
 def test_unknown_model_gets_only_a_name_declaration(monkeypatch):
     _clear(monkeypatch)
     monkeypatch.setenv("AI_MODEL", "gateway/qwen3.7-max")

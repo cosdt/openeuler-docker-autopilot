@@ -1,7 +1,6 @@
 """AI 服务商配置的唯一事实来源。
 
-所有场景（新增镜像 / 自动升级 / oe 升级 / 测试脚本 / CI 修复）共用同一套
-环境变量，不再各自维护模型名、provider 与 baseURL：
+所有场景（新增镜像 / 自动升级 / oe 升级 / 测试脚本 / CI 修复）共用同一套环境变量，不再各自维护模型名、provider 与 baseURL：
 
     AI_MODEL          模型名（provider/model），默认 gateway/deepseek-v4-pro
     AI_PROVIDER_ID    自定义 OpenAI 兼容 provider id，默认 gateway
@@ -60,9 +59,27 @@ DEEPSEEK_V4_PRO_OPTIONS = {
     },
 }
 
+# DeepSeek V4.1 Flash：网关按厂商前缀路由同一模型（volcengine / baidu /
+# dashscope / tencent）。支持 thinking（reasoning_content 交错返回）与工具调用。
+DEEPSEEK_V4_1_FLASH_OPTIONS = {
+    "name": "DeepSeek V4.1 Flash",
+    "modalities": {
+        "input": ["text"],
+        "output": ["text"],
+    },
+    "thinking": {
+        "type": "enabled",
+    },
+    "reasoning_effort": "high",
+    "interleaved": {
+        "field": "reasoning_content",
+    },
+}
+
 _MODEL_OPTIONS = {
     "glm-5.3": GLM_53_OPTIONS,
     "deepseek-v4-pro": DEEPSEEK_V4_PRO_OPTIONS,
+    "volcengine/deepseek-v4.1-flash": DEEPSEEK_V4_1_FLASH_OPTIONS,
 }
 
 _API_KEY_ENV_NAMES = ("AI_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY")

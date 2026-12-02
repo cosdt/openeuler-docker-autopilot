@@ -310,7 +310,7 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 
 `OPENCODE_MODEL` 保留为兼容别名：未设置 `AI_MODEL` 时生效。
 
-已内置完整能力声明的模型：`glm-5.3`（256k 输入）与 `deepseek-v4-pro`（1M 输入 / 384k 输出 / thinking / reasoning_content 交错）。其他模型只下发 `{"name": "<model-id>"}` 的最小声明；如需开启 thinking、图片输入或指定上下文长度，在 [`ai_provider.py`](scripts/lib/ai_provider.py) 的 `_MODEL_OPTIONS` 中补充。
+已内置完整能力声明的模型：`glm-5.3`（256k 输入）、`deepseek-v4-pro`（1M 输入 / 384k 输出）与 `volcengine/deepseek-v4.1-flash`（thinking / reasoning_content 交错 / 工具调用）。其他模型只下发 `{"name": "<model-id>"}` 的最小声明；如需开启 thinking、图片输入或指定上下文长度，在 [`ai_provider.py`](scripts/lib/ai_provider.py) 的 `_MODEL_OPTIONS` 中补充。
 
 换成其它 OpenAI 兼容服务商：改 `OPENAI_BASE_URL` + `AI_MODEL`（`<provider_id>/<model>`）+ `AI_PROVIDER_ID` 三者一致即可。若要用 opencode 内置 provider（如 `deepseek/…`、`anthropic/…`），把 `AI_MODEL` 前缀改成对应内置 id 即可——前缀与 `AI_PROVIDER_ID` 不一致时不会注入自定义 provider，会走 opencode 内置配置。
 
