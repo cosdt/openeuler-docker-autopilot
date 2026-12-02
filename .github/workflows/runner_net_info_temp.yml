@@ -1,0 +1,52 @@
+name: Runner Net Info (Temp)
+
+# 临时排障：在指定 Runner 上采集主机名与公网出口 IP，作为 artifact 上传。
+# 用完即删，不参与任何业务场景。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  info:
+    name: "Net info (${{ matrix.name }})"
+    runs-on: ${{ fromJSON(matrix.labels) }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - name: oe-image-x86
+            labels: '["self-hosted","Linux","X64","oe-image-x86"]'
+          - name: oe-image-arm64
+            labels: '["self-hosted","Linux","ARM64","oe-image-arm64"]'
+    steps:
+      - name: Collect network info
+        run: |
+          set -u
+          public_ip=""
+          for url in https://ifconfig.me https://api.ipify.org https://ipinfo.io/ip; do
+            public_ip="$(curl -fsS --max-time 10 "$url" 2>/dev/null || true)"
+            [ -n "${public_ip}" ] && break
+          done
+          {
+            echo "runner=${RUNNER_NAME:-unknown}"
+            echo "hostname=$(uname -n 2>/dev/null || true)"
+            echo "public_ip=${public_ip}"
+            echo "--- ip -4 addr ---"
+            ip -4 addr 2>/dev/null || ifconfig 2>/dev/null || true
+            echo "--- default route ---"
+            ip route 2>/dev/null | head -5 || true
+          } > "${RUNNER_TEMP}/netinfo.txt"
+          cat "${RUNNER_TEMP}/netinfo.txt"
+
+      - name: Upload net info
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: netinfo-${{ matrix.name }}
+          path: ${{ runner.temp }}/netinfo.txt
+          if-no-files-found: warn
