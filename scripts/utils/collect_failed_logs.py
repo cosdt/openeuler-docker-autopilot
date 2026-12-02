@@ -42,6 +42,26 @@ _STRONG_MARKERS = (
 )
 _WEAK_MARKERS = ("failed", "failure", "exit code")
 
+# 日志偶尔会原样回显脚本自身（尤其是 composite action 的 run 块），例如：
+#   echo "::error::git clone failed after ${CLONE_ATTEMPTS} attempts" >&2
+# 这些模板行带 error/failed 字样，却只是源码、不是运行时输出；混进失败摘要
+# 会把真正的失败点盖掉。
+_UNEXPANDED_VAR_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*[^}]*\}")
+_SHELL_SOURCE_RE = re.compile(
+    r"^(?:echo|printf|exit|if|then|elif|else|fi|for|while|case|esac|done)\b"
+)
+
+
+def _is_script_source(line: str) -> bool:
+    """判断一行是否是脚本源码回显，而非命令的真实输出。"""
+    stripped = line.strip()
+    if not stripped:
+        return False
+    # bash 执行时会展开变量；日志里仍保留 ${...} 说明这是源码文本。
+    if _UNEXPANDED_VAR_RE.search(stripped):
+        return True
+    return bool(_SHELL_SOURCE_RE.match(stripped))
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -115,28 +135,100 @@ def _matches(line: str, markers: tuple[str, ...]) -> bool:
     return any(marker in lowered for marker in markers)
 
 
+# 原始日志用 `##[section]Starting/Finishing: <step>` 给每个 step 分块。
+_SECTION_START_RE = re.compile(r"^##\[section\]Starting:\s*(?P<name>.+?)\s*$")
+_SECTION_FINISH_RE = re.compile(r"^##\[section\]Finishing:\s*(?P<name>.+?)\s*$")
+# runner 自身的注记行，不含 `##[error]`（那是真正的失败信号）。
+_RUNNER_NOISE_RE = re.compile(
+    r"^##\[(?:debug|command|group|endgroup|section|warning)\]"
+)
+
+
+def _step_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
+    """按 `##[section]` 标记把日志切成 (step 名, 行列表)。"""
+    blocks: list[tuple[str, list[str]]] = []
+    name = ""
+    body: list[str] = []
+    for line in lines:
+        started = _SECTION_START_RE.match(line)
+        if started:
+            if name:
+                blocks.append((name, body))
+            name, body = started.group("name"), []
+            continue
+        finished = _SECTION_FINISH_RE.match(line)
+        if finished:
+            if name:
+                blocks.append((name, body))
+            name, body = "", []
+            continue
+        if name:
+            body.append(line)
+    if name:
+        blocks.append((name, body))
+    return blocks
+
+
+def _last_failed_step_tail(lines: list[str], limit: int = _TAIL_LINES) -> list[str]:
+    """最后一个含错误信号的 step 的尾部输出。
+
+    像 `SystemExit` 这类报错没有 `error/failed` 字样，只靠标记挑行会漏掉；
+    用失败 step 的尾部补齐，才能看到真正的失败原因。
+    """
+    for _name, body in reversed(_step_blocks(lines)):
+        meaningful = [
+            line
+            for line in body
+            if line
+            and not _RUNNER_NOISE_RE.match(line)
+            and not _is_script_source(line)
+        ]
+        if any(_matches(line, _STRONG_MARKERS) for line in meaningful):
+            return meaningful[-limit:]
+    return []
+
+
 def excerpt(text: str) -> list[str]:
-    """优先取明确错误行；一条都没有时退回日志末尾。"""
-    lines = [line for line in (_clean(item) for item in text.splitlines()) if line]
+    """优先取最后一个失败 step 的尾部，其次按错误标记挑行。"""
+    lines = [
+        line
+        for line in (_clean(item) for item in text.splitlines())
+        if line and not _is_script_source(line)
+    ]
     picked: list[str] = []
     seen: set[str] = set()
-    for line in lines:
+
+    # 能定位到失败 step 时只看它：整份日志里的早先告警（如别的 step 的
+    # `error:`）会把真正失败点挤掉。
+    for line in _last_failed_step_tail(lines):
         if len(picked) >= _MAX_LINES_PER_JOB:
             break
-        if line in seen or not _matches(line, _STRONG_MARKERS):
+        if line in seen or _RUNNER_NOISE_RE.match(line):
             continue
         seen.add(line)
         picked.append(line)
-    if len(picked) < 15:
+
+    if not picked:
         for line in lines:
             if len(picked) >= _MAX_LINES_PER_JOB:
                 break
-            if line in seen or not _matches(line, _WEAK_MARKERS):
+            if line in seen or not _matches(line, _STRONG_MARKERS):
                 continue
             seen.add(line)
             picked.append(line)
+        if len(picked) < 15:
+            for line in lines:
+                if len(picked) >= _MAX_LINES_PER_JOB:
+                    break
+                if line in seen or not _matches(line, _WEAK_MARKERS):
+                    continue
+                seen.add(line)
+                picked.append(line)
     if not picked:
-        picked = lines[-_TAIL_LINES:]
+        stripped = [
+            line for line in lines if not _RUNNER_NOISE_RE.match(line)
+        ]
+        picked = stripped[-_TAIL_LINES:]
     return [line[:_MAX_LINE_CHARS] for line in picked]
 
 

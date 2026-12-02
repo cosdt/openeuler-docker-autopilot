@@ -34,6 +34,101 @@ def test_excerpt_falls_back_to_the_log_tail_without_error_markers():
     assert lines == [f"line {index}" for index in range(30, 50)]
 
 
+def test_excerpt_drops_echoed_script_templates():
+    text = (
+        '  echo "::error::git clone failed after ${CLONE_ATTEMPTS} attempts" >&2\n'
+        "##[error]Process completed with exit code 1.\n"
+        '  echo "::warning::git clone attempt ${attempt}/${CLONE_ATTEMPTS} '
+        'failed, retrying in ${delay}s" >&2\n'
+        "  exit 1\n"
+    )
+
+    lines = logs.excerpt(text)
+
+    assert all("echo " not in line for line in lines)
+    assert all("${" not in line for line in lines)
+    assert "##[error]Process completed with exit code 1." in lines
+
+
+def test_excerpt_keeps_real_output_that_mentions_commands():
+    text = (
+        "Cloning into 'source-repo'...\n"
+        "fatal: unable to access 'https://gitcode.com/x.git/': "
+        "Could not resolve host\n"
+    )
+
+    lines = logs.excerpt(text)
+
+    assert any(line.startswith("Cloning into") or line.startswith("fatal:") for line in lines)
+    assert all("${" not in line for line in lines)
+
+
+def test_excerpt_falls_back_to_tail_after_dropping_templates():
+    text = "\n".join(
+        ['  echo "::error::failed ${VAR}" >&2'] * 40
+    )
+
+    assert logs.excerpt(text) == []
+
+
+def test_excerpt_appends_tail_of_last_failed_step():
+    text = "\n".join(
+        [
+            "##[section]Starting: Clone target repository",
+            "Cloning into 'source-repo'...",
+            "##[section]Finishing: Clone target repository",
+            "##[section]Starting: Scan app list vs target repos",
+            "tacker-horizon: 软件清单、docker 仓与 conda 仓里都没有这个应用",
+            "##[error]Process completed with exit code 1.",
+            "##[section]Finishing: Scan app list vs target repos",
+            "##[section]Starting: Post Check out workflow source",
+            "##[section]Finishing: Post Check out workflow source",
+        ]
+    )
+
+    lines = logs.excerpt(text)
+
+    assert any("软件清单" in line for line in lines)
+    assert any(line.startswith("##[error]") for line in lines)
+    assert all("Cloning into" not in line for line in lines)
+
+
+def test_excerpt_uses_last_failed_step_only():
+    text = "\n".join(
+        [
+            "##[section]Starting: First step",
+            "error: first failure",
+            "##[section]Finishing: First step",
+            "##[section]Starting: Second step",
+            "real second failure without marker",
+            "##[error]Process completed with exit code 1.",
+            "##[section]Finishing: Second step",
+        ]
+    )
+
+    lines = logs.excerpt(text)
+
+    assert any("second failure" in line for line in lines)
+    assert all("first failure" not in line for line in lines)
+
+
+def test_excerpt_without_error_markers_uses_last_failed_step_tail():
+    text = "\n".join(
+        [
+            "##[section]Starting: First step",
+            "first output",
+            "##[section]Finishing: First step",
+            "##[section]Starting: Second step",
+            "second output line",
+            "##[section]Finishing: Second step",
+        ]
+    )
+
+    lines = logs.excerpt(text)
+
+    assert lines[-1] == "second output line"
+
+
 def test_excerpt_caps_very_long_lines():
     lines = logs.excerpt("error: " + "x" * 1000)
 
