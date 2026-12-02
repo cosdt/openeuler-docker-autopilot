@@ -58,10 +58,24 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           LIMIT: ${{ inputs.limit }}
           TARGET_REPO: openeuler/openeuler-docker-images
+          PYTHONUNBUFFERED: "1"
+          PYTHONIOENCODING: "utf-8"
         run: |
           ARGS=(--target-repo "${TARGET_REPO}" --limit "${LIMIT:-0}")
           if [ "${DRY_RUN}" = "true" ]; then
             ARGS+=(--dry-run)
           fi
+          # job 日志偶发缺失，同时把输出落到文件，便于下载排查。
+          set +e
           "${RUNNER_TEMP}/phase1-venv/bin/python" \
-            scripts/utils/close_missing_app_issues.py "${ARGS[@]}"
+            scripts/utils/close_missing_app_issues.py "${ARGS[@]}" \
+            2>&1 | tee "${RUNNER_TEMP}/close-issues.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Upload run log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: close-missing-app-issues-log
+          path: ${{ runner.temp }}/close-issues.log
+          if-no-files-found: warn
