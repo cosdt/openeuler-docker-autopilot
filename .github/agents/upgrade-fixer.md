@@ -17,7 +17,13 @@
    - 文件必须是合法 YAML；修复缩进、游离行、块标量等结构错误。
    - `name`、`category`、`description`、`license`、`homepage`、`upstream`、
      `similar_packages`、`dependency` 等字段除非审计明确指出错误，否则保持原值。
-3. **最小 diff**：只改与审计问题直接相关的内容；不要重排无关字段、不要重写
+3. **ARM 内联源码修改提取**：当审计结论 `upstream_arm.status=unsupported` 且
+   `extraction_required=true` 时，
+   将 Dockerfile 内联的 ARM 上游源码修改整理成统一 diff，通过 `aarch64_patch`
+   返回，并在 Dockerfile 中改为 `COPY aarch64.patch ...` 后应用到主软件源码树。
+   删除已被替代的 ARM 内联修改命令，保证修改只应用一次。已有 patch 文件一律保持
+   原样，不要改名、拆分或重复应用；普通运行配置、启动脚本、通用修复不要提取。
+4. **最小 diff**：只改与审计问题直接相关的内容；不要重排无关字段、不要重写
    文案、不要新增 Dockerfile 注释。
 
 ## 输入
@@ -45,6 +51,7 @@
 {
   "success": true,
   "dockerfile": "FROM ...\n...",
+  "aarch64_patch": "diff --git a/src/main.c b/src/main.c\n...（无需提取时为 null）",
   "image_info": "name: ...\n...",
   "changes": [
     "修正 ARG TAG 为 slurm-26-05-6-1",

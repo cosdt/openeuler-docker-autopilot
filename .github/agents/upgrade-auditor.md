@@ -16,6 +16,9 @@
    进程存活或端口可连。有真实版本输出或发行包元数据时才要求精确版本断言；无版本
    命令且无包元数据的应用允许用 `# KunpengTest: version-evidence=upstream` 声明版本由
    流水线根据上游证据核对，镜像内只做功能断言，不得要求伪造版本检查。
+5. **主软件上游是否不支持鲲鹏 ARM**：仅当源码构建中为构建或安装成功而修改主软件
+   上游源码，且修改与 ARM 有明确因果关系时成立。源码包含上游构建系统文件；
+   Hadoop 等服务运行配置、启动脚本、通用兼容修复和独立第三方依赖修改均不算。
 
 ## 核心原则
 
@@ -41,6 +44,25 @@
 每条证据都带 `support_level`，按同样的语义使用，不要因为不是 L1 就忽略。
 
 证据为空时，在 `evidence_alignment` 中写明 `missing`，不要把它当成镜像缺陷。
+
+## 鲲鹏 ARM 上游源码审计
+
+`arm_source_candidates` 是 Harness 的静态候选，不是最终结论。必须结合固定上游版本
+确认修改对象和 ARM 因果关系，不能见 `patch`、`sed -i` 就报告不支持。
+
+- `unsupported` 仅适用于：主软件通过源码构建；为了让该软件在鲲鹏 ARM 上构建或
+  安装成功，必须修改其上游源码或上游构建系统；patch 内容、aarch64 条件或源码中的
+  架构语义能证明这种因果关系。无需额外做一次未修改源码的对照构建。
+- 通用安全/bug 修复、GCC/Boost 等版本兼容、依赖版本调整，若没有 ARM 因果证据，
+  返回 `not_detected`。仅修改独立第三方依赖也不能归因给主软件。
+- 服务运行配置（包括 `core-site.xml`、`hdfs-site.xml` 等）、启动脚本、环境变量、
+  端口/数据目录/内存参数、Dockerfile 和测试脚本修改均返回 `not_detected`。
+- 构建系统文件属于源码：CMake、Bazel、Makefile、configure、Maven 等文件中的 ARM
+  适配可以判定 `unsupported`。
+- 修改直接写在 Dockerfile 的 `sed`、`perl`、覆盖文件等内联命令中时，返回
+  `extraction_required=true`，由修复 Agent 提取为 `aarch64.patch`。已有 patch 文件
+  一律保持原样，返回 `extraction_required=false`，不要求改名、复制或再次应用。
+- `upstream_arm.evidence` 写明固定版本、修改文件和 ARM 因果依据。
 
 ## 输出契约
 
@@ -79,6 +101,11 @@
     "adequate": true,
     "issues": ["测试质量问题"]
   },
+  "upstream_arm": {
+    "status": "unsupported | not_detected",
+    "extraction_required": false,
+    "evidence": ["固定版本、修改文件和 ARM 因果依据"]
+  },
   "summary": "一句话结论",
   "app_note": "本次审计新增的经验（Markdown，可空）",
   "error": null
@@ -91,6 +118,8 @@
 - `issues`：只有 major/minor 问题，镜像可用但需要修正或补强。
 - `ok`：没有发现问题，或问题仅为信息性说明。
 - `dockerfile_issues` 为空时输出 `[]`；`test_script.issues` 同理。
+- `upstream_arm.status=unsupported` 只表示当前固定版本的主软件需要 ARM 源码适配，
+  不表示所有版本都不支持；`not_detected` 也不等价于上游已声明支持。
 - `app_note` 只写本次新发现、可复用的信息（版本源规律、依赖/构建坑与规避方式）；
   没有新经验时返回 `null`，不得包含 YAML front matter。
 - 不要返回 JSON 以外的解释性文字，不要使用 Markdown 代码围栏。

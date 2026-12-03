@@ -98,6 +98,7 @@ jobs:
       has_changes: ${{ steps.fix.outputs.has_changes }}
       branch: ${{ steps.fix.outputs.branch }}
       push_repo: ${{ steps.fix.outputs.push_repo }}
+      upstream_unsupported: ${{ steps.upstream-arm.outputs.unsupported }}
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,6 +135,18 @@ jobs:
             --out "${RUNNER_TEMP}/audit" \
             --prepare \
             --app-note-out "${RUNNER_TEMP}/app-note.md"
+
+      - name: Detect upstream ARM source patch
+        id: upstream-arm
+        run: |
+          patch_path="$("${RUNNER_TEMP}/phase1-venv/bin/python" -c \
+            'import json, pathlib, sys; c=json.load(open(sys.argv[1]))["context"]; print(pathlib.Path(c["dockerfile_path"]).with_name("aarch64.patch"))' \
+            "${RUNNER_TEMP}/audit/audit.json")"
+          if [[ -s "source-repo/${patch_path}" ]]; then
+            echo "unsupported=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "unsupported=false" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Upload audit report and task spec
         if: ${{ always() }}

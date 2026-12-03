@@ -220,8 +220,10 @@ def _dockerfile_has_version(text: str, version: str) -> bool:
     return False
 
 
-def check_dockerfile(text: str, new_version: str) -> list[str]:
-    """校验 AI 生成的 Dockerfile 是否真的表达新版本；返回可读问题列表。"""
+def check_dockerfile(
+    text: str, new_version: str, aarch64_patch: str | None = None
+) -> list[str]:
+    """校验 AI 生成的 Dockerfile 和可选 ARM patch；返回可读问题列表。"""
     findings: list[str] = []
     stripped = (text or "").strip()
     if not stripped:
@@ -231,6 +233,12 @@ def check_dockerfile(text: str, new_version: str) -> list[str]:
         findings.append("生成的 Dockerfile 缺少 FROM 指令")
     if not _dockerfile_has_version(stripped, new_version):
         findings.append(f"生成的 Dockerfile 没有出现目标版本 {new_version}")
+    patch = (aarch64_patch or "").strip()
+    if patch:
+        if "diff --git " not in patch or "\n@@ " not in "\n" + patch:
+            findings.append("aarch64_patch 不是有效的文本 unified diff")
+        if "aarch64.patch" not in stripped:
+            findings.append("返回 aarch64_patch 时 Dockerfile 必须 COPY 并应用 aarch64.patch")
     return findings
 
 
@@ -241,9 +249,10 @@ def apply_upgrade(
     dockerfile_text: str,
     *,
     supporting_files: dict[str, str] | None = None,
+    aarch64_patch: str | None = None,
     match_version: str | None = None,
 ) -> list[Path]:
-    """复制目录、写入 AI 生成的 Dockerfile、更新版本元数据。
+    """复制目录、写入 AI 生成的 Dockerfile/ARM patch、更新版本元数据。
 
     ``new_version`` 是目录与 tag 使用的版本名；``match_version`` 是 Dockerfile
     里应出现的真实版本（默认同 ``new_version``）。两者不同用于提交哈希作为
@@ -254,7 +263,9 @@ def apply_upgrade(
     if new_version == plan.old_version:
         raise UpgradeError(f"{app_dir.name}: 目标版本与当前版本相同（{new_version}）")
 
-    findings = check_dockerfile(dockerfile_text, match_version or new_version)
+    findings = check_dockerfile(
+        dockerfile_text, match_version or new_version, aarch64_patch
+    )
     if findings:
         raise UpgradeError(f"{app_dir.name}: " + "；".join(findings))
 
@@ -283,6 +294,11 @@ def apply_upgrade(
         dockerfile = dst_dir / "Dockerfile"
         dockerfile.write_text(dockerfile_text.rstrip() + "\n", encoding="utf-8")
         changed.append(dockerfile)
+
+        if (aarch64_patch or "").strip():
+            patch = dst_dir / "aarch64.patch"
+            patch.write_text(aarch64_patch.rstrip() + "\n", encoding="utf-8")
+            changed.append(patch)
 
         for rel, content in sorted((supporting_files or {}).items()):
             target = (dst_dir / rel).resolve()

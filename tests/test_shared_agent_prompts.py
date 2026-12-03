@@ -30,6 +30,18 @@ def test_scenario_one_reuses_the_shared_agent_definitions():
     assert "Immutable task contract" in prompt
 
 
+def test_dockerfile_generators_share_the_aarch64_patch_contract():
+    image_creator = (AGENTS_DIR / "image-creator.md").read_text()
+    upgrade_creator = (AGENTS_DIR / "upgrade-creator.md").read_text()
+
+    for prompt in (image_creator, upgrade_creator):
+        assert "aarch64.patch" in prompt
+        assert "统一 diff" in prompt
+        assert "其它已有 patch 保持原样" in prompt
+        assert "服务运行配置" in prompt
+    assert "aarch64_patch" in upgrade_creator
+
+
 def test_shared_qa_prompts_preserve_findings_for_local_validation():
     testcase_qa = (AGENTS_DIR / "testcase-qa.md").read_text().lower()
     testcase_creator = (AGENTS_DIR / "testcase-creator.md").read_text().lower()

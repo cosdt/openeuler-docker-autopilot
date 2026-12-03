@@ -127,6 +127,7 @@ jobs:
       test_status: ${{ steps.apply.outputs.test_status || steps.repair.outputs.test_status }}
       push_repo: ${{ steps.apply.outputs.push_repo || steps.repair.outputs.push_repo }}
       item_json: ${{ steps.apply.outputs.item_json || steps.repair.outputs.item_json }}
+      upstream_unsupported: ${{ steps.upstream-arm.outputs.unsupported }}
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -223,6 +224,22 @@ jobs:
             --instructions "$INSTRUCTIONS" \
             --task-spec-out "${RUNNER_TEMP}/task-spec.json" \
             --app-note-out "${RUNNER_TEMP}/app-note.md"
+
+      - name: Detect upstream ARM source patch
+        id: upstream-arm
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_path="$("${RUNNER_TEMP}/phase1-venv/bin/python" -c \
+            'import json, pathlib, sys; c=json.load(open(sys.argv[1])); print(pathlib.Path(c["domain"]) / c["app"] / c["version"] / c["os_version"] / "aarch64.patch")' \
+            "${RUNNER_TEMP}/task-spec.json")"
+          patch_file="source-repo/${patch_path}"
+          unsupported=false
+          if [ -s "${patch_file}" ]; then
+            unsupported=true
+          fi
+          echo "unsupported=${unsupported}" >> "${GITHUB_OUTPUT}"
+          echo "upstream_unsupported=${unsupported} patch=${patch_path}"
 
       - name: Upload task spec
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

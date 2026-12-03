@@ -323,6 +323,18 @@ def test_validation_failure_triggers_one_automatic_repair_round():
     assert 'repair' not in plan['needs']
 
 
+def test_upgrade_app_detects_aarch64_patch_after_generation_or_repair():
+    prepare = _workflow(APP)['jobs']['prepare']
+    assert prepare['outputs']['upstream_unsupported'] == (
+        '${{ steps.upstream-arm.outputs.unsupported }}'
+    )
+    text = _squash(prepare['steps'])
+    assert 'Detect upstream ARM source patch' in text
+    assert '"aarch64.patch"' in text
+    assert 'source-repo/${patch_path}' in text
+    assert 'sys.argv[1]' in text
+
+
 def test_audit_app_validates_both_arches_before_the_fix_pr():
     data = _workflow(AUDIT)
     jobs = data['jobs']
@@ -339,7 +351,13 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     # 修复要推分支，必须完整克隆
     assert '--depth' not in fix_text
     assert 'upload-artifact' in fix_text
-    assert set(jobs['fix']['outputs']) >= {'has_changes', 'branch', 'push_repo'}
+    assert set(jobs['fix']['outputs']) >= {
+        'has_changes', 'branch', 'push_repo', 'upstream_unsupported',
+    }
+    assert 'Detect upstream ARM source patch' in fix_text
+    assert 'with_name("aarch64.patch")' in fix_text
+    assert 'sys.argv[1]' in fix_text
+    assert 'source-repo/${patch_path}' in fix_text
     # 长构建应用的预算来自 config/app-notes，经矩阵从上游 workflow 传入
     assert jobs['fix']['timeout-minutes'] == \
         '${{ fromJSON(inputs.prepare_timeout_minutes) }}'

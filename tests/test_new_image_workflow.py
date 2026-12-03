@@ -77,6 +77,17 @@ def test_prepare_job_leaves_time_for_the_bounded_adversarial_path():
     assert _workflow()["jobs"]["prepare"]["timeout-minutes"] == 720
 
 
+def test_prepare_detects_aarch64_patch_in_the_generated_candidate():
+    prepare = _workflow()["jobs"]["prepare"]
+    assert prepare["outputs"]["upstream_unsupported"] == (
+        "${{ steps.upstream-arm.outputs.unsupported }}"
+    )
+    text = _job_text(prepare["steps"])
+    assert "Detect upstream ARM source patch" in text
+    assert "aarch64.patch" in text
+    assert "phase1-target/${patch_path}" in text
+
+
 def test_round_decision_job_outlives_the_two_hour_fixer():
     jobs = _workflow(ROUND_PATH)["jobs"]
 

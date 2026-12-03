@@ -147,6 +147,46 @@ class ApplyUpgradeTest(unittest.TestCase):
             self.assertIn("doc/image-info.yml", relative)
             self.assertIn("meta.yml", relative)
 
+    def test_writes_aarch64_patch_without_changing_other_patches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _build_app(Path(tmp))
+            plan = version_upgrade.plan_upgrade(app)
+            (plan.src_dir / "other.patch").write_text("keep me\n", encoding="utf-8")
+            dockerfile = _new_dockerfile("2.2.0") + (
+                "COPY aarch64.patch /tmp/aarch64.patch\n"
+                "RUN patch -p1 < /tmp/aarch64.patch\n"
+            )
+            patch = (
+                "diff --git a/src/main.c b/src/main.c\n"
+                "--- a/src/main.c\n"
+                "+++ b/src/main.c\n"
+                "@@ -1 +1 @@\n"
+                "-#error x86 only\n"
+                "+int main(void) { return 0; }\n"
+            )
+
+            changed = version_upgrade.apply_upgrade(
+                app, plan, "2.2.0", dockerfile, aarch64_patch=patch
+            )
+
+            target = app / "2.2.0" / "22.03-lts-sp3"
+            self.assertEqual((target / "aarch64.patch").read_text(), patch)
+            self.assertEqual((target / "other.patch").read_text(), "keep me\n")
+            self.assertIn(target / "aarch64.patch", changed)
+
+    def test_rejects_invalid_aarch64_patch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _build_app(Path(tmp))
+            plan = version_upgrade.plan_upgrade(app)
+            dockerfile = _new_dockerfile("2.2.0") + (
+                "COPY aarch64.patch /tmp/aarch64.patch\n"
+            )
+            with pytest.raises(version_upgrade.UpgradeError, match="unified diff"):
+                version_upgrade.apply_upgrade(
+                    app, plan, "2.2.0", dockerfile, aarch64_patch="not a diff"
+                )
+            self.assertFalse((app / "2.2.0").exists())
+
     def test_appends_a_row_and_rewrites_underscore_tags(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / "Others" / "openjdk"

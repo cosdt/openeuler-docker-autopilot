@@ -108,6 +108,7 @@ RUN dnf install -y \
 - **显式声明版本号**：构建依赖的版本号（如 Spark、Scala、Maven 等）即使与默认值一致，也必须显式写出
 - **🚫 软件版本变量必须命名为 `VERSION`**：Dockerfile 中表示应用版本的 ARG 必须命名为 `VERSION`（全大写），禁止使用 `CELEBORN_VERSION`、`KAFKA_VERSION` 等带软件名前缀的变量名
 - **双架构同源**：同一份 Dockerfile 必须能在 amd64 和 arm64 上原生构建，不硬编码架构。按架构取产物时用 `$(uname -m)` 或 `TARGETARCH` 映射
+- **ARM 上游源码修改**：若为主软件在鲲鹏 ARM 上构建或安装成功而需要修改其上游源码或构建系统，不要在 Dockerfile 中保留 `sed`、`perl`、覆盖文件等内联修改。将修改整理为有效统一 diff，写到 Dockerfile 同目录的 `aarch64.patch`，Dockerfile 使用 `COPY aarch64.patch ...` 并应用，且只应用一次。其它已有 patch 保持原样；服务运行配置、启动脚本、通用兼容修复和独立第三方依赖修改不提取；无需提取时不要创建空 patch。
 - **Maven 安装**：通过华为云镜像站下载二进制包安装，不用 yum 安装：
 ```
 ARG MAVEN_VERSION=3.9.9

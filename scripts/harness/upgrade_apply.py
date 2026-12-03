@@ -55,7 +55,7 @@ DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
 DEFAULT_TARGET_BRANCH = "master"
 
 DOCKERFILE_AGENT_ROLE = "upgrade_creator"
-DOCKERFILE_REQUIRED_KEYS = ("success", "dockerfile", "summary")
+DOCKERFILE_REQUIRED_KEYS = ("success", "dockerfile", "aarch64_patch", "summary")
 # 首次生成 + 最多 1 轮按校验问题重写。
 MAX_DOCKERFILE_ROUNDS = 2
 # 生成与容器重放放在同一个 Agent 调用里：研究上游 + 起容器逐条跑通 + 当场修。
@@ -399,7 +399,9 @@ def build_dockerfile_prompt(
         "commit_sha": evidence.get("commit_sha"),
         "install_candidates": evidence.get("install_candidates") or [],
         "output_fields": (
-            ["dockerfile", "supporting_files"] if supporting else ["dockerfile"]
+            ["dockerfile", "aarch64_patch", "supporting_files"]
+            if supporting
+            else ["dockerfile", "aarch64_patch"]
         ),
         "supporting_files": [item.path for item in supporting or []],
     }
@@ -437,6 +439,7 @@ def build_dockerfile_prompt(
         "\n## Final response contract\n\n"
         "最终响应必须恰好是一个 JSON 对象，包含以下键："
         "success(bool)、dockerfile(str，完整 Dockerfile 文本)、"
+        "aarch64_patch(str 或 null，ARM 上游源码修改的统一 diff；无需提取时为 null)、"
         'install_mode(str，"source" 或 "binary"，必须与最终 Dockerfile 的实际做法一致)、'
         "summary(str)、app_note(str 或 null，本次新增的可复用构建经验)、"
         "error(null 或 str)"
@@ -589,13 +592,13 @@ def _generate_dockerfile(
     plan: version_upgrade.UpgradePlan,
     item: dict,
     arch: str = "x86_64",
-) -> tuple[str, dict[str, str], str, str]:
+) -> tuple[str, dict[str, str], str, str, str]:
     """让 AI 生成新版本 Dockerfile，并在容器里逐条跑通、失败当场修。
 
     与 CI 失败修复链路同构：生成与修复在同一次 Agent 调用里完成，
     产物以「容器里实际跑通的那份」为准；验证阶段只做确定性构建。
     同时审计 Dockerfile 引用的辅助脚本，返回
-    ``(Dockerfile, 需要写回的辅助文件, app_note, install_mode)``。
+    ``(Dockerfile, 需要写回的辅助文件, app_note, install_mode, aarch64_patch)``。
     """
     api_key = ai_provider.api_key()
     executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
@@ -688,6 +691,7 @@ def _generate_dockerfile(
                 # 必须在 _reset_workspace 之前读：暂存目录虽被 git exclude，
                 # 但产物读取不应依赖这一点。
                 written = read_agent_file(output_dockerfile)
+                written_patch = read_agent_file(staging / "aarch64.patch")
                 _reset_workspace(repo_dir)
 
             payload = result.payload if result is not None else {}
@@ -707,12 +711,18 @@ def _generate_dockerfile(
                 log_stage("upgrade-apply", f"{app}: findings={findings}")
                 continue
 
+            payload_patch = payload.get("aarch64_patch")
+            if not isinstance(payload_patch, str):
+                payload_patch = ""
+            aarch64_patch = written_patch or payload_patch.strip()
             if agent_error is not None:
                 log_stage(
                     "upgrade-apply",
                     f"{app}: agent 未正常结束，但容器内已落盘 Dockerfile，继续采用",
                 )
-            findings = version_upgrade.check_dockerfile(candidate, new_version)
+            findings = version_upgrade.check_dockerfile(
+                candidate, new_version, aarch64_patch
+            )
             findings += supporting_files.deterministic_findings(
                 supporting,
                 old_version=plan.old_version,
@@ -723,13 +733,18 @@ def _generate_dockerfile(
             )
             findings += review_findings
             if not findings:
-                return candidate, updates, _app_note(payload), (
-                    upstream_evidence.resolved_install_mode(
-                        {
-                            "install_mode": payload.get("install_mode"),
-                            "evidence": item.get("evidence"),
-                        }
-                    )
+                install_mode = upstream_evidence.resolved_install_mode(
+                    {
+                        "install_mode": payload.get("install_mode"),
+                        "evidence": item.get("evidence"),
+                    }
+                )
+                return (
+                    candidate,
+                    updates,
+                    _app_note(payload),
+                    install_mode,
+                    aarch64_patch,
                 )
             log_stage("upgrade-apply", f"{app}: findings={findings}")
     finally:
@@ -776,7 +791,7 @@ def run(
         "upgrade-apply",
         f"{app}: {plan.old_version} -> {new_version} (os={plan.os_version})",
     )
-    dockerfile_text, supporting_updates, app_note, install_mode = (
+    dockerfile_text, supporting_updates, app_note, install_mode, aarch64_patch = (
         _generate_dockerfile(
             repo_dir=repo_dir,
             app=app,
@@ -797,6 +812,7 @@ def run(
         dir_version,
         dockerfile_text,
         supporting_files=supporting_updates,
+        aarch64_patch=aarch64_patch,
         match_version=new_version,
     )
 
