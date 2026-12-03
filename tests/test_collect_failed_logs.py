@@ -181,3 +181,78 @@ def test_collect_survives_a_job_whose_log_cannot_be_downloaded(monkeypatch):
 
     assert "日志获取失败" in text
     assert "**ok**" in text
+
+
+def test_excerpt_prefers_pipeline_error_and_drops_docker_noise():
+    text = "\n".join(
+        [
+            'ERROR: no builder "oe-e2e-1-atlas-x86-64-builder" found',
+            "#9 44.54 Detecting the current branch failed: "
+            "fatal: ref HEAD is not a symbolic ref",
+            "FATAL: Atlas did not become ready within 360s",
+            "[flow][native:x86_64] FAIL runtime_test: test_sh: "
+            "FATAL: Atlas did not become ready within 360s",
+            "Error: No such object: oe-e2e-1-atlas-x86-64-runtime-test",
+            "[flow][native:x86_64] FAIL validation: runtime_test: "
+            "FATAL: Atlas did not become ready within 360s",
+            "flow: error: runtime_test: FATAL: Atlas did not become ready within 360s",
+            "##[error]Process completed with exit code 2.",
+            "##[error]Process completed with exit code 1.",
+            '[flow][agent:upgrade_fixer] ACTION tool=bash command="grep ..." '
+            "status=completed exit=0",
+        ]
+    )
+
+    lines = logs.excerpt(text)
+
+    assert lines[0] == (
+        "[flow][native:x86_64] FAIL runtime_test: test_sh: "
+        "FATAL: Atlas did not become ready within 360s"
+    )
+    assert any(line.startswith("flow: error: runtime_test") for line in lines)
+    assert not any("no builder" in line for line in lines)
+    assert not any("No such object" in line for line in lines)
+    assert not any(line.startswith("#9 ") for line in lines)
+    assert not any("[flow][agent:" in line for line in lines)
+
+
+def test_excerpt_prefers_pipeline_error_over_buildkit_output():
+    text = "\n".join(
+        [
+            "#12 237.8 ERROR: /root/.cache/bazel/BUILD:368:11: "
+            "Compiling src/bthread/errno.cpp failed: (Exit 1)",
+            '#12 239.3 /usr/include/sys/cdefs.h:331:60: error: '
+            'macro "__has_attribute" requires an identifier',
+            'ERROR: failed to solve: process "/bin/sh -c ..." '
+            "did not complete successfully: exit code: 1",
+            'ERROR: failed to solve: process "/bin/sh -c ..." '
+            "did not complete successfully: exit code: 1",
+            'flow: error: native_build: #0 building with "oe-e2e-1-curve-x86-64-builder" '
+            "instance using docker-container driver",
+        ]
+    )
+
+    lines = logs.excerpt(text)
+
+    assert lines[0].startswith("flow: error: native_build:")
+    assert (
+        sum("ERROR: failed to solve" in line for line in lines) == 1
+    )
+
+
+def test_excerpt_keeps_agent_timeout_traceback_without_pipeline_error():
+    text = "\n".join(
+        [
+            '[flow][agent:upgrade_auditor] ACTION tool=bash command="cat ..." '
+            "status=completed exit=0",
+            "Traceback (most recent call last):",
+            '  File "flow.py", line 10, in <module>',
+            "scripts.lib.agent_runtime.AgentTimeoutError: "
+            "OpenCode upgrade_auditor timed out after 1800.1s",
+        ]
+    )
+
+    lines = logs.excerpt(text)
+
+    assert any("AgentTimeoutError" in line for line in lines)
+    assert all("[flow][agent:" not in line for line in lines)
