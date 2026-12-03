@@ -11,9 +11,5 @@
 <!-- oe-app-note:auto:2.2.0/24.03-lts-sp4 -->
 ## 自动沉淀：2.2.0 / 24.03-lts-sp4
 
-## plink 构建要点
-- 当前上游（v2.0.0-b.1.5）已提供 `2.0/build_dynamic`，官方构建方式为 `make -C build_dynamic -j$(nproc) STATIC_ZSTD=`，链接 `-llapacke -llapack -lopenblas`；旧版对 `2.0/Makefile` 的 sed 和 `-lgmp` 已不再需要。
-- openEuler 没有 `lapacke-devel` 包，`lapack-devel` 已包含 `/usr/include/lapacke/lapacke.h` 和 `liblapacke.so`，直接安装 `lapack-devel` 即可。
-- `openblas-devel` 的头文件在 `/usr/include/openblas`，仍需 `ln -sf /usr/include/openblas/* /usr/include/`。
-- 看板给的 version 可能没有对应上游 tag（本次看板为 `2.2.0`，上游最高 tag 为 `v2.0.0-b.1.5`）；应固定到最新真实 tag，并将镜像版本与上游 tag 分开成 `VERSION` / `TAG` 两个 ARG，构建产物实际版本以 `plink2 --version` 为准。
+PLINK 2.0 upstream has no 2.2.0 tag; v2.0.0-b.1.5 reports 'PLINK v2.0.0-b.1.5'. openEuler normalizes the 2.0.0 pre-release series to package version 2.2.0 (see Others/plink/meta.yml: 2.0.0-a.7.1 -> 2.2.0-a.7.1). Version-only tests must normalize 2.0.0* to 2.2.0* before comparing. Source build needs git gcc gcc-c++ make zlib-devel libzstd-devel openblas-devel lapack-devel plus the openblas include symlink; aarch64 build takes ~4-5 min.
 <!-- /oe-app-note:auto -->
