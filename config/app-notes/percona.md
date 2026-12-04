@@ -1,12 +1,9 @@
 <!-- oe-app-note:auto:26.7.0/24.03-lts-sp4 -->
 ## 自动沉淀：26.7.0 / 24.03-lts-sp4
 
-## Percona Server 升级构建要点
-
-- 26.x 起 boost 1.87 / curl / icu / protobuf / abseil 已随源码树内置（extra/ 下），不再需要 `-DDOWNLOAD_BOOST=1 -DWITH_BOOST=...`，且 `-DFEATURE_SET` 选项已删除，cmake 会警告 "Manually-specified variables were not used: FEATURE_SET"。
-- 新增 `extra/jwt-cpp` 子模块（Thalhammer/jwt-cpp），构建前必须与 coredumper/libkmip/rocksdb 一并解压到对应目录；其 commit 由 tag 的 gitlink 决定，需用 `git ls-tree <tag> extra/jwt-cpp` 核对而不能沿用旧版本号。
-- coredumper / libkmip / rocksdb 子模块 commit 与 8.4.10-10 一致，未变化。
-- `mysqld --version` 输出形如 `26.7.0-1`（含 Percona 补丁号），功能测试按 `-`/`/` 切分即可命中目录名 `26.7.0`。
-- aarch64 上 16 核全量源码构建约 18 分钟、峰值内存 ~16GB；编译期出现 boost geometry `-Wmaybe-uninitialized` 告警属正常，非致命。
-- 运行期仅需系统 libssl/libcrypto/libaio/libnuma/libstdc++/libncurses/libz，bundled icu/protobuf/abseil 通过 lib/private 的 RPATH 自包含。
+- 26.7.0-1 只有 GitHub git tag、没有 release 产物（release API 404），必须源码构建；源码压缩包顶层目录为 `percona-server-Percona-Server-<tag>/`，`--strip-components=1` 可直接用。
+- 该版本 `WITH_UNIT_TESTS` 默认 ON，建议显式 `-DWITH_UNIT_TESTS=OFF -DBUILD_TESTING=OFF`，否则会额外编译测试套件。
+- 旧依赖列表之外，构建阶段还需要 `pkg-config` 与 `perl`（另加 `autoconf automake libtool patch`），cmake 才能找到 curl/openssl 并生成解析器。
+- 源码全量构建在 16 vCPU 上约 19 分钟；安装树 strip 前约 1.8G、strip 后约 1.2G，`lib/private` 的 RPATH 在整体复制到相同安装前缀后仍可正常加载 bundled icu/protobuf/abseil。
+- `WITH_AUTH_OPENID_CONNECT` 默认 ON，因此 jwt-cpp 子模块必须在 cmake 前就位；否则 auth_openid_connect 插件缺头文件。
 <!-- /oe-app-note:auto -->
