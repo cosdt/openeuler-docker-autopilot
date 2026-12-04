@@ -11,7 +11,8 @@ name: Upgrade one app
 #
 # repair 模式（由 repair_upgrade.yml 调用）：prepare 不重新生成分支，而是下载失败
 # 运行的 task-spec + 双架构 evidence，在已有分支上按失败证据与人工说明修复
-# Dockerfile / tests/test.sh，然后走同一套双架构重放、验证与开 PR。
+# Dockerfile / tests/test.sh，然后直接进入双架构原生验证与开 PR；修复只修一轮，
+# 不再重复 aarch64 容器重放。
 
 on:
   workflow_call:
@@ -281,7 +282,8 @@ jobs:
   replay-aarch64:
     name: "Replay aarch64"
     needs: prepare
-    if: ${{ needs.prepare.outputs.branch != '' }}
+    # repair 只修一轮：修复本身已在 x64 prepare 里做过容器重放，不再重复 arm64 重放。
+    if: ${{ inputs.repair_run_id == '' && needs.prepare.outputs.branch != '' }}
     runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
     # 与 prepare 共用生成预算：arm64 重放也是一次完整的容器构建验证。
     timeout-minutes: ${{ fromJSON(inputs.prepare_timeout_minutes) }}
@@ -348,6 +350,12 @@ jobs:
   validate-x86_64:
     name: "Validate x86_64"
     needs: [prepare, replay-aarch64]
+    # repair 模式 replay 被跳过时，直接进入双架构原生验证。
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+          needs.prepare.outputs.branch != '' &&
+          (needs.replay-aarch64.result == 'success' ||
+           needs.replay-aarch64.result == 'skipped') }}
     runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
     timeout-minutes: ${{ fromJSON(inputs.build_timeout_minutes) }}
     steps:
@@ -414,6 +422,12 @@ jobs:
   validate-aarch64:
     name: "Validate aarch64"
     needs: [prepare, replay-aarch64]
+    # repair 模式 replay 被跳过时，直接进入双架构原生验证。
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+          needs.prepare.outputs.branch != '' &&
+          (needs.replay-aarch64.result == 'success' ||
+           needs.replay-aarch64.result == 'skipped') }}
     runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
     timeout-minutes: ${{ fromJSON(inputs.build_timeout_minutes) }}
     steps:
@@ -525,7 +539,12 @@ jobs:
   open-pr:
     name: "Open PR for ${{ inputs.app }}"
     needs: [prepare, replay-aarch64, validate-x86_64, validate-aarch64]
-    if: ${{ success() }}
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+          needs.validate-x86_64.result == 'success' &&
+          needs.validate-aarch64.result == 'success' &&
+          (needs.replay-aarch64.result == 'success' ||
+           needs.replay-aarch64.result == 'skipped') }}
     runs-on: ${{ fromJSON(inputs.neutral_runner_labels) }}
     timeout-minutes: 20
     steps:

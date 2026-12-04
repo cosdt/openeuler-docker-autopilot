@@ -197,6 +197,19 @@ def test_arch_neutral_jobs_use_the_shared_oe_any_label():
         '${{ fromJSON(inputs.arm64_runner_labels) }}'
 
 
+def test_repair_skips_replay_but_still_validates_and_opens_pr():
+    jobs = _workflow(APP)['jobs']
+    # 修复只修一轮：repair 模式不再重复 arm64 重放
+    replay_if = _squash(jobs['replay-aarch64']['if'])
+    assert "inputs.repair_run_id == ''" in replay_if
+    for name in ('validate-x86_64', 'validate-aarch64', 'open-pr'):
+        condition = _squash(jobs[name]['if'])
+        assert "needs.replay-aarch64.result == 'skipped'" in condition, name
+    pr_condition = _squash(jobs['open-pr']['if'])
+    assert "needs.validate-x86_64.result == 'success'" in pr_condition
+    assert "needs.validate-aarch64.result == 'success'" in pr_condition
+
+
 def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     jobs = _workflow(APP)['jobs']
     assert list(jobs) == [
@@ -235,7 +248,10 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     assert jobs['open-pr']['needs'] == [
         'prepare', 'replay-aarch64', 'validate-x86_64', 'validate-aarch64'
     ]
-    assert 'success()' in _squash(jobs['open-pr']['if'])
+    # 验证失败不开 PR，但 repair 跳过 replay 时仍允许打开
+    pr_if = _squash(jobs['open-pr']['if'])
+    assert "needs.validate-x86_64.result == 'success'" in pr_if
+    assert "needs.validate-aarch64.result == 'success'" in pr_if
     assert 'upgrade_open_pr.py' in _squash(jobs['open-pr']['steps'])
 
     # builder 状态卷不会随 job 释放，run 结束必须显式删除
