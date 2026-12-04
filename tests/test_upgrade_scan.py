@@ -819,6 +819,78 @@ class LoadAppsTest(unittest.TestCase):
                 upgrade_scan.load_apps(path)
 
 
+class ForcedOsVersionTest(unittest.TestCase):
+    """Issue 里写的 openEuler 版本必须真正决定 docker 目标目录。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name) / "target-repo"
+        self.repo.mkdir()
+        _make_app(
+            self.repo,
+            "Cloud",
+            "containerd",
+            versions=("2.3.0",),
+            os_version="24.03-lts-sp3",
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _entry(self, version: str = "2.4.3") -> dict:
+        return {
+            "name": "containerd",
+            "docker": {"app": "containerd", "domain": "Cloud"},
+            "version": version,
+            "source_url": "https://github.com/containerd/containerd",
+        }
+
+    def _scan(self, version: str = "2.4.3"):
+        return upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            apps=[self._entry(version)],
+            forced_os="24.03-LTS-SP4",
+        )
+
+    def test_issue_os_version_drives_the_target_directory(self) -> None:
+        item = self._scan()["updates"][0]
+
+        # 源目录仍是最新的 sp3 版本线，但目标 os 用 Issue 指定的 sp4
+        self.assertEqual(item["version"], "2.4.3")
+        self.assertEqual(item["os_version"], "24.03-lts-sp4")
+
+    def test_existing_version_on_another_os_line_is_still_upgraded(self) -> None:
+        _make_app(
+            self.repo,
+            "Cloud",
+            "containerd",
+            versions=("2.4.3",),
+            os_version="24.03-lts-sp3",
+        )
+
+        result = self._scan("2.4.3")
+
+        self.assertEqual(
+            [item["os_version"] for item in result["updates"]],
+            ["24.03-lts-sp4"],
+        )
+        self.assertEqual(result["audits"], [])
+
+    def test_existing_version_on_target_os_becomes_an_audit(self) -> None:
+        _make_app(
+            self.repo,
+            "Cloud",
+            "containerd",
+            versions=("2.4.3",),
+            os_version="24.03-lts-sp4",
+        )
+
+        result = self._scan("2.4.3")
+
+        self.assertEqual(result["updates"], [])
+        self.assertEqual(result["audits"][0]["os_version"], "24.03-lts-sp4")
+
+
 class NormalizeVersionTest(unittest.TestCase):
     def test_v_prefix_and_case_are_ignored(self) -> None:
         self.assertEqual(upgrade_scan._normalize_version("v1.2.3"), "1.2.3")

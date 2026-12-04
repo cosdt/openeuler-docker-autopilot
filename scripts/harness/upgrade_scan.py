@@ -29,9 +29,11 @@ Stage: 场景二 —— 应用升级候选发现（upgrade_scan）
   ``--version``；
 - 目标版本低于仓库现有版本（仅纯数字版本比较）或为 ``Undefined`` / ``latest``
   等占位值 → 跳过，避免降级 PR；
-- 最新版本目录已存在 → **不跳过**，产出 audit；
+- 最新版本目录已存在 → **不跳过**，产出 audit；指定了 ``--os-version`` 但该
+  版本只存在于其它 OS 线时，仍产出升级（补出目标 OS 目录）；
 - 目标分支已有 open PR → 跳过（已有升级在途）；
-- os 目录沿用该应用最新的一个（不补齐所有 os 版本）；
+- docker 目标的 os 目录：``--os-version`` 有值时以它为准（缺省沿用该应用最新
+  的 os 目录），保证 Issue 里写的 SP 版本真正落到产物；
 - 证据只保留手动提供的信息（``source=manual``），不再抓看板采集项。
 
 输入: --repo <docker 仓克隆>，可选 --conda-repo / --app / --version / --tag /
@@ -57,7 +59,11 @@ from scripts.harness import testgen_scan  # noqa: E402
 from scripts.lib import app_notes  # noqa: E402
 from scripts.lib.stage_common import log_stage  # noqa: E402
 from scripts.lib.task_spec import _os_tag, naming_version  # noqa: E402
-from scripts.lib.version_upgrade import existing_version_dirs  # noqa: E402
+from scripts.lib.version_upgrade import (  # noqa: E402
+    existing_version_dirs,
+    normalize_os_name,
+    version_os_dockerfile,
+)
 
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
 DEFAULT_APPS_FILE = os.path.join(PROJECT_ROOT, "config", "upgrade-apps.yml")
@@ -738,7 +744,19 @@ def find_updates(
                 source_url=entry_source,
             )
 
-        if _normalize_version(version) in existing_versions(app_dir):
+        target_os = (
+            normalize_os_name(app_dir, forced_os) if forced_os.strip() else ""
+        )
+        target_os_dockerfile = (
+            version_os_dockerfile(app_dir, version, target_os)
+            if target_os
+            else None
+        )
+        # 指定了目标 OS、但该版本只存在于其它 OS 线时，仍按升级处理，
+        # 在目标 OS 下补出新版本目录。
+        if _normalize_version(version) in existing_versions(app_dir) and not (
+            target_os and target_os_dockerfile is None
+        ):
             if audit_limit and len(audits) >= audit_limit:
                 skipped.append(
                     {
@@ -754,7 +772,9 @@ def find_updates(
             # 审计必须锁定目标版本自己的目录：应用同时有 master 这类浮动
             # 目录时，latest_dockerfile 会选中它，导致修复改错目录。
             audit_dockerfile = (
-                testgen_scan.version_dockerfile(app_dir, version) or dockerfile
+                target_os_dockerfile
+                or testgen_scan.version_dockerfile(app_dir, version)
+                or dockerfile
             )
             audits.append(
                 {
@@ -772,7 +792,7 @@ def find_updates(
             )
             continue
 
-        os_version = dockerfile.parts[-2]
+        os_version = target_os or dockerfile.parts[-2]
         branch = f"auto/version-update/{app}/{version}-{_os_tag(os_version)}"
         if pr_exists is not None and token:
             if pr_exists(target_repo, branch, token):

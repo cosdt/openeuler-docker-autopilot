@@ -208,8 +208,8 @@ def _repair_existing_test_script(
                 "domain": domain,
                 "test_script_path": relative,
                 "dockerfile_path": (
-                    f"{domain}/{app}/{plan.old_version}/{plan.os_version}/Dockerfile"
-                ),
+                    plan.src_dir / "Dockerfile"
+                ).relative_to(repo_dir).as_posix(),
                 "repo_url": str(item.get("source_url") or ""),
                 "latest_version": str(item["version"]),
             },
@@ -344,7 +344,7 @@ def _ensure_test_script(
         repo_dir=repo_dir,
         app=app,
         domain=domain,
-        dockerfile_rel=f"{domain}/{app}/{plan.old_version}/{plan.os_version}/Dockerfile",
+        dockerfile_rel=(plan.src_dir / "Dockerfile").relative_to(repo_dir).as_posix(),
         source_url=str(item.get("source_url") or ""),
         latest_version=str(item["version"]),
         api_key=api_key,
@@ -391,7 +391,7 @@ def build_dockerfile_prompt(
         "new_version": str(item["version"]),
         "os_version": plan.os_version,
         "dockerfile_path": (
-            f"{domain}/{app}/{plan.old_version}/{plan.os_version}/Dockerfile"
+            f"{domain}/{app}/{plan.old_version}/{plan.src_dir.name}/Dockerfile"
         ),
         "source_url": str(item.get("source_url") or ""),
         "tag": evidence.get("tag"),
@@ -609,7 +609,11 @@ def _generate_dockerfile(
         )
 
     new_version = str(item["version"])
-    old_dockerfile = (plan.src_dir / "Dockerfile").read_text(encoding="utf-8")
+    old_dockerfile = version_upgrade.rewrite_base_os(
+        (plan.src_dir / "Dockerfile").read_text(encoding="utf-8"),
+        plan.src_dir.name,
+        plan.os_version,
+    )
     supporting = supporting_files.collect(plan.src_dir, old_dockerfile)
     if supporting:
         log_stage(
@@ -779,7 +783,11 @@ def run(
         new_version, version_upgrade.existing_version_dirs(app_dir)
     )
 
-    plan = version_upgrade.plan_upgrade(app_dir, target_version=dir_version)
+    plan = version_upgrade.plan_upgrade(
+        app_dir,
+        target_version=dir_version,
+        target_os=str(item.get("os_version") or ""),
+    )
     branch = f"auto/version-update/{app}/{dir_version}-{_os_tag(plan.os_version)}"
     base_branch = _env("TARGET_BRANCH", DEFAULT_TARGET_BRANCH)
 
@@ -854,7 +862,12 @@ def run(
         test_status=test_status,
         push_repo=push_repo,
         item_json=json.dumps(
-            {**item, "version": dir_version, "install_mode": install_mode},
+            {
+                **item,
+                "version": dir_version,
+                "os_version": plan.os_version,
+                "install_mode": install_mode,
+            },
             ensure_ascii=False,
             separators=(",", ":"),
         ),

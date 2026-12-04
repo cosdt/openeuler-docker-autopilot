@@ -106,6 +106,28 @@ class PlanUpgradeTest(unittest.TestCase):
 
             self.assertEqual(plan.old_version, "2.12.0")
 
+    def test_target_os_switches_destination_but_keeps_version_line(self) -> None:
+        """containerd 这类有「目录名就是 OS」历史目录的应用，不能被它带偏。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Cloud" / "containerd"
+            for version, os_version in (
+                ("2.3.0", "24.03-lts-sp3"),
+                ("24.03-lts-sp4", "24.03-lts-sp4"),
+            ):
+                directory = app / version / os_version
+                directory.mkdir(parents=True)
+                (directory / "Dockerfile").write_text(
+                    f"FROM openeuler/openeuler:{os_version}\n", encoding="utf-8"
+                )
+
+            plan = version_upgrade.plan_upgrade(
+                app, target_version="2.4.3", target_os="24.03-LTS-SP4"
+            )
+
+            self.assertEqual(plan.old_version, "2.3.0")
+            self.assertEqual(plan.os_version, "24.03-lts-sp4")
+            self.assertEqual(plan.src_dir.name, "24.03-lts-sp3")
+
 
 class ApplyUpgradeTest(unittest.TestCase):
     def test_copies_tree_writes_generated_dockerfile_and_appends_meta(self) -> None:
@@ -146,6 +168,34 @@ class ApplyUpgradeTest(unittest.TestCase):
             self.assertIn("README.md", relative)
             self.assertIn("doc/image-info.yml", relative)
             self.assertIn("meta.yml", relative)
+
+    def test_target_os_rewrites_base_image_and_version_table_row(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _build_app(Path(tmp))
+            plan = version_upgrade.plan_upgrade(
+                app, target_version="2.2.0", target_os="24.03-lts-sp4"
+            )
+            dockerfile = (
+                "FROM openeuler/openeuler:22.03-lts-sp3\n"
+                "ARG VERSION=2.2.0\n"
+            )
+
+            version_upgrade.apply_upgrade(app, plan, "2.2.0", dockerfile)
+
+            target = app / "2.2.0" / "24.03-lts-sp4"
+            text = (target / "Dockerfile").read_text(encoding="utf-8")
+            self.assertIn("FROM openeuler/openeuler:24.03-lts-sp4", text)
+            self.assertNotIn("22.03-lts-sp3", text)
+
+            readme = (app / "README.md").read_text(encoding="utf-8")
+            self.assertIn("[2.2.0-oe2403sp4]", readme)
+            self.assertIn("myapp 2.2.0 on openEuler 24.03-LTS-SP4", readme)
+            self.assertIn("2.2.0/24.03-lts-sp4/Dockerfile", readme)
+            self.assertIn("myapp 2.1.0 on openEuler 22.03-LTS-SP3", readme)
+
+            meta = (app / "meta.yml").read_text(encoding="utf-8")
+            self.assertIn("2.2.0-oe2403sp4:", meta)
+            self.assertIn("path: 2.2.0/24.03-lts-sp4/Dockerfile", meta)
 
     def test_writes_aarch64_patch_without_changing_other_patches(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
