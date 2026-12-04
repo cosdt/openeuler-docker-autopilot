@@ -7,5 +7,5 @@ containerd 官方 release 同时提供 containerd-<ver>-linux-arm64.tar.gz 与 a
 <!-- oe-app-note:auto:2.4.3/24.03-lts-sp4 -->
 ## 自动沉淀：2.4.3 / 24.03-lts-sp4
 
-containerd 官方 release 同时提供 arm64/amd64 的 `containerd-<ver>-linux-<arch>.tar.gz`，解压后统一为 `bin/{containerd,containerd-shim-runc-v2,ctr,containerd-stress}`，版本升级一般只需改 VERSION。TARGETARCH 由 BuildKit 自动注入（arm64/amd64），保持双架构同源即可；在普通 `docker run` 手工重放时需显式传 `TARGETARCH=arm64` 否则 URL 会缺失架构段。升级后可用 `containerd --version` / `ctr --version` 校验实际版本。
+containerd ships prebuilt static-free release tarballs for amd64/arm64/ppc64le/riscv64/s390x; install is a pure download+extract of bin/ (no compilation). ${TARGETARCH} values amd64/arm64 match upstream artifact names, so the same Dockerfile works on both arches. Runtime binary is dynamically linked; the release tarball also offers a -static variant if glibc deps ever become an issue.
 <!-- /oe-app-note:auto -->
