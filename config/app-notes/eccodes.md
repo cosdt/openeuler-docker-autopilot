@@ -13,3 +13,9 @@ app: eccodes
 
 ## 验证
 - `grib_ls` / `codes_info` 可用；tests/test.sh 存在时以其为准。
+
+<!-- oe-app-note:auto:2.50.2/24.03-lts-sp4 -->
+## 自动沉淀：2.50.2 / 24.03-lts-sp4
+
+ecCodes 2.x patch releases may only touch VERSION/definitions; verify with a recursive diff before changing build options. The top-level CMakeLists uses FetchContent to pull ecbuild 3.16.0 from GitHub at configure time, so `git` and network access are required during the builder stage (already installed). A full two-stage build succeeds on x86_64; no extra steps were needed beyond the pinned version.
+<!-- /oe-app-note:auto -->
