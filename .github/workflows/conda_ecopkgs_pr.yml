@@ -10,7 +10,7 @@ on:
   workflow_call:
     inputs:
       items:
-        description: '升级项 JSON 数组（package / version / os_version / arches）'
+        description: '升级项 JSON 数组（package / version / os_version / arches；cases_only 时只需 package）'
         required: true
         type: string
       fork_repo:
@@ -25,6 +25,11 @@ on:
         default: 'any'
       dry_run:
         description: '只生成改动不推送、不建 PR（true/false）'
+        required: false
+        type: string
+        default: 'false'
+      cases_only:
+        description: '只补 tests/cases.yml，不改 supported-versions.yml（true/false）'
         required: false
         type: string
         default: 'false'
@@ -49,6 +54,10 @@ on:
           - arm64
       dry_run:
         description: '只生成改动不推送、不建 PR（true/false）'
+        required: false
+        default: 'false'
+      cases_only:
+        description: '只补 tests/cases.yml，不改 supported-versions.yml（true/false）'
         required: false
         default: 'false'
 
@@ -76,13 +85,17 @@ jobs:
           || (inputs.runner_arch == 'x64'
               && '["self-hosted","Linux","X64","oe-upgrade-x64"]'
               || '["self-hosted","Linux","oe-any"]')) }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up runner environment
+        id: tools
         uses: ./.github/actions/phase1-setup
+        with:
+          # 与场景二同一套锁定工具链（含 opencode），用于生成 conda 功能用例。
+          arch: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
 
       - name: Install dependencies
         run: |
@@ -103,11 +116,22 @@ jobs:
           ITEMS: ${{ inputs.items }}
           FORK: ${{ inputs.fork_repo || 'm0_46560176/conda-ecopkgs' }}
           DRY_RUN: ${{ inputs.dry_run }}
+          CASES_ONLY: ${{ inputs.cases_only || 'false' }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
         run: |
           ARGS=(--repo conda-repo --items "${ITEMS}" --target-repo "${TARGET_REPO}"
                 --base "${TARGET_BRANCH}" --fork-repo "${FORK}")
           if [ "${DRY_RUN}" = "true" ]; then
             ARGS+=(--dry-run)
+          fi
+          if [ "${CASES_ONLY}" = "true" ]; then
+            ARGS+=(--cases-only)
           fi
           "${RUNNER_TEMP}/phase1-venv/bin/python" \
             scripts/harness/conda_ecopkgs_pr.py "${ARGS[@]}"

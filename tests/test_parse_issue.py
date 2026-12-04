@@ -412,6 +412,33 @@ def test_parse_upgrade_issue_accepts_a_v_prefixed_version_value():
     assert fields["version"] == "1.85.4"
 
 
+@pytest.mark.parametrize(
+    ("name", "version", "title_version"),
+    [
+        (".NET Core", "11.0.0", "v11.0.0"),
+        ("Spring Boot", "3.5.0", "3.5.0"),
+        ("kallisto+bustools_python", "2026.11", "2026.11"),
+    ],
+)
+def test_parse_upgrade_issue_accepts_manifest_display_names(
+    name, version, title_version
+):
+    payload = json.loads(_upgrade_body())
+    payload["software"]["name"] = name
+    payload["software"]["version"] = version
+    title = (
+        f"【自动升级需求】upgrade {name} to {title_version} "
+        "on openEuler 24.03-LTS-SP4"
+    )
+
+    fields = parse_upgrade_issue_request(
+        title, json.dumps(payload, ensure_ascii=False)
+    )
+
+    assert fields["app"] == name
+    assert fields["version"] == title_version
+
+
 def test_parse_upgrade_issue_requires_an_https_repo_url():
     payload = json.loads(_upgrade_body())
     payload["software"]["repo_url"] = "http://github.com/grpc/grpc"

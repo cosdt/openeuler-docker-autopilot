@@ -1,9 +1,8 @@
 name: Generate Test Scripts
 
 # 场景四（存量镜像功能测试补齐）：**手动指定一个软件**，AI Agent 按 KunpengTest
-# 规范为它生成 tests/test.sh，静态校验通过后推送到 fork 并创建跨仓 PR
-# （PR 同时给该软件最新 Dockerfile 追加一个空行，触发目标仓绑定在
-# Dockerfile 变更上的构建 + 功能测试 CI）。
+# 规范为它生成 tests/test.sh，静态校验通过后推送到 fork 并创建跨仓 PR。
+# 目标仓 CI 已能直接拉取最新版本镜像执行 tests/test.sh，不再改动 Dockerfile。
 #
 # 触发：仅 workflow_dispatch。由人指定 app（必要时用 domain 消歧），
 # 一次运行只处理这一个软件，不轮询外部服务，也不批量扫描。

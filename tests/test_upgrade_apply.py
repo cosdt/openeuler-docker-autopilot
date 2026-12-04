@@ -180,6 +180,8 @@ class DockerfilePromptTest(unittest.TestCase):
         self.assertIn("候选安装方式", prompt)
         self.assertIn("若最终采用 binary", prompt)
         self.assertIn("install_mode", prompt)
+        self.assertIn("aarch64_patch", prompt)
+        self.assertIn("aarch64.patch", prompt)
         self.assertIn("https://example.com/kvrocks-2.17.0.tar.gz", prompt)
 
     def test_prompt_carries_manifest_build_notes(self) -> None:
@@ -255,6 +257,14 @@ class GenerateDockerfileTest(unittest.TestCase):
                 "evidence": _EVIDENCE,
             }
             captured: dict = {}
+            patch = (
+                "diff --git a/src/main.c b/src/main.c\n"
+                "--- a/src/main.c\n"
+                "+++ b/src/main.c\n"
+                "@@ -1 +1 @@\n"
+                "-#error x86 only\n"
+                "+int main(void) { return 0; }\n"
+            )
 
             def fake_run_agent(**kwargs):
                 captured.update(kwargs)
@@ -264,7 +274,10 @@ class GenerateDockerfileTest(unittest.TestCase):
                         "dockerfile": (
                             "FROM openeuler/openeuler:24.03-lts-sp4\n"
                             "ARG VERSION=2.17.0\n"
+                            "COPY aarch64.patch /tmp/aarch64.patch\n"
+                            "RUN patch -p1 < /tmp/aarch64.patch\n"
                         ),
+                        "aarch64_patch": patch,
                         "summary": "bump version and download URL",
                         "app_note": "构建约 40 分钟；必须保留 boost 依赖。",
                     }
@@ -286,7 +299,7 @@ class GenerateDockerfileTest(unittest.TestCase):
                     upgrade_apply.build_runner, "docker_rm_images_by_label"
                 ),
             ):
-                dockerfile, supporting, app_note, install_mode = (
+                dockerfile, supporting, app_note, install_mode, aarch64_patch = (
                     upgrade_apply._generate_dockerfile(
                         repo_dir=app.parent.parent,
                         app="kvrocks",
@@ -299,6 +312,7 @@ class GenerateDockerfileTest(unittest.TestCase):
         self.assertEqual(supporting, {})
         self.assertEqual(app_note, "构建约 40 分钟；必须保留 boost 依赖。")
         self.assertEqual(install_mode, "source")
+        self.assertEqual(aarch64_patch, patch.rstrip())
         self.assertEqual(captured["role"], "upgrade_creator")
         self.assertIn("kp.l1.release_artifact", captured["prompt"])
         self.assertIn("Container build verification", captured["prompt"])
@@ -402,7 +416,7 @@ class GenerateDockerfileTest(unittest.TestCase):
                     upgrade_apply.build_runner, "docker_rm_images_by_label"
                 ),
             ):
-                dockerfile, _, app_note, _ = upgrade_apply._generate_dockerfile(
+                dockerfile, _, app_note, _, _ = upgrade_apply._generate_dockerfile(
                     repo_dir=app.parent.parent,
                     app="kvrocks",
                     domain="Database",

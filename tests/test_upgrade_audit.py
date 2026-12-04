@@ -107,6 +107,10 @@ class DeterministicAuditTest(unittest.TestCase):
         self.assertIn("kp.l1.arm_ci", prompt)
         self.assertIn("tag.mismatch", prompt)
         self.assertIn("Deterministic findings", prompt)
+        self.assertIn("arm_source_candidates", prompt)
+        self.assertIn("upstream_arm", prompt)
+        self.assertIn("extraction_required", prompt)
+        self.assertIn("core-site.xml", prompt)
 
     def test_image_info_is_checked_against_test_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -129,6 +133,114 @@ class DeterministicAuditTest(unittest.TestCase):
         self.assertNotIn("image_info.version_missing", codes)
 
 
+class UpstreamArmPatchTest(unittest.TestCase):
+    def _payload(self, patch: str | None) -> dict:
+        return {
+            "success": True,
+            "dockerfile": (
+                "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                "ARG VERSION=26.05.6.1\n"
+                "ARG TAG=slurm-26-05-6-1\n"
+                "RUN git clone -b ${TAG} https://github.com/SchedMD/slurm.git /slurm\n"
+                + (
+                    "COPY aarch64.patch /tmp/aarch64.patch\n"
+                    "RUN cd /slurm && patch -p1 < /tmp/aarch64.patch\n"
+                    if patch
+                    else ""
+                )
+            ),
+            "image_info": "name: slurm\ntags: 26.05.6.1\nusage: |\n  srun --version\n",
+            "aarch64_patch": patch,
+            "changes": ["extract ARM source changes"],
+            "summary": "fix",
+        }
+
+    def test_inline_arm_diff_is_written_next_to_the_dockerfile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            dockerfile = repo / _ITEM["dockerfile_path"]
+            (dockerfile.parent / "other.patch").write_text(
+                "keep existing patch\n", encoding="utf-8"
+            )
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            patch = (
+                "diff --git a/src/main.c b/src/main.c\n"
+                "--- a/src/main.c\n"
+                "+++ b/src/main.c\n"
+                "@@ -1 +1 @@\n"
+                "-#error x86 only\n"
+                "+int main(void) { return 0; }\n"
+            )
+            payload = self._payload(patch)
+            audit_payload = {
+                "upstream_arm": {
+                    "status": "unsupported",
+                    "extraction_required": True,
+                }
+            }
+
+            self.assertEqual(
+                upgrade_audit.validate_fix(context, payload, audit_payload), []
+            )
+            changed = upgrade_audit.apply_fix(repo, context, payload)
+
+            self.assertEqual((dockerfile.parent / "aarch64.patch").read_text(), patch)
+            self.assertEqual(
+                (dockerfile.parent / "other.patch").read_text(),
+                "keep existing patch\n",
+            )
+            self.assertIn(dockerfile.parent / "aarch64.patch", changed)
+
+    def test_required_patch_must_be_a_nonempty_unified_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            audit_payload = {
+                "upstream_arm": {
+                    "status": "unsupported",
+                    "extraction_required": True,
+                }
+            }
+            for patch in (None, "", "not a diff"):
+                with self.subTest(patch=patch):
+                    problems = upgrade_audit.validate_fix(
+                        context, self._payload(patch), audit_payload
+                    )
+                    self.assertTrue(any("aarch64" in problem for problem in problems))
+
+    def test_existing_patches_do_not_require_extraction(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            payload = self._payload(None)
+            audit_payload = {
+                "upstream_arm": {
+                    "status": "unsupported",
+                    "extraction_required": False,
+                }
+            }
+
+            self.assertEqual(
+                upgrade_audit.validate_fix(context, payload, audit_payload), []
+            )
+
+    def test_written_patch_is_recorded_in_the_audit_conclusion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            dockerfile = repo / _ITEM["dockerfile_path"]
+            (dockerfile.parent / "aarch64.patch").write_text("diff\n", encoding="utf-8")
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            audit_payload = {"upstream_arm": {"status": "unsupported"}}
+
+            upgrade_audit._record_upstream_arm_patch(repo, context, audit_payload)
+
+            self.assertEqual(
+                audit_payload["upstream_arm"]["patch_path"],
+                "Others/slurm/26.05.6.1/24.03-lts-sp4/aarch64.patch",
+            )
+            self.assertEqual(audit_payload["upstream_arm"]["platform"], "aarch64")
+
+
 class FixValidationTest(unittest.TestCase):
     def _corrected_payload(self) -> dict:
         return {
@@ -148,6 +260,7 @@ class FixValidationTest(unittest.TestCase):
                 "  srun --version\n"
                 "  scontrol show hostnames 'node[1-4]'\n"
             ),
+            "aarch64_patch": None,
             "changes": ["fix tag", "align image-info usage"],
             "summary": "fix",
         }
@@ -279,6 +392,54 @@ class FixValidationTest(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn("srun --version", image_info)
+
+    def test_apply_fix_registers_missing_version_in_meta_and_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            app = repo / "Others" / "slurm"
+            (app / "meta.yml").write_text("", encoding="utf-8")
+            old_image = app / "26.05.5.1" / "24.03-lts-sp4"
+            old_image.mkdir(parents=True)
+            (old_image / "Dockerfile").write_text("FROM x\n", encoding="utf-8")
+            old_row = (
+                "|[26.05.5.1-oe2403sp4](https://gitcode.com/x/blob/master/"
+                "Others/slurm/26.05.5.1/24.03-lts-sp4/Dockerfile) | "
+                "slurm 26.05.5.1 on openEuler 24.03-LTS-SP4 | amd64, arm64 |\n"
+            )
+            (app / "README.md").write_text(
+                "| Tags | Currently |  Architectures|\n|--|--|--|\n" + old_row,
+                encoding="utf-8",
+            )
+            doc = app / "doc"
+            doc.mkdir(exist_ok=True)
+            (doc / "image-info.yml").write_text(
+                "name: slurm\ntags: |\n  " + old_row + "usage: |\n  srun --version\n",
+                encoding="utf-8",
+            )
+
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            payload = self._corrected_payload()
+            # AI 修复只返回修好的 Dockerfile 与旧 image-info，漏登记新版本
+            payload["image_info"] = (
+                "name: slurm\ntags: |\n  " + old_row + "usage: |\n  srun --version\n"
+            )
+
+            changed = upgrade_audit.apply_fix(repo, context, payload)
+
+            relative = {path.relative_to(repo).as_posix() for path in changed}
+            self.assertIn("Others/slurm/meta.yml", relative)
+            self.assertIn("Others/slurm/README.md", relative)
+            self.assertIn("Others/slurm/doc/image-info.yml", relative)
+            meta = (app / "meta.yml").read_text(encoding="utf-8")
+            self.assertIn("26.05.6.1-oe2403sp4", meta)
+            self.assertIn("26.05.6.1/24.03-lts-sp4/Dockerfile", meta)
+            readme = (app / "README.md").read_text(encoding="utf-8")
+            self.assertIn("26.05.6.1-oe2403sp4", readme)
+            self.assertIn("26.05.6.1/24.03-lts-sp4/Dockerfile", readme)
+            # 旧版本行保留，只追加新版本
+            self.assertIn("26.05.5.1-oe2403sp4", readme)
+            image_info = (doc / "image-info.yml").read_text(encoding="utf-8")
+            self.assertIn("26.05.6.1-oe2403sp4", image_info)
 
     def test_pr_body_mentions_audit_and_test_alignment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -521,6 +682,10 @@ class DryRunTest(unittest.TestCase):
                 "adequate": True,
                 "issues": [],
             },
+            "upstream_arm": {
+                "status": "not_detected",
+                "evidence": ["only generic compatibility changes were found"],
+            },
             "summary": "image would build the wrong upstream tag",
             "error": None,
         }
@@ -540,6 +705,8 @@ class DryRunTest(unittest.TestCase):
             self.assertIn("critical", report)
             self.assertIn("Dockerfile 问题（AI）", report)
             self.assertIn("clone tag does not match", report)
+            self.assertIn("鲲鹏 ARM 上游支持", report)
+            self.assertIn("not_detected", report)
             document = json.loads((out / "audit.json").read_text(encoding="utf-8"))
             self.assertEqual(document["ai"]["verdict"], "critical")
 

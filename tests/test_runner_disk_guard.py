@@ -62,6 +62,10 @@ def test_below_threshold_cleans_cache_images_and_workdirs():
     assert "_diag" in text
     # 同机另一个实例构建中时，跳过全量缓存清理。
     assert "running containers detected" in text
+    # builder 状态卷不会随 run 释放，超过 24 小时的孤儿 builder 要无条件删除。
+    assert "until=24h" in text
+    assert "docker buildx rm --force" in text
+    assert "buildx_buildkit_" in text
 
 
 def test_units_and_installer_are_present():

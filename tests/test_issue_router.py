@@ -13,6 +13,13 @@ TARGET_REPO = "openeuler/openeuler-docker-images"
 UPGRADE_TITLE = (
     "【自动升级需求】upgrade grpc to 1.85.4 on openEuler 24.03-lts-sp4"
 )
+UPGRADE_TITLE_WITH_SPACED_APP = (
+    "【自动升级需求】upgrade .NET Core to v11.0.0 on openEuler 24.03-LTS-SP4"
+)
+UPGRADE_TITLE_WITH_NAME_SUFFIX = (
+    "【自动升级需求】upgrade kallisto+bustools_python to 2026.11 "
+    "on openEuler 24.03-LTS-SP4"
+)
 LEGACY_UPGRADE_TITLE = (
     "【new-version】upgrade grpc to 1.85.4 on openEuler 24.03-lts-sp4"
 )
@@ -58,6 +65,8 @@ def _oe_body():
     ("title", "expected"),
     [
         (UPGRADE_TITLE, SCENARIO_UPGRADE),
+        (UPGRADE_TITLE_WITH_SPACED_APP, SCENARIO_UPGRADE),
+        (UPGRADE_TITLE_WITH_NAME_SUFFIX, SCENARIO_UPGRADE),
         (NEW_IMAGE_TITLE, SCENARIO_NEW_IMAGE),
         (OE_UPGRADE_TITLE, SCENARIO_OE_UPGRADE),
     ],

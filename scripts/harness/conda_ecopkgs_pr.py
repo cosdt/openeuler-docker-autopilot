@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""给 openEuler conda-ecopkgs 仓提交「新增版本支持」PR。
+"""给 openEuler conda-ecopkgs 仓提交「新增版本支持」或「补充功能测试」PR。
 
 对每个升级项，在 ``packages/<pkg>/supported-versions.yml`` 里登记
 ``<os_version>`` 下新增的 conda 包版本与架构：
@@ -9,15 +9,23 @@
 - 版本已存在则跳过（分支为空时不提交、不建 PR）。
 
 登记前先查 ``package.yml`` 声明的上游渠道：``linux-64`` / ``linux-aarch64``
-必须有该版本产物，缺任何一个就跳过该包，不登记、不建 PR。包目录缺
-``tests/cases.yml`` 时按统一模板补齐（安装版本核对 + 包文件完整性），
-随版本登记一起提交，让目标仓 CI 真的能跑到功能用例。
+必须有该版本产物，缺任何一个就跳过登记，但不影响测试用例的补全。
+
+测试用例 ``packages/<pkg>/tests/cases.yml`` 与版本登记解耦：
+
+- 文件缺失，或只含通用模板的两条基线用例时，调用 Agent 生成包级功能用例；
+- Agent 失败/超时/静态契约不通过时回退到两条通用用例（非阻断）；
+- 已有人工维护的用例不动；任何情况下 ``packages/<pkg>`` 不存在都跳过。
+
+``--cases-only`` 模式只补 ``tests/cases.yml``，不碰 ``supported-versions.yml``，
+用于「版本无法升级」但仍需补测试的包。
 
 登记后按包切独立分支、推送到 fork，并调用 GitCode API 创建 PR；目标仓已有
 同 head 的 open PR 时直接跳过，保证重跑幂等。
 
 输入: --repo <conda-ecopkgs 克隆> --items '<json>' / --items-file
-环境: GITCODE_TOKEN, GITCODE_FORK_REPO, GIT_COMMIT_NAME/EMAIL
+环境: GITCODE_TOKEN, GITCODE_FORK_REPO, GIT_COMMIT_NAME/EMAIL,
+      AI_API_KEY/DEEPSEEK_API_KEY, OPENCODE_BIN
 """
 
 from __future__ import annotations
@@ -26,6 +34,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -37,11 +46,22 @@ import yaml
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 sys.path.insert(0, PROJECT_ROOT)
 
+from scripts.lib import ai_provider  # noqa: E402
+from scripts.lib.agent_runtime import run_agent  # noqa: E402
 from scripts.lib.ci_gitcode_api import (  # noqa: E402
     create_pull_request,
     find_any_pr_by_head_branch,
 )
-from scripts.lib.stage_common import log_stage  # noqa: E402
+from scripts.lib.conda_test_contract import (  # noqa: E402
+    GENERATED_MARKER,
+    check_cases,
+    is_auto_generated,
+    is_baseline_only,
+)
+from scripts.lib.stage_common import (  # noqa: E402
+    agent_prompt_file,
+    log_stage,
+)
 
 DEFAULT_TARGET_REPO = "openeuler/conda-ecopkgs"
 DEFAULT_TARGET_BRANCH = "master"
@@ -67,14 +87,21 @@ def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
 
 
 def branch_name(item: dict) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "", str(item["os_version"]).lower())
-    return f"auto/upgrade/{item['package']}-{item['version']}-{slug}"
+    package = item["package"]
+    version = str(item.get("version") or "").strip()
+    if not version:
+        # 只补测试用例时没有目标版本，按包固定分支，重跑幂等。
+        return f"auto/tests/{package}"
+    slug = re.sub(r"[^a-z0-9]+", "", str(item.get("os_version") or "").lower())
+    return f"auto/upgrade/{package}-{version}-{slug}"
 
 
 ANACONDA_API = "https://api.anaconda.org/package/{channel}/{package}"
 ARCH_SUBDIRS = {"x86_64": "linux-64", "aarch64": "linux-aarch64"}
 # 包目录缺少 cases.yml 时补的通用功能用例超时（秒）。
 _GENERIC_CASE_TIMEOUT = {"installed-version": 60, "package-integrity": 120}
+# 单包 AI 生成用例的超时（秒），可用 CONDA_CASES_TIMEOUT 覆盖。
+_DEFAULT_CASES_TIMEOUT = 900
 
 
 class UpstreamIndexError(RuntimeError):
@@ -125,12 +152,22 @@ def verify_upstream(
     return missing_artifacts(index, version=version, arches=arches)
 
 
+def _package_channel(repo_dir: Path, package: str) -> str:
+    package_yml = repo_dir / "packages" / package / "package.yml"
+    if not package_yml.is_file():
+        return ""
+    try:
+        meta = yaml.safe_load(package_yml.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return ""
+    return str(meta.get("channel") or "").strip() if isinstance(meta, dict) else ""
+
+
 def _load_channel(repo_dir: Path, package: str) -> str:
     package_yml = repo_dir / "packages" / package / "package.yml"
     if not package_yml.is_file():
         raise SystemExit(f"conda-ecopkgs 里没有 packages/{package}/package.yml")
-    meta = yaml.safe_load(package_yml.read_text(encoding="utf-8")) or {}
-    channel = str(meta.get("channel") or "").strip()
+    channel = _package_channel(repo_dir, package)
     if not channel:
         raise SystemExit(f"packages/{package}/package.yml 缺少 channel，无法校验上游产物")
     return channel
@@ -174,7 +211,119 @@ def cases_yaml(package: str) -> str:
         default_flow_style=False,
         width=10000,
     )
-    return "# 由 openEuler Docker 自动升级流水线生成\n" + body
+    return f"{GENERATED_MARKER}\n# 由 openEuler Docker 自动升级流水线生成\n" + body
+
+
+def _cases_need_write(existing: str) -> bool:
+    """缺文件，或仅有通用模板两条基线用例时才需要（重新）生成。"""
+    if not existing.strip():
+        return True
+    return is_auto_generated(existing) and is_baseline_only(existing)
+
+
+def _package_meta(repo_dir: Path, package: str) -> str:
+    package_yml = repo_dir / "packages" / package / "package.yml"
+    if not package_yml.is_file():
+        return ""
+    return package_yml.read_text(encoding="utf-8", errors="replace")
+
+
+def generate_cases(
+    *,
+    repo_dir: Path,
+    item: dict,
+    existing: str,
+    api_key: str,
+    executable: Path,
+    timeout: int,
+) -> str:
+    """让 Agent 生成包级 cases.yml；失败时返回空串，由调用方回退到通用模板。"""
+    package = item["package"]
+    contract = {
+        "package": package,
+        "version": str(item.get("version") or ""),
+        "os_version": str(item.get("os_version") or ""),
+        "arches": [str(arch) for arch in item.get("arches") or []],
+        "channel": str(item.get("channel") or ""),
+        "package_yml": _package_meta(repo_dir, package),
+        "existing_cases": existing,
+    }
+    prompt = Path(agent_prompt_file("conda-testgen-creator")).read_text(
+        encoding="utf-8"
+    )
+    prompt += (
+        "\n\n## Immutable task contract\n\n"
+        + json.dumps(contract, ensure_ascii=False, indent=2)
+        + "\n"
+    )
+    rel = f"packages/{package}/tests/cases.yml"
+    try:
+        run_agent(
+            executable=Path(executable),
+            role="conda_testgen_creator",
+            prompt=prompt,
+            workspace=repo_dir,
+            api_key=api_key,
+            required_keys=("success", "cases_path", "summary"),
+            timeout=timeout,
+        )
+    except Exception as error:  # noqa: BLE001 - 生成失败必须可降级
+        log_stage(
+            "conda-pr",
+            f"{package}: 生成测试用例失败 {type(error).__name__}: {error}",
+        )
+        _reset_workspace(repo_dir)
+        return ""
+
+    path = repo_dir / rel
+    text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    # Agent 只允许写这一个文件：其余改动全部还原。
+    _reset_workspace(repo_dir)
+    if not text.strip():
+        log_stage("conda-pr", f"{package}: Agent 未产出 {rel}")
+        return ""
+    findings = check_cases(text)
+    if findings:
+        detail = "；".join(finding["code"] for finding in findings)
+        log_stage("conda-pr", f"{package}: 生成的 {rel} 未通过静态契约：{detail}")
+        return ""
+    return text
+
+
+def _reset_workspace(repo_dir: Path) -> None:
+    _git(repo_dir, "checkout", "--", ".", check=False)
+    _git(repo_dir, "clean", "-fd", check=False)
+
+
+def _resolve_cases(
+    *, repo_dir: Path, item: dict, existing: str, channel: str
+) -> str:
+    """返回要写入的 cases.yml；AI 不可用时回退到通用模板。"""
+    package = item["package"]
+    api_key = ai_provider.api_key()
+    executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
+    if api_key and executable:
+        timeout = int(
+            _env("CONDA_CASES_TIMEOUT", str(_DEFAULT_CASES_TIMEOUT))
+            or _DEFAULT_CASES_TIMEOUT
+        )
+        generated = generate_cases(
+            repo_dir=repo_dir,
+            item={**item, "channel": channel},
+            existing=existing,
+            api_key=api_key,
+            executable=Path(executable),
+            timeout=timeout,
+        )
+        if generated:
+            return generated
+        log_stage("conda-pr", f"{package}: 回退到通用功能用例模板")
+    else:
+        log_stage(
+            "conda-pr",
+            f"{package}: 未配置 AI（AI_API_KEY/OPENCODE_BIN），使用通用功能用例模板",
+        )
+    return cases_yaml(package)
 
 
 def _yaml_version_key(version: str) -> str:
@@ -220,19 +369,35 @@ def upsert_version(
     return "\n".join(out) + ("\n" if text.endswith("\n") else ""), True
 
 
-def pr_body(item: dict, *, channel: str, with_cases: bool) -> str:
-    arches = "、".join(item["arches"])
-    lines = [
-        f"新增 **{item['package']}** {item['version']} 在 openEuler "
-        f"`{item['os_version']}` 上的 {arches} 验证记录。",
-        "",
-    ]
-    if channel:
-        lines.append(f"- 已在 `{channel}` 渠道确认该版本存在 {arches} 产物；")
-    lines.append("- 仅新增版本记录，不删除任何已有版本信息。")
+def pr_body(
+    item: dict,
+    *,
+    channel: str,
+    with_cases: bool,
+    registered: bool = True,
+    register_skipped: str = "",
+) -> str:
+    arches = "、".join(str(arch) for arch in item.get("arches") or [])
+    if registered:
+        lines = [
+            f"新增 **{item['package']}** {item['version']} 在 openEuler "
+            f"`{item['os_version']}` 上的 {arches} 验证记录。",
+            "",
+        ]
+        if channel:
+            lines.append(f"- 已在 `{channel}` 渠道确认该版本存在 {arches} 产物；")
+        lines.append("- 仅新增版本记录，不删除任何已有版本信息。")
+    else:
+        lines = [
+            f"为 **{item['package']}** 补充功能测试用例。",
+            "",
+        ]
+        if register_skipped:
+            lines.append(f"- 本次未登记版本：{register_skipped}；")
     if with_cases:
         lines.append(
-            "- 同时补充 `tests/cases.yml`：核对安装版本并校验包文件完整性。"
+            "- 补充 `tests/cases.yml`：由 Agent 依据 package.yml 与上游行为生成包级"
+            "功能用例；生成失败时回退为「安装版本核对 + 包文件完整性」通用用例。"
         )
     lines += ["", "> 本 PR 由 openEuler Docker 自动升级流水线生成。", ""]
     return "\n".join(lines)
@@ -248,28 +413,41 @@ def _write_pr(
     push_url: str,
     token: str,
     dry_run: bool,
+    cases_only: bool = False,
 ) -> str:
     package = item["package"]
-    version = item["version"]
-    os_version = item["os_version"]
-    arches = [str(arch) for arch in item["arches"]]
+    version = str(item.get("version") or "")
+    os_version = str(item.get("os_version") or "")
+    arches = [str(arch) for arch in item.get("arches") or []]
 
-    yml_path = repo_dir / "packages" / package / "supported-versions.yml"
-    if not yml_path.is_file():
-        raise SystemExit(f"conda-ecopkgs 里没有 packages/{package}/supported-versions.yml")
+    package_dir = repo_dir / "packages" / package
+    if not package_dir.is_dir():
+        log_stage("conda-pr", f"{package}: conda 仓没有 packages/{package}，跳过")
+        return ""
+    yml_path = package_dir / "supported-versions.yml"
+    cases_path = package_dir / "tests" / "cases.yml"
 
-    original = yml_path.read_text(encoding="utf-8")
-    updated, changed = upsert_version(
-        original, os_version=os_version, version=version, arches=arches
+    updated = ""
+    changed = False
+    if not cases_only:
+        if not yml_path.is_file():
+            raise SystemExit(f"conda-ecopkgs 里没有 packages/{package}/supported-versions.yml")
+        original = yml_path.read_text(encoding="utf-8")
+        updated, changed = upsert_version(
+            original, os_version=os_version, version=version, arches=arches
+        )
+
+    existing_cases = (
+        cases_path.read_text(encoding="utf-8") if cases_path.is_file() else ""
     )
-    cases_path = repo_dir / "packages" / package / "tests" / "cases.yml"
-    needs_cases = not cases_path.is_file()
+    write_cases = _cases_need_write(existing_cases)
     branch = branch_name(item)
-    if not changed and not needs_cases:
-        log_stage("conda-pr", f"{package} {version}@{os_version} 已登记，跳过")
+    if not changed and not write_cases:
+        log_stage("conda-pr", f"{package} {version}@{os_version} 已登记且已有用例，跳过")
         return ""
 
     channel = _load_channel(repo_dir, package) if changed else ""
+    register_skipped = ""
     if changed:
         missing = verify_upstream(
             channel=channel, package=package, version=version, arches=arches
@@ -281,20 +459,38 @@ def _write_pr(
             log_stage(
                 "conda-pr",
                 f"{package} {version}@{os_version}: {channel} 渠道缺 {detail} 产物，"
-                "跳过登记与建 PR",
+                "跳过版本登记",
             )
-            return ""
+            changed = False
+            register_skipped = f"`{channel}` 渠道缺 {detail} 产物"
+            if not write_cases:
+                return ""
 
     if changed:
         parsed = yaml.safe_load(updated) or {}
         if version not in (parsed.get(os_version) or {}):
             raise SystemExit(f"{package}: 写入后 YAML 校验失败（{os_version}/{version}）")
 
+    cases_text = ""
+    if write_cases:
+        cases_text = _resolve_cases(
+            repo_dir=repo_dir,
+            item=item,
+            existing=existing_cases,
+            channel=channel or _package_channel(repo_dir, package),
+        )
+        if cases_text.strip() == existing_cases.strip():
+            write_cases = False
+
+    if not changed and not write_cases:
+        log_stage("conda-pr", f"{package}: 用例与现有内容一致，跳过")
+        return ""
+
     if dry_run:
         targets = []
         if changed:
             targets.append("supported-versions.yml")
-        if needs_cases:
+        if write_cases:
             targets.append("tests/cases.yml")
         log_stage(
             "conda-pr",
@@ -302,8 +498,8 @@ def _write_pr(
         )
         if changed:
             print(updated)
-        if needs_cases:
-            print(cases_yaml(package))
+        if write_cases:
+            print(cases_text)
         return ""
 
     _git(repo_dir, "fetch", "origin", base_branch)
@@ -311,16 +507,16 @@ def _write_pr(
     if changed:
         yml_path.write_text(updated, encoding="utf-8")
         _git(repo_dir, "add", str(yml_path.relative_to(repo_dir)))
-    if needs_cases:
+    if write_cases:
         cases_path.parent.mkdir(parents=True, exist_ok=True)
-        cases_path.write_text(cases_yaml(package), encoding="utf-8")
+        cases_path.write_text(cases_text, encoding="utf-8")
         _git(repo_dir, "add", str(cases_path.relative_to(repo_dir)))
     subject = (
         f"feat({package}): add {version} support for {os_version}"
         if changed
         else f"test({package}): add functional test cases"
     )
-    if changed and needs_cases:
+    if changed and write_cases:
         subject += " with tests"
     _git(
         repo_dir,
@@ -354,7 +550,13 @@ def _write_pr(
                 head,
                 base_branch,
                 title,
-                pr_body(item, channel=channel, with_cases=needs_cases),
+                pr_body(
+                    item,
+                    channel=channel,
+                    with_cases=write_cases,
+                    registered=changed,
+                    register_skipped=register_skipped,
+                ),
                 token,
             )
             break
@@ -377,13 +579,17 @@ def run(
     fork_repo: str,
     token: str,
     dry_run: bool = False,
+    cases_only: bool = False,
 ) -> int:
     if not dry_run and not token:
         raise SystemExit("GITCODE_TOKEN is required to push and open PRs")
     push_url = f"https://oauth2:{token}@gitcode.com/{fork_repo}.git"
     failed = 0
     for item in items:
-        for field in ("package", "version", "os_version", "arches"):
+        required = ("package",)
+        if not cases_only:
+            required += ("version", "os_version", "arches")
+        for field in required:
             if not item.get(field):
                 raise SystemExit(f"升级项缺少 {field}: {item!r}")
         try:
@@ -396,6 +602,7 @@ def run(
                 push_url=push_url,
                 token=token,
                 dry_run=dry_run,
+                cases_only=cases_only,
             )
         except Exception as error:
             failed += 1
@@ -412,6 +619,11 @@ def main() -> int:
     parser.add_argument("--base", default=DEFAULT_TARGET_BRANCH)
     parser.add_argument("--fork-repo", required=True, help="推送用的 fork（owner/repo）")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--cases-only",
+        action="store_true",
+        help="只补 tests/cases.yml，不修改 supported-versions.yml",
+    )
     args = parser.parse_args()
 
     if args.items_file:
@@ -430,6 +642,7 @@ def main() -> int:
         fork_repo=args.fork_repo,
         token=_env("GITCODE_TOKEN"),
         dry_run=args.dry_run,
+        cases_only=args.cases_only,
     )
 
 

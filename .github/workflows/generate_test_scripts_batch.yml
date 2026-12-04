@@ -1,0 +1,132 @@
+name: Generate Test Scripts (Batch)
+
+# 场景四批量入口：按 apps 列表分批、并发地为存量镜像补 tests/test.sh。
+# 目标仓 CI 已能直接拉取最新版本镜像执行 tests/test.sh，因此这里只提交脚本，
+# 不再像早期那样给 Dockerfile 追加空行来触发构建。
+#
+# 分批与并发：--batch-size 默认 6、--concurrency 默认 4、单应用超时 900 秒；
+# 每个应用在独立 git worktree 里生成，避免并发写同一工作树。
+# 目标仓已有 test.sh、或已有同 head open PR 的应用直接跳过，重跑幂等。
+
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: '应用列表 JSON（["caffe", ...] 或 [{"app":"caffe","domain":"AI"}]）'
+        required: true
+        type: string
+      batch_size:
+        description: '每批应用数'
+        required: false
+        default: '6'
+        type: string
+      concurrency:
+        description: '同一批内的并发数'
+        required: false
+        default: '4'
+        type: string
+      timeout_seconds:
+        description: '单个应用的生成超时（秒）'
+        required: false
+        default: '900'
+        type: string
+      batch_index:
+        description: '只跑第 N 批（从 0 开始）；留空跑全部'
+        required: false
+        default: ''
+        type: string
+      fallback:
+        description: 'AI 生成失败时提交最小可用脚本'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      runner_labels:
+        description: '本次运行使用的 runner 标签（JSON 数组），留空用 Variable / 默认值'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  TARGET_REPO: openeuler/openeuler-docker-images
+  TARGET_BRANCH: master
+
+concurrency:
+  # 不同 run 可并行；同一 run 内部由脚本按批串行、批内并发。
+  group: testgen-batch-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    name: "Generate test.sh batch"
+    runs-on: >-
+      ${{ fromJSON(inputs.runner_labels || vars.TESTGEN_RUNNER_LABELS ||
+          '["self-hosted","Linux","X64","oe-image-x86"]') }}
+    timeout-minutes: 350
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up runner environment
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Clone target repository
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          # 必须是完整克隆：GitCode 侧拒收浅克隆推上来的分支
+          # （remote rejected: shallow update not allowed）。
+          git clone \
+            "https://oauth2:${GITCODE_TOKEN}@gitcode.com/${TARGET_REPO}.git" \
+            source-repo
+
+      - name: Generate test scripts and open PRs
+        env:
+          APPS: ${{ inputs.apps }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+          BATCH_INDEX: ${{ inputs.batch_index }}
+          FALLBACK: ${{ inputs.fallback }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_FORK_REPO: ${{ vars.GITCODE_FORK_REPO }}
+          GIT_COMMIT_NAME: ${{ vars.GIT_COMMIT_NAME }}
+          GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
+          SOURCE_REPO_DIR: ${{ github.workspace }}/source-repo
+        run: |
+          printf '%s' "${APPS}" > "${RUNNER_TEMP}/testgen-apps.json"
+          ARGS=(
+            --repo "${SOURCE_REPO_DIR}"
+            --apps-file "${RUNNER_TEMP}/testgen-apps.json"
+            --batch-size "${BATCH_SIZE}"
+            --concurrency "${CONCURRENCY}"
+            --timeout "${TIMEOUT_SECONDS}"
+          )
+          if [ -n "${BATCH_INDEX}" ]; then
+            ARGS+=(--batch-index "${BATCH_INDEX}")
+          fi
+          if [ "${FALLBACK}" = "true" ]; then
+            ARGS+=(--fallback)
+          fi
+          "${RUNNER_TEMP}/phase1-venv/bin/python" \
+            scripts/harness/testgen_batch.py "${ARGS[@]}"

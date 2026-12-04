@@ -169,7 +169,8 @@ class FindUpdatesTest(unittest.TestCase):
         self.assertEqual(len(result["audits"]), 1)
         audit = result["audits"][0]
         self.assertEqual(audit["app"], "kvrocks")
-        self.assertEqual(audit["version"], "v2.16.0")
+        # 既有目录是裸版本号 2.16.0，审计项也要沿用该命名
+        self.assertEqual(audit["version"], "2.16.0")
         self.assertEqual(audit["os_version"], "24.03-lts-sp4")
         self.assertEqual(
             audit["dockerfile_path"],
@@ -177,6 +178,32 @@ class FindUpdatesTest(unittest.TestCase):
         )
         self.assertFalse(audit["has_test_script"])
         self.assertIn("转入 AI 审计", audit["reason"])
+
+    def test_audit_uses_the_target_version_directory(self) -> None:
+        # pfordelta 同时有 master 和固定哈希目录；master 按字典序更大，
+        # 不能让它顶掉清单指定的 df38c01 目录。
+        _make_app(
+            self.repo, "HPC", "pfordelta", versions=("df38c01", "master")
+        )
+        result = self._scan(
+            "df38c01",
+            apps=[
+                _entry(
+                    "df38c01",
+                    name="pfordelta",
+                    app="pfordelta",
+                    domain="HPC",
+                )
+            ],
+        )
+
+        self.assertEqual(len(result["audits"]), 1)
+        audit = result["audits"][0]
+        self.assertEqual(
+            audit["dockerfile_path"],
+            "HPC/pfordelta/df38c01/24.03-lts-sp4/Dockerfile",
+        )
+        self.assertEqual(audit["version"], "df38c01")
 
     def test_audit_item_carries_the_app_build_budget(self) -> None:
         from unittest import mock
@@ -534,6 +561,92 @@ class CondaScanTest(unittest.TestCase):
         self.assertEqual(len(result["conda_updates"]), 1)
 
 
+class CondaCaseBackfillTest(unittest.TestCase):
+    """版本无法升级的 conda 包也要补 tests/cases.yml。"""
+
+    BASELINE = (
+        "# generated-by: auto-upgrade\n"
+        "cases:\n"
+        "- name: installed-version\n"
+        "  description: 版本核对\n"
+        "  category: functional\n"
+        "  cmd: ls \"$CONDA_PREFIX/conda-meta/demo-${PKG_VERSION}-\"*.json\n"
+        "  timeout: 60\n"
+        "- name: package-integrity\n"
+        "  description: 文件完整性\n"
+        "  category: functional\n"
+        "  cmd: python3 -c \"print('${PKG_VERSION}')\"\n"
+        "  timeout: 120\n"
+    )
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.conda = Path(self._tmp.name) / "conda-repo"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _package(self, name: str, cases: str | None = None) -> None:
+        package = self.conda / "packages" / name
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "package.yml").write_text(
+            "name: demo\nchannel: conda-forge\n", encoding="utf-8"
+        )
+        (package / "supported-versions.yml").write_text(
+            "24.03-LTS-SP4:\n    1.0.0:\n        - x86_64\n", encoding="utf-8"
+        )
+        if cases is not None:
+            (package / "tests").mkdir()
+            (package / "tests" / "cases.yml").write_text(cases, encoding="utf-8")
+
+    @staticmethod
+    def _entry(package: str = "demo") -> dict:
+        return {"name": package, "conda": {"package": package}}
+
+    def _backfill(self, *, conda_updates: list[dict] | None = None) -> list[dict]:
+        return upgrade_scan.find_conda_case_backfills(
+            conda_repo=self.conda,
+            entries=[self._entry()],
+            conda_updates=conda_updates or [],
+        )
+
+    def test_missing_cases_file_is_backfilled(self) -> None:
+        self._package("demo")
+        self.assertEqual(
+            self._backfill(),
+            [{"name": "demo", "package": "demo", "os_version": "24.03-LTS-SP4"}],
+        )
+
+    def test_baseline_only_cases_are_backfilled(self) -> None:
+        self._package("demo", cases=self.BASELINE)
+        self.assertEqual(len(self._backfill()), 1)
+
+    def test_human_maintained_cases_are_kept(self) -> None:
+        self._package("demo", cases="cases:\n- name: manual\n")
+        self.assertEqual(self._backfill(), [])
+
+    def test_missing_package_directory_is_skipped(self) -> None:
+        self.assertEqual(self._backfill(), [])
+
+    def test_package_already_registering_a_version_is_excluded(self) -> None:
+        self._package("demo")
+        self.assertEqual(
+            self._backfill(
+                conda_updates=[{"package": "demo", "version": "1.1.0"}]
+            ),
+            [],
+        )
+
+    def test_entries_without_a_conda_target_are_ignored(self) -> None:
+        self._package("demo")
+        result = upgrade_scan.find_conda_case_backfills(
+            conda_repo=self.conda,
+            entries=[{"name": "docker-only", "docker": {"app": "x", "domain": "AI"}}],
+            conda_updates=[],
+        )
+        self.assertEqual(result, [])
+
+
 class NewImageTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -704,6 +817,78 @@ class LoadAppsTest(unittest.TestCase):
             path.write_text("apps:\n- name: broken\n", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 upgrade_scan.load_apps(path)
+
+
+class ForcedOsVersionTest(unittest.TestCase):
+    """Issue 里写的 openEuler 版本必须真正决定 docker 目标目录。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name) / "target-repo"
+        self.repo.mkdir()
+        _make_app(
+            self.repo,
+            "Cloud",
+            "containerd",
+            versions=("2.3.0",),
+            os_version="24.03-lts-sp3",
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _entry(self, version: str = "2.4.3") -> dict:
+        return {
+            "name": "containerd",
+            "docker": {"app": "containerd", "domain": "Cloud"},
+            "version": version,
+            "source_url": "https://github.com/containerd/containerd",
+        }
+
+    def _scan(self, version: str = "2.4.3"):
+        return upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            apps=[self._entry(version)],
+            forced_os="24.03-LTS-SP4",
+        )
+
+    def test_issue_os_version_drives_the_target_directory(self) -> None:
+        item = self._scan()["updates"][0]
+
+        # 源目录仍是最新的 sp3 版本线，但目标 os 用 Issue 指定的 sp4
+        self.assertEqual(item["version"], "2.4.3")
+        self.assertEqual(item["os_version"], "24.03-lts-sp4")
+
+    def test_existing_version_on_another_os_line_is_still_upgraded(self) -> None:
+        _make_app(
+            self.repo,
+            "Cloud",
+            "containerd",
+            versions=("2.4.3",),
+            os_version="24.03-lts-sp3",
+        )
+
+        result = self._scan("2.4.3")
+
+        self.assertEqual(
+            [item["os_version"] for item in result["updates"]],
+            ["24.03-lts-sp4"],
+        )
+        self.assertEqual(result["audits"], [])
+
+    def test_existing_version_on_target_os_becomes_an_audit(self) -> None:
+        _make_app(
+            self.repo,
+            "Cloud",
+            "containerd",
+            versions=("2.4.3",),
+            os_version="24.03-lts-sp4",
+        )
+
+        result = self._scan("2.4.3")
+
+        self.assertEqual(result["updates"], [])
+        self.assertEqual(result["audits"][0]["os_version"], "24.03-lts-sp4")
 
 
 class NormalizeVersionTest(unittest.TestCase):

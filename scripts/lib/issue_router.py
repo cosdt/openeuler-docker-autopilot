@@ -25,8 +25,9 @@ _OE_UPGRADE_TITLE_RE = re.compile(
     r"^\s*【自动升级需求】\s*upgrade\s+openEuler\s+to\s+\S+\s*$",
     re.IGNORECASE,
 )
+# app 可能是清单里的展示名（如 ``.NET Core`` / ``Spring Boot``），允许空格。
 _UPGRADE_TITLE_RE = re.compile(
-    r"^\s*【自动升级需求】\s*upgrade\s+\S+\s+to\s+\S+\s+"
+    r"^\s*【自动升级需求】\s*upgrade\s+.+?\s+to\s+\S+\s+"
     r"on\s+openEuler\s+\S+\s*$",
     re.IGNORECASE,
 )

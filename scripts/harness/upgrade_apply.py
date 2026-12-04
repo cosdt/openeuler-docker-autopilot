@@ -48,14 +48,14 @@ from scripts.lib.stage_common import (  # noqa: E402
     log_stage,
     normalize_repo,
 )
-from scripts.lib.task_spec import TaskSpec, _os_tag  # noqa: E402
+from scripts.lib.task_spec import TaskSpec, _os_tag, naming_version  # noqa: E402
 
 DEFAULT_SOURCE_REPO_DIR = os.path.join(PROJECT_ROOT, "source-repo")
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
 DEFAULT_TARGET_BRANCH = "master"
 
 DOCKERFILE_AGENT_ROLE = "upgrade_creator"
-DOCKERFILE_REQUIRED_KEYS = ("success", "dockerfile", "summary")
+DOCKERFILE_REQUIRED_KEYS = ("success", "dockerfile", "aarch64_patch", "summary")
 # 首次生成 + 最多 1 轮按校验问题重写。
 MAX_DOCKERFILE_ROUNDS = 2
 # 生成与容器重放放在同一个 Agent 调用里：研究上游 + 起容器逐条跑通 + 当场修。
@@ -208,8 +208,8 @@ def _repair_existing_test_script(
                 "domain": domain,
                 "test_script_path": relative,
                 "dockerfile_path": (
-                    f"{domain}/{app}/{plan.old_version}/{plan.os_version}/Dockerfile"
-                ),
+                    plan.src_dir / "Dockerfile"
+                ).relative_to(repo_dir).as_posix(),
                 "repo_url": str(item.get("source_url") or ""),
                 "latest_version": str(item["version"]),
             },
@@ -221,7 +221,10 @@ def _repair_existing_test_script(
         "- 只允许修改该文件；不得新建、修改或删除其它任何文件。\n"
         "- 保留原脚本已有的测试用例覆盖与命令，不要整体重写成无关测试。\n"
         "- 删除 `set -e` / `set -o errexit`，失败分支自己收集并输出 FAIL。\n"
-        "- 必须保留 EXPECTED_VERSION 守卫，并新增与实际输出比较的精确断言。\n"
+        "- 必须保留 EXPECTED_VERSION 守卫；有真实版本输出或发行包元数据时，"
+        "新增与实际输出比较的精确断言。没有独立版本证据时，按 testgen-creator.md "
+        "使用 `# KunpengTest: version-evidence=upstream` 并保留真实功能断言，"
+        "不得用 DOCKER_TAG、镜像 label 或构建期 VERSION 文件自证版本。\n"
         "\n## 当前脚本\n\n```bash\n"
         + original
         + "\n```\n\n## 静态契约违规（必须逐条修复）\n\n"
@@ -341,7 +344,7 @@ def _ensure_test_script(
         repo_dir=repo_dir,
         app=app,
         domain=domain,
-        dockerfile_rel=f"{domain}/{app}/{plan.old_version}/{plan.os_version}/Dockerfile",
+        dockerfile_rel=(plan.src_dir / "Dockerfile").relative_to(repo_dir).as_posix(),
         source_url=str(item.get("source_url") or ""),
         latest_version=str(item["version"]),
         api_key=api_key,
@@ -388,7 +391,7 @@ def build_dockerfile_prompt(
         "new_version": str(item["version"]),
         "os_version": plan.os_version,
         "dockerfile_path": (
-            f"{domain}/{app}/{plan.old_version}/{plan.os_version}/Dockerfile"
+            f"{domain}/{app}/{plan.old_version}/{plan.src_dir.name}/Dockerfile"
         ),
         "source_url": str(item.get("source_url") or ""),
         "tag": evidence.get("tag"),
@@ -396,7 +399,9 @@ def build_dockerfile_prompt(
         "commit_sha": evidence.get("commit_sha"),
         "install_candidates": evidence.get("install_candidates") or [],
         "output_fields": (
-            ["dockerfile", "supporting_files"] if supporting else ["dockerfile"]
+            ["dockerfile", "aarch64_patch", "supporting_files"]
+            if supporting
+            else ["dockerfile", "aarch64_patch"]
         ),
         "supporting_files": [item.path for item in supporting or []],
     }
@@ -434,6 +439,7 @@ def build_dockerfile_prompt(
         "\n## Final response contract\n\n"
         "最终响应必须恰好是一个 JSON 对象，包含以下键："
         "success(bool)、dockerfile(str，完整 Dockerfile 文本)、"
+        "aarch64_patch(str 或 null，ARM 上游源码修改的统一 diff；无需提取时为 null)、"
         'install_mode(str，"source" 或 "binary"，必须与最终 Dockerfile 的实际做法一致)、'
         "summary(str)、app_note(str 或 null，本次新增的可复用构建经验)、"
         "error(null 或 str)"
@@ -586,13 +592,13 @@ def _generate_dockerfile(
     plan: version_upgrade.UpgradePlan,
     item: dict,
     arch: str = "x86_64",
-) -> tuple[str, dict[str, str], str, str]:
+) -> tuple[str, dict[str, str], str, str, str]:
     """让 AI 生成新版本 Dockerfile，并在容器里逐条跑通、失败当场修。
 
     与 CI 失败修复链路同构：生成与修复在同一次 Agent 调用里完成，
     产物以「容器里实际跑通的那份」为准；验证阶段只做确定性构建。
     同时审计 Dockerfile 引用的辅助脚本，返回
-    ``(Dockerfile, 需要写回的辅助文件, app_note, install_mode)``。
+    ``(Dockerfile, 需要写回的辅助文件, app_note, install_mode, aarch64_patch)``。
     """
     api_key = ai_provider.api_key()
     executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
@@ -603,7 +609,11 @@ def _generate_dockerfile(
         )
 
     new_version = str(item["version"])
-    old_dockerfile = (plan.src_dir / "Dockerfile").read_text(encoding="utf-8")
+    old_dockerfile = version_upgrade.rewrite_base_os(
+        (plan.src_dir / "Dockerfile").read_text(encoding="utf-8"),
+        plan.src_dir.name,
+        plan.os_version,
+    )
     supporting = supporting_files.collect(plan.src_dir, old_dockerfile)
     if supporting:
         log_stage(
@@ -685,6 +695,7 @@ def _generate_dockerfile(
                 # 必须在 _reset_workspace 之前读：暂存目录虽被 git exclude，
                 # 但产物读取不应依赖这一点。
                 written = read_agent_file(output_dockerfile)
+                written_patch = read_agent_file(staging / "aarch64.patch")
                 _reset_workspace(repo_dir)
 
             payload = result.payload if result is not None else {}
@@ -704,12 +715,18 @@ def _generate_dockerfile(
                 log_stage("upgrade-apply", f"{app}: findings={findings}")
                 continue
 
+            payload_patch = payload.get("aarch64_patch")
+            if not isinstance(payload_patch, str):
+                payload_patch = ""
+            aarch64_patch = written_patch or payload_patch.strip()
             if agent_error is not None:
                 log_stage(
                     "upgrade-apply",
                     f"{app}: agent 未正常结束，但容器内已落盘 Dockerfile，继续采用",
                 )
-            findings = version_upgrade.check_dockerfile(candidate, new_version)
+            findings = version_upgrade.check_dockerfile(
+                candidate, new_version, aarch64_patch
+            )
             findings += supporting_files.deterministic_findings(
                 supporting,
                 old_version=plan.old_version,
@@ -720,13 +737,18 @@ def _generate_dockerfile(
             )
             findings += review_findings
             if not findings:
-                return candidate, updates, _app_note(payload), (
-                    upstream_evidence.resolved_install_mode(
-                        {
-                            "install_mode": payload.get("install_mode"),
-                            "evidence": item.get("evidence"),
-                        }
-                    )
+                install_mode = upstream_evidence.resolved_install_mode(
+                    {
+                        "install_mode": payload.get("install_mode"),
+                        "evidence": item.get("evidence"),
+                    }
+                )
+                return (
+                    candidate,
+                    updates,
+                    _app_note(payload),
+                    install_mode,
+                    aarch64_patch,
                 )
             log_stage("upgrade-apply", f"{app}: findings={findings}")
     finally:
@@ -756,8 +778,17 @@ def run(
     if not app_dir.is_dir():
         raise SystemExit(f"{app}: 目标仓里没有 {domain}/{app}")
 
-    plan = version_upgrade.plan_upgrade(app_dir, target_version=new_version)
-    branch = f"auto/version-update/{app}/{new_version}-{_os_tag(plan.os_version)}"
+    # 目录/tag 沿用目标仓既有命名；Dockerfile 仍用完整版本
+    dir_version = naming_version(
+        new_version, version_upgrade.existing_version_dirs(app_dir)
+    )
+
+    plan = version_upgrade.plan_upgrade(
+        app_dir,
+        target_version=dir_version,
+        target_os=str(item.get("os_version") or ""),
+    )
+    branch = f"auto/version-update/{app}/{dir_version}-{_os_tag(plan.os_version)}"
     base_branch = _env("TARGET_BRANCH", DEFAULT_TARGET_BRANCH)
 
     checkout = _git(repo_dir, "checkout", "-B", branch, f"origin/{base_branch}", check=False)
@@ -768,7 +799,7 @@ def run(
         "upgrade-apply",
         f"{app}: {plan.old_version} -> {new_version} (os={plan.os_version})",
     )
-    dockerfile_text, supporting_updates, app_note, install_mode = (
+    dockerfile_text, supporting_updates, app_note, install_mode, aarch64_patch = (
         _generate_dockerfile(
             repo_dir=repo_dir,
             app=app,
@@ -786,9 +817,11 @@ def run(
     changed = version_upgrade.apply_upgrade(
         app_dir,
         plan,
-        new_version,
+        dir_version,
         dockerfile_text,
         supporting_files=supporting_updates,
+        aarch64_patch=aarch64_patch,
+        match_version=new_version,
     )
 
     _git(repo_dir, "add", "-A", str(app_dir.relative_to(repo_dir)))
@@ -798,7 +831,7 @@ def run(
         repo_dir,
         "-c", f"user.name={commit_name}",
         "-c", f"user.email={commit_email}",
-        "commit", "-m", f"feat: upgrade {app} to {new_version}",
+        "commit", "-m", f"feat: upgrade {app} to {dir_version}",
     )
 
     token = _env("GITCODE_TOKEN")
@@ -812,7 +845,7 @@ def run(
 
     task = TaskSpec(
         app=app,
-        version=new_version,
+        version=dir_version,
         os_version=plan.os_version,
         domain=domain,
         source_url=str(item.get("source_url") or ""),
@@ -829,7 +862,12 @@ def run(
         test_status=test_status,
         push_repo=push_repo,
         item_json=json.dumps(
-            {**item, "install_mode": install_mode},
+            {
+                **item,
+                "version": dir_version,
+                "os_version": plan.os_version,
+                "install_mode": install_mode,
+            },
             ensure_ascii=False,
             separators=(",", ":"),
         ),

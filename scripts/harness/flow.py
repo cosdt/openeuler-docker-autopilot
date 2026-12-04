@@ -935,6 +935,7 @@ def cmd_phase1_native_validate(args: argparse.Namespace) -> None:
         report_path=args.report,
         junit_path=args.junit,
         format_validator=run_upstream_format_check,
+        build_key=args.build_key,
     )
     _print_json(report)
 
@@ -1049,6 +1050,7 @@ def cmd_phase1_native_release(args: argparse.Namespace) -> None:
             architecture=args.architecture,
             workspace=args.workspace,
             task_key=args.task_key,
+            build_key=args.build_key,
         )
     )
 
@@ -1411,6 +1413,7 @@ def _add_native_commands(commands: argparse._SubParsersAction) -> None:
         help="Run deterministic native validation",
     )
     _add_native_arguments(validate)
+    validate.add_argument("--build-key", default="")
     validate.set_defaults(handler=cmd_phase1_native_validate)
 
     infra = commands.add_parser(
@@ -1470,6 +1473,7 @@ def _add_native_commands(commands: argparse._SubParsersAction) -> None:
     )
     release.add_argument("--run-id", required=True)
     release.add_argument("--task-key", default="")
+    release.add_argument("--build-key", default="")
     release.set_defaults(handler=cmd_phase1_native_release)
 
 

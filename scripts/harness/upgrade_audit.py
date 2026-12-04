@@ -59,6 +59,10 @@ from scripts.lib.stage_common import (  # noqa: E402
     normalize_repo,
 )
 from scripts.lib.task_spec import TaskSpec, _os_tag  # noqa: E402
+from scripts.harness.arm_portability_audit import (  # noqa: E402
+    classify_build,
+    inspect_repo_adaptation,
+)
 
 DEFAULT_SOURCE_REPO_DIR = os.path.join(PROJECT_ROOT, "source-repo")
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
@@ -71,6 +75,7 @@ AUDIT_REQUIRED_KEYS = (
     "evidence_alignment",
     "version_check",
     "test_script",
+    "upstream_arm",
     "summary",
 )
 FIX_AGENT_ROLE = "upgrade_fixer"
@@ -78,11 +83,13 @@ FIX_REQUIRED_KEYS = (
     "success",
     "dockerfile",
     "image_info",
+    "aarch64_patch",
     "changes",
     "summary",
 )
 AUDIT_AGENT_TIMEOUT_SECONDS = 1800
 _MAX_TEXT_CHARS = 20000
+_UPSTREAM_ARM_PATCH_NAME = "aarch64.patch"
 
 _ARG_RE = re.compile(
     r"(?im)^\s*ARG\s+(VERSION|TAG)\s*=\s*[\"']?([^\s\"']+)"
@@ -141,6 +148,11 @@ def collect_context(repo_dir: Path, item: dict) -> dict:
     meta = _read(app_dir / "meta.yml")
     readme = _read(app_dir / "README.md")
     scripts = find_test_scripts(app_dir)
+    dockerfile = _truncate(_read(dockerfile_path))
+    arm_portability = {
+        "build": classify_build(dockerfile),
+        **inspect_repo_adaptation(app_dir, dockerfile, version, os_version),
+    }
 
     return {
         "app": app,
@@ -148,7 +160,8 @@ def collect_context(repo_dir: Path, item: dict) -> dict:
         "version": version,
         "os_version": os_version,
         "dockerfile_path": dockerfile_rel,
-        "dockerfile": _truncate(_read(dockerfile_path)),
+        "dockerfile": dockerfile,
+        "arm_portability": arm_portability,
         "meta_yml": _truncate(meta),
         "readme": _truncate(readme[:4000]),
         "image_info": _read(app_dir / "doc" / "image-info.yml"),
@@ -417,6 +430,7 @@ def build_prompt(context: dict, findings: list[dict]) -> str:
         "commit_sha": (context["evidence"] or {}).get("commit_sha"),
         "has_test_script": bool(context["test_scripts"]),
         "test_script_paths": [s["path"] for s in context["test_scripts"]],
+        "arm_source_candidates": context["arm_portability"],
     }
     parts = [
         prompt,
@@ -453,7 +467,8 @@ def build_prompt(context: dict, findings: list[dict]) -> str:
         "最终响应必须恰好是一个 JSON 对象，包含以下键："
         "success(bool)、verdict(ok|issues|critical)、"
         "dockerfile_issues(list)、evidence_alignment(object)、"
-        "version_check(object)、test_script(object)、summary(str)、"
+        "version_check(object)、test_script(object)、upstream_arm(object)、"
+        "summary(str)、"
         "app_note(str 或 null，本次新增的可复用经验)、"
         "error(null 或 str)。不得修改工作区文件；只返回 JSON。\n"
     )
@@ -683,6 +698,7 @@ def build_fix_prompt(
         "\n\n## Final response contract\n\n"
         "最终响应必须恰好是一个 JSON 对象，包含以下键："
         "success(bool)、dockerfile(str，完整 Dockerfile)、"
+        "aarch64_patch(str 或 null，ARM 内联源码修改的统一 diff；无需提取时为 null)、"
         'install_mode(str，"source" 或 "binary"，必须与最终 Dockerfile 的实际做法一致)、'
         "image_info(str，完整 doc/image-info.yml；不需要修改时原样返回，"
         "但 usage 必须满足上文列出的测试命令约束)、"
@@ -693,10 +709,28 @@ def build_fix_prompt(
     return "".join(parts)
 
 
-def validate_fix(context: dict, payload: dict) -> list[str]:
+def validate_fix(
+    context: dict, payload: dict, audit_payload: dict | None = None
+) -> list[str]:
     """修复结果的确定性校验；不通过就不允许推送。"""
     problems: list[str] = []
     dockerfile = str(payload.get("dockerfile") or "")
+    patch_value = payload.get("aarch64_patch")
+    patch_text = patch_value if isinstance(patch_value, str) else ""
+    upstream_arm = (audit_payload or {}).get("upstream_arm") or {}
+    extraction_required = (
+        upstream_arm.get("status") == "unsupported"
+        and upstream_arm.get("extraction_required") is not False
+    )
+    if extraction_required and not patch_text.strip():
+        problems.append("ARM 上游内联源码修改必须提取到 aarch64_patch")
+    if patch_text.strip():
+        if "diff --git " not in patch_text or not re.search(
+            r"(?m)^@@ ", patch_text
+        ):
+            problems.append("aarch64_patch 不是有效的文本 unified diff")
+        if _UPSTREAM_ARM_PATCH_NAME not in dockerfile:
+            problems.append("Dockerfile 必须 COPY 并应用 aarch64.patch")
     problems.extend(
         version_upgrade.check_dockerfile(dockerfile, str(context["version"]))
     )
@@ -739,7 +773,12 @@ def validate_fix(context: dict, payload: dict) -> list[str]:
 
 
 def apply_fix(repo_dir: Path, context: dict, payload: dict) -> list[Path]:
-    """把修复结果写入工作树，返回实际改动的文件。"""
+    """把修复结果写入工作树，返回实际改动的文件。
+
+    AI 返回 Dockerfile、可选的 ``aarch64.patch`` 与 doc/image-info.yml；
+    ``meta.yml``、README 的版本登记由确定性步骤补齐，避免 CI 以 meta.yml 为准时
+    漏建目标版本。
+    """
     changed: list[Path] = []
 
     dockerfile_path = repo_dir / context["dockerfile_path"]
@@ -751,6 +790,14 @@ def apply_fix(repo_dir: Path, context: dict, payload: dict) -> list[Path]:
         dockerfile_path.write_text(updated, encoding="utf-8")
         changed.append(dockerfile_path)
 
+    patch_text = payload.get("aarch64_patch")
+    if isinstance(patch_text, str) and patch_text.strip():
+        patch_path = dockerfile_path.with_name(_UPSTREAM_ARM_PATCH_NAME)
+        updated_patch = patch_text.rstrip() + "\n"
+        if not patch_path.is_file() or _read(patch_path) != updated_patch:
+            patch_path.write_text(updated_patch, encoding="utf-8")
+            changed.append(patch_path)
+
     image_info = payload.get("image_info")
     if isinstance(image_info, str) and image_info.strip():
         image_info_path = (
@@ -761,7 +808,27 @@ def apply_fix(repo_dir: Path, context: dict, payload: dict) -> list[Path]:
             image_info_path.parent.mkdir(parents=True, exist_ok=True)
             image_info_path.write_text(updated_info, encoding="utf-8")
             changed.append(image_info_path)
+
+    for path in version_upgrade.ensure_version_registered(
+        repo_dir / str(context["domain"]) / str(context["app"]),
+        str(context["version"]),
+        str(context["os_version"]),
+    ):
+        if path not in changed:
+            changed.append(path)
     return changed
+
+
+def _record_upstream_arm_patch(
+    repo_dir: Path, context: dict, audit_payload: dict
+) -> None:
+    upstream_arm = audit_payload.get("upstream_arm") or {}
+    patch_path = (repo_dir / context["dockerfile_path"]).with_name(
+        _UPSTREAM_ARM_PATCH_NAME
+    )
+    if upstream_arm.get("status") == "unsupported" and patch_path.is_file():
+        upstream_arm["patch_path"] = patch_path.relative_to(repo_dir).as_posix()
+        upstream_arm["platform"] = "aarch64"
 
 
 def _branch_name(app: str, version: str) -> str:
@@ -776,7 +843,8 @@ def build_fix_pr_body(
 ) -> str:
     lines = [
         f"本 PR 修复 **{context['app']} {context['version']}** 的审计问题，"
-        f"并同步 `doc/image-info.yml`（openEuler `{context['os_version']}`）。",
+        f"并同步 `meta.yml`、`README.md` 与 `doc/image-info.yml` 的版本登记"
+        f"（openEuler `{context['os_version']}`）。",
         "",
         "## 审计结论",
         "",
@@ -1048,7 +1116,7 @@ def run_agent_fix(
             raise SystemExit(
                 f"{context['app']}: fix agent failed: {payload.get('error')}"
             )
-        problems = validate_fix(context, payload)
+        problems = validate_fix(context, payload, audit_payload)
         if not problems:
             return payload
         if attempt < max_attempts:
@@ -1104,6 +1172,16 @@ def render_markdown(
         lines.append(f"- AI 结论：`{payload.get('verdict')}`")
         lines.append(f"- 摘要：{payload.get('summary')}")
         lines.append("")
+
+        upstream_arm = payload.get("upstream_arm") or {}
+        if upstream_arm:
+            lines += ["### 鲲鹏 ARM 上游支持", ""]
+            lines.append(f"- 结论：`{upstream_arm.get('status')}`")
+            for item in upstream_arm.get("evidence") or []:
+                lines.append(f"- 证据：{item}")
+            if upstream_arm.get("patch_path"):
+                lines.append(f"- 源码 patch：`{upstream_arm['patch_path']}`")
+            lines.append("")
 
         issues = payload.get("dockerfile_issues") or []
         lines += ["### Dockerfile 问题（AI）", ""]
@@ -1189,6 +1267,7 @@ def run(
     prepare: bool = False,
     app_note_out: Path | None = None,
 ) -> int:
+    out_dir.mkdir(parents=True, exist_ok=True)
     context = collect_context(repo_dir, item)
     findings = deterministic_findings(context)
     summary = deterministic_summary(context, findings)
@@ -1211,6 +1290,7 @@ def run(
             fix_payload,
             extra_paths=test_paths,
         )
+        _record_upstream_arm_patch(repo_dir, context, payload)
     elif payload is not None and prepare:
         # 只推到修复分支，PR 留给双架构原生校验通过后的 deliver job
         fix_payload = run_agent_fix(context, findings, payload, repo_dir)
@@ -1220,6 +1300,7 @@ def run(
         branch, push_repo, changed = push_fix(
             repo_dir, context, fix_payload, extra_paths=test_paths
         )
+        _record_upstream_arm_patch(repo_dir, context, payload)
         write_task_spec(out_dir, context, item)
         if changed:
             write_delivery(

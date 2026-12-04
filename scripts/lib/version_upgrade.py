@@ -59,13 +59,82 @@ def _numeric_parts(name: str) -> tuple[int, ...] | None:
     return tuple(int(part) for part in parts)
 
 
-def plan_upgrade(app_dir: Path, target_version: str = "") -> UpgradePlan:
+def existing_version_dirs(app_dir: Path) -> list[str]:
+    """应用根目录下已有版本目录的名字（只算含 ``*/Dockerfile`` 的目录）。"""
+
+    return sorted(
+        entry.name
+        for entry in app_dir.iterdir()
+        if entry.is_dir() and any(entry.glob("*/Dockerfile"))
+    )
+
+
+def normalize_os_name(app_dir: Path, value: str) -> str:
+    """把 Issue / 输入的 openEuler 版本映射成仓库里的 os 目录名。
+
+    仓库目录统一小写（``24.03-lts-sp4``），Issue 标题通常写 ``24.03-LTS-SP4``；
+    已有同名目录时沿用其大小写，没有时退化为小写形式。
+    """
+    wanted = str(value or "").strip()
+    if not wanted:
+        return ""
+    if app_dir.is_dir():
+        for entry in app_dir.iterdir():
+            if entry.is_dir() and entry.name.casefold() == wanted.casefold():
+                return entry.name
+    return wanted.lower()
+
+
+def version_os_dockerfile(
+    app_dir: Path, version: str, os_name: str
+) -> Path | None:
+    """``version`` 在指定 os 目录下的 Dockerfile；不存在时返回 None。"""
+    target = str(version or "").strip().lstrip("vV").lower()
+    wanted = str(os_name or "").strip().casefold()
+    if not target or not wanted:
+        return None
+    for dockerfile in app_dir.glob("*/*/Dockerfile"):
+        if (
+            dockerfile.parts[-3].strip().lstrip("vV").lower() == target
+            and dockerfile.parts[-2].casefold() == wanted
+        ):
+            return dockerfile
+    return None
+
+
+def rewrite_base_os(text: str, source_os: str, target_os: str) -> str:
+    """把 ``openeuler/openeuler:<source_os>`` 基础镜像改成目标 OS。
+
+    升级到另一条 openEuler 版本线时，复制源目录仍是原 OS 的版本目录；
+    这里只确定性地改写官方基础镜像标签，其余内容交给 AI 生成与验证。
+    """
+    if (
+        not text
+        or not source_os
+        or not target_os
+        or source_os.casefold() == target_os.casefold()
+    ):
+        return text
+    pattern = re.compile(
+        rf"(openeuler/openeuler:){re.escape(source_os)}(?![\w.-])",
+        re.IGNORECASE,
+    )
+    return pattern.sub(lambda match: f"{match.group(1)}{target_os}", text)
+
+
+def plan_upgrade(
+    app_dir: Path, target_version: str = "", target_os: str = ""
+) -> UpgradePlan:
     """选取复制源：优先同一版本线上、低于目标版本的最高目录。
 
     一个应用目录里可能同时存在多条版本线（例如 parquet 的 1.18.x 与 2.x
     分别对应不同上游产品）。目标版本是纯数字时，不能直接复制目录里版本号
     更高的另一条线，否则 README / doc 会被错误改写；此时只在严格低于目标
     版本的目录里选最高者。没有可用候选时回退到原来的“最高版本”行为。
+
+    ``target_os`` 是 Issue / 手动指定的目标 openEuler 版本：复制源仍取同一
+    版本线，避免把 ``24.03-lts-sp4`` 这类「目录名就是 OS」的历史目录当成
+    应用版本；目标目录的 os 段用 ``target_os``。
     """
     dockerfiles = list(app_dir.glob("*/*/Dockerfile"))
     if not dockerfiles:
@@ -89,9 +158,14 @@ def plan_upgrade(app_dir: Path, target_version: str = "") -> UpgradePlan:
             _version_key(dockerfile.parts[-2]),
         ),
     )
+    os_version = (
+        normalize_os_name(app_dir, target_os)
+        if str(target_os or "").strip()
+        else best.parts[-2]
+    )
     return UpgradePlan(
         old_version=best.parts[-3],
-        os_version=best.parts[-2],
+        os_version=os_version,
         src_dir=best.parent,
     )
 
@@ -102,6 +176,18 @@ def _version_pattern(version: str) -> re.Pattern[str]:
     return re.compile(
         rf"(?<![\w.]){re.escape(version)}(?![\w])(?!\.\d)"
     )
+
+
+def _os_tokens(old_os: str, new_os: str) -> list[tuple[str, str]]:
+    """版本表里 OS 的三种写法：目录名、展示名、tag 后缀。"""
+    if not old_os or not new_os or old_os.casefold() == new_os.casefold():
+        return []
+    pairs = {
+        (old_os, new_os),
+        (old_os.upper(), new_os.upper()),
+        (_os_tag(old_os), _os_tag(new_os)),
+    }
+    return sorted(pairs, key=lambda pair: len(pair[0]), reverse=True)
 
 
 def _version_tokens(old_version: str, new_version: str) -> list[tuple[str, str]]:
@@ -119,12 +205,17 @@ def _version_tokens(old_version: str, new_version: str) -> list[tuple[str, str]]
 
 
 def _append_version_row(
-    text: str, old_version: str, new_version: str
+    text: str,
+    old_version: str,
+    new_version: str,
+    old_os: str = "",
+    new_os: str = "",
 ) -> tuple[str, bool]:
     """在 Markdown 版本表的旧版本行之后追加新版本行；旧行保留。
 
     只处理表格行（README / image-info 的版本表）；没有匹配表格时原样返回，
-    避免对非表格内容做原地改写。
+    避免对非表格内容做原地改写。``old_os`` / ``new_os`` 不同表示升级到另一条
+    openEuler 版本线，复制出的新行会同时改写 OS 目录名、tag 后缀与展示名。
     """
     lines = text.splitlines(keepends=True)
     new_pattern = _version_pattern(new_version)
@@ -140,6 +231,8 @@ def _append_version_row(
             continue
         updated = line
         for old_token, new_token in _version_tokens(old_version, new_version):
+            updated = _version_pattern(old_token).sub(new_token, updated)
+        for old_token, new_token in _os_tokens(old_os, new_os):
             updated = _version_pattern(old_token).sub(new_token, updated)
         if updated == line:
             continue
@@ -186,8 +279,34 @@ def ensure_repo_cache_cleaned(text: str) -> str:
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
-def check_dockerfile(text: str, new_version: str) -> list[str]:
-    """校验 AI 生成的 Dockerfile 是否真的表达新版本；返回可读问题列表。"""
+_SHORT_HASH_RE = re.compile(r"^[0-9a-fA-F]{7,11}$")
+
+
+def _dockerfile_has_version(text: str, version: str) -> bool:
+    # 版本来自上游 tag 时可能自带 v 前缀（如 Gradle 的 v9.9.3），而 Dockerfile
+    # 的 ARG、下载路径、安装目录通常不带 v。统一剥掉再用可选的 v? 匹配，
+    # 否则会拼成 vv?9.9.3，只认带 v 的写法。
+    probe = version
+    if len(version) > 1 and version[0] in {"v", "V"}:
+        probe = version[1:]
+    pattern = re.compile(
+        rf"(?<![0-9A-Za-z])v?{re.escape(probe)}(?![0-9A-Za-z])",
+        re.IGNORECASE,
+    )
+    if pattern.search(text) is not None:
+        return True
+    # 目录/tag 用 7 位短哈希时，Dockerfile 里应保留完整哈希（下载/检出的真实 ref）
+    if _SHORT_HASH_RE.fullmatch(version):
+        return re.search(
+            rf"(?<![0-9a-fA-F]){re.escape(version)}[0-9a-fA-F]{{8,}}", text
+        ) is not None
+    return False
+
+
+def check_dockerfile(
+    text: str, new_version: str, aarch64_patch: str | None = None
+) -> list[str]:
+    """校验 AI 生成的 Dockerfile 和可选 ARM patch；返回可读问题列表。"""
     findings: list[str] = []
     stripped = (text or "").strip()
     if not stripped:
@@ -195,12 +314,14 @@ def check_dockerfile(text: str, new_version: str) -> list[str]:
         return findings
     if re.search(r"(?im)^\s*FROM\s+\S+", stripped) is None:
         findings.append("生成的 Dockerfile 缺少 FROM 指令")
-    pattern = re.compile(
-        rf"(?<![0-9A-Za-z])v?{re.escape(new_version)}(?![0-9A-Za-z])",
-        re.IGNORECASE,
-    )
-    if pattern.search(stripped) is None:
+    if not _dockerfile_has_version(stripped, new_version):
         findings.append(f"生成的 Dockerfile 没有出现目标版本 {new_version}")
+    patch = (aarch64_patch or "").strip()
+    if patch:
+        if "diff --git " not in patch or "\n@@ " not in "\n" + patch:
+            findings.append("aarch64_patch 不是有效的文本 unified diff")
+        if "aarch64.patch" not in stripped:
+            findings.append("返回 aarch64_patch 时 Dockerfile 必须 COPY 并应用 aarch64.patch")
     return findings
 
 
@@ -211,19 +332,29 @@ def apply_upgrade(
     dockerfile_text: str,
     *,
     supporting_files: dict[str, str] | None = None,
+    aarch64_patch: str | None = None,
+    match_version: str | None = None,
 ) -> list[Path]:
-    """复制目录、写入 AI 生成的 Dockerfile、更新版本元数据。
+    """复制目录、写入 AI 生成的 Dockerfile/ARM patch、更新版本元数据。
 
+    ``new_version`` 是目录与 tag 使用的版本名；``match_version`` 是 Dockerfile
+    里应出现的真实版本（默认同 ``new_version``）。两者不同用于提交哈希作为
+    版本号的场景：目录/tag 用 7 位短哈希，Dockerfile 保留完整哈希。
     ``supporting_files`` 是审计后需要改写的辅助文件（相对版本目录 -> 新内容），
     例如 ``build-QGIS.sh``；只在从旧版本目录复制出的新目录里落盘。
     """
     if new_version == plan.old_version:
         raise UpgradeError(f"{app_dir.name}: 目标版本与当前版本相同（{new_version}）")
 
-    findings = check_dockerfile(dockerfile_text, new_version)
+    findings = check_dockerfile(
+        dockerfile_text, match_version or new_version, aarch64_patch
+    )
     if findings:
         raise UpgradeError(f"{app_dir.name}: " + "；".join(findings))
 
+    dockerfile_text = rewrite_base_os(
+        dockerfile_text, plan.src_dir.name, plan.os_version
+    )
     dockerfile_text = ensure_repo_cache_cleaned(dockerfile_text)
 
     dst_dir = app_dir / new_version / plan.os_version
@@ -250,6 +381,11 @@ def apply_upgrade(
         dockerfile.write_text(dockerfile_text.rstrip() + "\n", encoding="utf-8")
         changed.append(dockerfile)
 
+        if (aarch64_patch or "").strip():
+            patch = dst_dir / "aarch64.patch"
+            patch.write_text(aarch64_patch.rstrip() + "\n", encoding="utf-8")
+            changed.append(patch)
+
         for rel, content in sorted((supporting_files or {}).items()):
             target = (dst_dir / rel).resolve()
             if dst_dir.resolve() not in target.parents:
@@ -267,6 +403,8 @@ def apply_upgrade(
                 path.read_text(encoding="utf-8"),
                 plan.old_version,
                 new_version,
+                old_os=plan.src_dir.name,
+                new_os=plan.os_version,
             )
             if appended:
                 _rewrite(path, updated)
@@ -292,3 +430,51 @@ def _meta_entry_text(text: str, new_version: str, os_version: str) -> str | None
     if text and not text.endswith("\n"):
         text += "\n"
     return text + entry
+
+
+def _has_version_row(text: str, version: str) -> bool:
+    pattern = _version_pattern(version)
+    return any(
+        line.lstrip().startswith("|") and pattern.search(line)
+        for line in text.splitlines()
+    )
+
+
+def ensure_version_registered(
+    app_dir: Path, version: str, os_version: str
+) -> list[Path]:
+    """补齐版本的确定性登记：``meta.yml`` 与 README / image-info 版本表。
+
+    审计修复可能只改 Dockerfile，而 CI 以 ``meta.yml`` 决定构建哪个目录；
+    版本标签表（README、doc/image-info.yml）也可能落后。这里只做「缺什么补
+    什么」：meta 缺条目就追加；版本表缺该版本行时，复制现有版本行并替换版本
+    串。已有内容一律保持原样，不删除旧版本。
+    """
+    changed: list[Path] = []
+
+    meta = app_dir / "meta.yml"
+    if meta.is_file():
+        updated = _meta_entry_text(
+            meta.read_text(encoding="utf-8"), version, os_version
+        )
+        if updated is not None:
+            meta.write_text(updated, encoding="utf-8")
+            changed.append(meta)
+
+    others = [
+        name for name in existing_version_dirs(app_dir) if name != version
+    ]
+    for rel in _ROOT_VERSION_FILES:
+        path = app_dir / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if _has_version_row(text, version):
+            continue
+        for old_version in others:
+            updated, appended = _append_version_row(text, old_version, version)
+            if appended:
+                path.write_text(updated, encoding="utf-8")
+                changed.append(path)
+                break
+    return changed

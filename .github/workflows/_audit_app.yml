@@ -2,7 +2,8 @@ name: Audit and fix one app
 
 # 场景二的「已是最新版本」审计与修复（由 upgrade_upstream_versions.yml 调用）：
 #   目标仓已有上游最新版本 → 不跳过 → AI 审计 Dockerfile / 证据对齐 / 版本正确性 /
-#   测试脚本 → 发现问题时调用修复 Agent，更新 Dockerfile 与 doc/image-info.yml。
+#   测试脚本 → 发现问题时调用修复 Agent，更新 Dockerfile 与 doc/image-info.yml，
+#   并确定性补齐 meta.yml / README 的版本登记（CI 以 meta.yml 为准）。
 #
 # 交付顺序与升级链路一致：先推修复分支，再跑双架构原生构建 + 功能测试，
 # 两个架构都通过才开 PR，避免把编译错误直接丢给目标仓 CI。
@@ -97,6 +98,7 @@ jobs:
       has_changes: ${{ steps.fix.outputs.has_changes }}
       branch: ${{ steps.fix.outputs.branch }}
       push_repo: ${{ steps.fix.outputs.push_repo }}
+      upstream_unsupported: ${{ steps.upstream-arm.outputs.unsupported }}
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -133,6 +135,18 @@ jobs:
             --out "${RUNNER_TEMP}/audit" \
             --prepare \
             --app-note-out "${RUNNER_TEMP}/app-note.md"
+
+      - name: Detect upstream ARM source patch
+        id: upstream-arm
+        run: |
+          patch_path="$("${RUNNER_TEMP}/phase1-venv/bin/python" -c \
+            'import json, pathlib, sys; c=json.load(open(sys.argv[1]))["context"]; print(pathlib.Path(c["dockerfile_path"]).with_name("aarch64.patch"))' \
+            "${RUNNER_TEMP}/audit/audit.json")"
+          if [[ -s "source-repo/${patch_path}" ]]; then
+            echo "unsupported=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "unsupported=false" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Upload audit report and task spec
         if: ${{ always() }}
@@ -202,6 +216,7 @@ jobs:
             --task-spec "${RUNNER_TEMP}/audit/task-spec.json" \
             --architecture x86_64 \
             --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}" \
             --report "${RUNNER_TEMP}/audit-evidence/x86_64.json" \
             --junit "${RUNNER_TEMP}/audit-evidence/x86_64.junit.xml"
 
@@ -264,6 +279,7 @@ jobs:
             --task-spec "${RUNNER_TEMP}/audit/task-spec.json" \
             --architecture aarch64 \
             --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}" \
             --report "${RUNNER_TEMP}/audit-evidence/aarch64.json" \
             --junit "${RUNNER_TEMP}/audit-evidence/aarch64.junit.xml"
 
@@ -280,6 +296,53 @@ jobs:
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" -c \
             "import json,os,sys; r=json.load(open(os.environ['REPORT'])); print(r.get('status')); sys.exit(0 if r.get('status')=='passed' else 1)"
+
+  # ── 释放本 run 的 buildx builder ────────────────────────────────
+  # 校验用的 builder 跨轮次复用层缓存，不会随 job 结束消失；它的 BuildKit
+  # 状态卷可达几十 GB，必须在 run 结束后显式删除，否则会在镜像机上累积。
+  release-x86_64-builder:
+    name: "Clean Environment (x86_64)"
+    needs: [fix, validate-x86_64]
+    if: ${{ always() && needs.validate-x86_64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (x86_64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture x86_64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}"
+
+  release-aarch64-builder:
+    name: "Clean Environment (aarch64)"
+    needs: [fix, validate-aarch64]
+    if: ${{ always() && needs.validate-aarch64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (aarch64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture aarch64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}"
 
   # ── 交付：两个架构都通过才开 PR ─────────────────────────────────
   deliver:

@@ -394,8 +394,8 @@ def upgrade_workflow_inputs(
     issue_number: int,
 ) -> dict[str, str]:
     # source_url may be empty: upgrade_scan.py falls back to config/upgrade-apps.yml.
-    # os_version is used by the conda scan, while docker derives it from the
-    # target repository layout. evidence carries the Issue-provided upstream
+    # os_version 同时约束 conda 段与 docker 目标目录（缺省时 docker 才回落到
+    # 仓库里该应用最新的 os 目录）。evidence carries the Issue-provided upstream
     # evidence payload for the scan and the generation prompt.
     inputs = {
         "app": request.app,

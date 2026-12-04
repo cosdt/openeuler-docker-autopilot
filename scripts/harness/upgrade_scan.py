@@ -12,7 +12,9 @@ Stage: 场景二 —— 应用升级候选发现（upgrade_scan）
   ``[{app, domain, version, os_version, dockerfile_path, source_url, evidence,
   has_test_script}]``，交给 ``upgrade_audit.py`` 做 AI 审计；
 - ``conda_updates``：需要在 ``openeuler/conda-ecopkgs`` 登记的版本
-  ``[{name, package, version, os_version, arches}]``。
+  ``[{name, package, version, os_version, arches}]``；
+- ``conda_case_backfills``：本轮不登记版本、但缺 ``packages/<pkg>/tests/cases.yml``
+  （或只有自动生成的两条基线用例）的包 ``[{name, package, os_version}]``。
 
 规则：
 - 软件清单来自 ``config/upgrade-apps.yml``（人工维护，可用 ``--apps-file``
@@ -27,9 +29,11 @@ Stage: 场景二 —— 应用升级候选发现（upgrade_scan）
   ``--version``；
 - 目标版本低于仓库现有版本（仅纯数字版本比较）或为 ``Undefined`` / ``latest``
   等占位值 → 跳过，避免降级 PR；
-- 最新版本目录已存在 → **不跳过**，产出 audit；
+- 最新版本目录已存在 → **不跳过**，产出 audit；指定了 ``--os-version`` 但该
+  版本只存在于其它 OS 线时，仍产出升级（补出目标 OS 目录）；
 - 目标分支已有 open PR → 跳过（已有升级在途）；
-- os 目录沿用该应用最新的一个（不补齐所有 os 版本）；
+- docker 目标的 os 目录：``--os-version`` 有值时以它为准（缺省沿用该应用最新
+  的 os 目录），保证 Issue 里写的 SP 版本真正落到产物；
 - 证据只保留手动提供的信息（``source=manual``），不再抓看板采集项。
 
 输入: --repo <docker 仓克隆>，可选 --conda-repo / --app / --version / --tag /
@@ -54,7 +58,12 @@ sys.path.insert(0, PROJECT_ROOT)
 from scripts.harness import testgen_scan  # noqa: E402
 from scripts.lib import app_notes  # noqa: E402
 from scripts.lib.stage_common import log_stage  # noqa: E402
-from scripts.lib.task_spec import _os_tag  # noqa: E402
+from scripts.lib.task_spec import _os_tag, naming_version  # noqa: E402
+from scripts.lib.version_upgrade import (  # noqa: E402
+    existing_version_dirs,
+    normalize_os_name,
+    version_os_dockerfile,
+)
 
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
 DEFAULT_APPS_FILE = os.path.join(PROJECT_ROOT, "config", "upgrade-apps.yml")
@@ -412,6 +421,64 @@ def find_conda_updates(
     return updates
 
 
+def find_conda_case_backfills(
+    *,
+    conda_repo: Path,
+    entries: list[dict],
+    conda_updates: list[dict],
+) -> list[dict]:
+    """找出「版本无法升级、但需要补 conda 功能用例」的包。
+
+    命中条件：清单有 conda 映射、``packages/<pkg>`` 存在、``tests/cases.yml``
+    缺失或只有自动生成的两条基线用例，且本轮不参与版本登记。缺包目录的直接
+    跳过（没有 package.yml，目标仓 CI 无法验证）。
+    """
+    from scripts.lib.conda_test_contract import (
+        is_auto_generated,
+        is_baseline_only,
+    )
+
+    registering = {str(item.get("package") or "") for item in conda_updates}
+    backfills: list[dict] = []
+    for entry in entries:
+        target = entry.get("conda")
+        if not target:
+            continue
+        package = target["package"]
+        if package in registering:
+            continue
+        package_dir = conda_repo / "packages" / package
+        if not (package_dir / "package.yml").is_file():
+            continue
+        cases_path = package_dir / "tests" / "cases.yml"
+        if cases_path.is_file():
+            try:
+                text = cases_path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if not (is_auto_generated(text) and is_baseline_only(text)):
+                continue
+        os_version = ""
+        versions_path = package_dir / "supported-versions.yml"
+        if versions_path.is_file():
+            try:
+                versions = yaml.safe_load(
+                    versions_path.read_text(encoding="utf-8")
+                ) or {}
+            except (OSError, yaml.YAMLError):
+                versions = {}
+            if isinstance(versions, dict) and versions:
+                os_version = str(next(iter(versions)) or "")
+        backfills.append(
+            {
+                "name": entry["name"],
+                "package": package,
+                "os_version": os_version,
+            }
+        )
+    return backfills
+
+
 def _source_url_from_image_info(app_dir: Path) -> str:
     """没有手动 source_url 时，从目标仓 doc/image-info.yml 取上游地址。"""
     path = app_dir / "doc" / "image-info.yml"
@@ -603,6 +670,11 @@ def find_updates(
             )
             continue
 
+        # 目录/tag 沿用目标仓既有命名：哈希取前 7 位，v / npu-v 前缀和
+        # -tentative 这类装饰后缀按已有裸版本目录剥离；证据里保留完整版本。
+        release_version = version
+        version = naming_version(version, existing_version_dirs(app_dir))
+
         entry_source = (
             source_url
             or str(entry.get("source_url") or "").strip()
@@ -667,12 +739,24 @@ def find_updates(
         if evidence is None:
             evidence = _manual_evidence(
                 name=entry["name"],
-                version=version,
+                version=release_version,
                 tag=tag,
                 source_url=entry_source,
             )
 
-        if _normalize_version(version) in existing_versions(app_dir):
+        target_os = (
+            normalize_os_name(app_dir, forced_os) if forced_os.strip() else ""
+        )
+        target_os_dockerfile = (
+            version_os_dockerfile(app_dir, version, target_os)
+            if target_os
+            else None
+        )
+        # 指定了目标 OS、但该版本只存在于其它 OS 线时，仍按升级处理，
+        # 在目标 OS 下补出新版本目录。
+        if _normalize_version(version) in existing_versions(app_dir) and not (
+            target_os and target_os_dockerfile is None
+        ):
             if audit_limit and len(audits) >= audit_limit:
                 skipped.append(
                     {
@@ -685,13 +769,20 @@ def find_updates(
                     }
                 )
                 continue
+            # 审计必须锁定目标版本自己的目录：应用同时有 master 这类浮动
+            # 目录时，latest_dockerfile 会选中它，导致修复改错目录。
+            audit_dockerfile = (
+                target_os_dockerfile
+                or testgen_scan.version_dockerfile(app_dir, version)
+                or dockerfile
+            )
             audits.append(
                 {
                     "app": app,
                     "domain": domain,
                     "version": version,
-                    "os_version": dockerfile.parts[-2],
-                    "dockerfile_path": dockerfile.relative_to(repo_dir).as_posix(),
+                    "os_version": audit_dockerfile.parts[-2],
+                    "dockerfile_path": audit_dockerfile.relative_to(repo_dir).as_posix(),
                     "source_url": entry_source,
                     "evidence": evidence,
                     "has_test_script": testgen_scan.has_any_test_script(app_dir),
@@ -701,7 +792,7 @@ def find_updates(
             )
             continue
 
-        os_version = dockerfile.parts[-2]
+        os_version = target_os or dockerfile.parts[-2]
         branch = f"auto/version-update/{app}/{version}-{_os_tag(os_version)}"
         if pr_exists is not None and token:
             if pr_exists(target_repo, branch, token):
@@ -734,6 +825,7 @@ def find_updates(
             break
 
     conda_updates: list[dict] = []
+    conda_case_backfills: list[dict] = []
     if conda_repo is not None:
         conda_updates = find_conda_updates(
             conda_repo=conda_repo,
@@ -741,6 +833,11 @@ def find_updates(
             forced_version=forced_version,
             forced_os=forced_os,
             skipped=skipped,
+        )
+        conda_case_backfills = find_conda_case_backfills(
+            conda_repo=conda_repo,
+            entries=entries,
+            conda_updates=conda_updates,
         )
 
     new_images: list[dict] = []
@@ -760,6 +857,16 @@ def find_updates(
                 }
             )
             continue
+        if version.lower() in _PLACEHOLDER_VERSIONS:
+            skipped.append(
+                {
+                    "app": entry["name"],
+                    "target": "new-image",
+                    "reason": f"版本号无效（{version}）",
+                }
+            )
+            continue
+        version = naming_version(version)
         os_version = forced_os.strip()
         if not os_version:
             skipped.append(
@@ -795,6 +902,7 @@ def find_updates(
         "updates": updates,
         "audits": audits,
         "conda_updates": conda_updates,
+        "conda_case_backfills": conda_case_backfills,
         "new_images": new_images,
         "skipped": skipped,
     }
@@ -894,10 +1002,11 @@ def main() -> int:
     )
     log_stage(
         "upgrade-scan",
-        "updates={} audits={} conda={} create={} skipped={}".format(
+        "updates={} audits={} conda={} conda_cases={} create={} skipped={}".format(
             len(result["updates"]),
             len(result["audits"]),
             len(result["conda_updates"]),
+            len(result["conda_case_backfills"]),
             len(result["new_images"]),
             len(result["skipped"]),
         ),
@@ -912,6 +1021,10 @@ def main() -> int:
             handle.write(f"audits={json.dumps(result['audits'], ensure_ascii=False)}\n")
             handle.write(
                 f"conda_updates={json.dumps(result['conda_updates'], ensure_ascii=False)}\n"
+            )
+            handle.write(
+                "conda_case_backfills="
+                f"{json.dumps(result['conda_case_backfills'], ensure_ascii=False)}\n"
             )
             handle.write(
                 f"new_images={json.dumps(result['new_images'], ensure_ascii=False)}\n"

@@ -109,15 +109,38 @@ jobs:
           summary "- free before: ${before} GiB"
           summary "- threshold: ${MIN_FREE_GIB} GiB"
 
-          if [ "${before}" -ge "${MIN_FREE_GIB}" ]; then
-            echo "free ${before}GiB >= ${MIN_FREE_GIB}GiB, skip cleanup"
-            summary "- action: skip"
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "dry-run: free ${before}GiB, cleanup skipped"
+            summary "- action: dry-run (would clean)"
             exit 0
           fi
 
-          if [ "${DRY_RUN}" = "true" ]; then
-            echo "dry-run: free ${before}GiB < ${MIN_FREE_GIB}GiB, cleanup skipped"
-            summary "- action: dry-run (would clean)"
+          # e2e/smoke 校验的 buildx builder 状态卷不会随 run 结束自动释放，
+          # 一台机器上能累积上百个、几十 GB；超过 24 小时的 builder 一定属于
+          # 已结束的 run，因此无论剩余空间多少都直接删除。builder 名由容器名
+          # buildx_buildkit_<builder 名>0 还原。
+          released_builders=0
+          for container in $(docker ps -aq \
+            --filter "name=buildx_buildkit_oe-" --filter "until=24h" \
+            2>/dev/null || true); do
+            name="$(docker inspect -f '{{.Name}}' "${container}" 2>/dev/null || true)"
+            builder="${name#/buildx_buildkit_}"
+            builder="${builder%0}"
+            [ -n "${builder}" ] || continue
+            if docker buildx rm --force "${builder}" >/dev/null 2>&1; then
+              released_builders=$((released_builders + 1))
+            else
+              docker rm -f "${container}" >/dev/null 2>&1 || true
+            fi
+          done
+          if [ "${released_builders}" -gt 0 ]; then
+            echo "released ${released_builders} orphan buildx builders"
+            summary "- released orphan builders (>24h): ${released_builders}"
+          fi
+
+          if [ "${before}" -ge "${MIN_FREE_GIB}" ]; then
+            echo "free ${before}GiB >= ${MIN_FREE_GIB}GiB, skip cleanup"
+            summary "- action: skip"
             exit 0
           fi
 
