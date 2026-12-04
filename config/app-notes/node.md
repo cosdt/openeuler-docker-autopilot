@@ -1,5 +1,5 @@
 <!-- oe-app-note:auto:26.14.0/24.03-lts-sp4 -->
 ## 自动沉淀：26.14.0 / 24.03-lts-sp4
 
-26.14.0 相比 26.13.1 新增了同版本 SHASUMS256.txt 校验（sha256sum --check --ignore-missing），提升下载完整性/可复现性；该应用按 TARGETARCH 映射 x64/arm64 下载官方 node-v<ver>-linux-<arch>.tar.gz，两架构构建路径一致，仅产物名不同。
+26.14.0 官方 release 目录同时提供 linux-x64 与 linux-arm64 tarball，SHASUMS256.txt 可用 `sha256sum --check --ignore-missing` 只校验已下载产物；当前测试仅断言 `node --version`，后续升级可补充 `node -e` 执行 JS 的功能断言。
 <!-- /oe-app-note:auto -->
