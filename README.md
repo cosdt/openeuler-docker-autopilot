@@ -214,11 +214,11 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 
 | Runner 标签 | 用途 |
 |------------|------|
-| `[self-hosted, Linux, X64, oe-upgrade-x64]` | x86_64 原生构建与测试（场景一 / 三的 round 校验，场景二的 validate-x86_64） |
+| `[self-hosted, Linux, X64, oe-upgrade-x64]` | x86_64 原生构建与测试（场景一 / 三的 round 校验，场景二的 prepare / validate-x86_64） |
 | `[self-hosted, Linux, ARM64, oe-upgrade-arm64]` | aarch64 原生构建与测试（场景一 / 三的 round 校验，场景二的 validate-aarch64） |
 | `[self-hosted, Linux, X64, oe-image-x86]` | 需要固定镜像构建机的收尾 Job：场景一 / 三的 decide、候选封存与交付，场景二的 create-image |
 | `[self-hosted, Linux, ARM64, oe-image-arm64]` | 需要固定镜像构建机的收尾 Job：场景三的 aarch64 环境清理 |
-| `[self-hosted, Linux, oe-any]` | 架构无关 Job（场景二的 discover / prepare / open-pr / audit / summary / finalize / plan-repairs / conda 登记），X64 与 ARM64 都可承接 |
+| `[self-hosted, Linux, oe-any]` | 架构无关 Job（场景二的 discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记），X64 与 ARM64 都可承接 |
 | `[self-hosted, Linux, X64]` | 监控、查询等轻量 Job（场景三） |
 | `[self-hosted, Linux, X64, oe-issue-poll]` | 三个场景的 Issue 轮询 Job（hwyx86 专用轮询机，与镜像构建机隔离） |
 
@@ -237,11 +237,11 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 
 场景二的发现 / 交付 Job 只需要 Python、git 与网络；双架构验证 Job 额外需要 Docker（由 preflight 把关）。AI Agent 统一使用锁定工具链中的 opencode，**Runner 无需安装 Node.js**；只有把 `AI_RUNNER` 切到 `claude-code` / `claude-code-account` 时才需要 Node 与 Claude Code CLI。
 
-**场景二里与架构无关的 Job 可以跨架构调度。** 这些 Job 使用共同标签 `oe-any`（X64 / ARM64 Runner 都带），空闲的 ARM 机器会直接承接 prepare / audit 等长任务；只有真正依赖架构的验证 Job 才锁死 `X64` / `ARM64`：
+**场景二里与架构无关的 Job 可以跨架构调度。** 这些 Job 使用共同标签 `oe-any`（X64 / ARM64 Runner 都带），空闲的 ARM 机器会直接承接 audit / discover 等长任务；只有真正依赖架构的验证 Job 才锁死 `X64` / `ARM64`。`prepare` 例外，固定跑 `oe-upgrade-x64`：它会在容器里重放 Dockerfile，提前在 x86 上暴露问题，不能漂到 ARM 等验证阶段才发现：
 
 | Job 类别 | 默认标签 | 覆盖方式 |
 |---------|---------|---------|
-| `discover` / `prepare` / `open-pr` / `audit` / `summary` / `finalize-issue` / `plan-repairs`（架构无关） | `["self-hosted","Linux","oe-any"]` | 输入 `runner_labels`，Variable `UPGRADE_NEUTRAL_RUNNER_LABELS` |
+| `discover` / `open-pr` / `audit` / `summary` / `finalize-issue` / `plan-repairs`（架构无关） | `["self-hosted","Linux","oe-any"]` | 输入 `runner_labels`，Variable `UPGRADE_NEUTRAL_RUNNER_LABELS` |
 | `conda` 登记（架构无关） | `["self-hosted","Linux","oe-any"]` | `conda_ecopkgs_pr.yml` 的输入 `runner_arch=any`（也可强制 `x64` / `arm64`） |
 | `create-image`（只调用 `gh workflow run`，依赖 x64 上的 gh） | `["self-hosted","Linux","X64","oe-image-x86"]` | 输入 `runner_labels`，Variable `UPGRADE_RUNNER_LABELS` |
 | `validate-x86_64` | `["self-hosted","Linux","X64","oe-upgrade-x64"]` | `_upgrade_app.yml` 的输入 `x64_runner_labels` |
@@ -278,7 +278,7 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `MAX_PARALLEL_UPGRADES` | 场景二同一轮并发升级的应用数上限 | `2` |
-| `UPGRADE_NEUTRAL_RUNNER_LABELS` | 场景二架构无关 Job（discover / prepare / open-pr / audit / summary / finalize / plan-repairs / conda 登记）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
+| `UPGRADE_NEUTRAL_RUNNER_LABELS` | 场景二架构无关 Job（discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
 | `UPGRADE_RUNNER_LABELS` | 场景二 `create-image` 派发 Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-image-x86"]` |
 | `GITCODE_BOT_USERNAME` | 交付阶段用于推送分支的 GitCode 账号名 | _(无)_ |
 | `AI_RUNNER` | 所有场景的 AI 后端：`opencode` / `claude-code-account` | `opencode` |
@@ -289,7 +289,7 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 | `PR_COMMENT_ON_FAILURE` | CI 修复组件连续失败时是否回帖源 PR（回帖是 outward-facing 动作，故默认不回；覆盖位置：arm64 复验三轮失败、同一 PR 跑满 6 个 run 停手） | _(空)_ |
 | `GIT_COMMIT_NAME` / `GIT_COMMIT_EMAIL` | 场景二升级 commit 的 git 身份 | `github-actions[bot]` / `...@users.noreply.github.com` |
 | `OPENAI_BASE_URL` | 所有场景统一的模型 API 地址（OpenAI 兼容） | `https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1` |
-| `UPGRADE_NEUTRAL_RUNNER_LABELS` | 场景二架构无关 Job（discover / prepare / open-pr / audit / summary / finalize / plan-repairs / conda 登记）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
+| `UPGRADE_NEUTRAL_RUNNER_LABELS` | 场景二架构无关 Job（discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
 | `UPGRADE_RUNNER_LABELS` | 场景二 `create-image` 派发 Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-image-x86"]` |
 | `UPGRADE_REPAIR_INSTRUCTIONS` | 验证失败后自动 repair 的默认说明（留空则 AI 按失败证据自行修复） | _(空)_ |
 | `AUTO_REPAIR_UPGRADES` | 设为 `false` 关闭验证失败后的自动 repair | `true` |
@@ -393,7 +393,7 @@ create_new_images.yml  (operation = scenario_one)
 | `version` | 手动指定目标版本（配合 `app` 使用） |
 | `tag` | 手动指定版本对应的上游 tag（留空则不校验 tag） |
 | `source_url` | 手动指定上游仓库 HTTPS 地址（配合 `version`） |
-| `os_version` | 目标 openEuler 版本（Issue 触发时用于 conda 登记；留空则用各包最新段） |
+| `os_version` | 目标 openEuler 版本（同时约束 docker 目标目录与 conda 登记段；留空则沿用仓库里该应用/包的最新版本段） |
 | `evidence` | Issue 证据归一化后的 JSON（由 `issue-dispatch` 自动填写；手动触发留空） |
 | `source_issue` | 来源 GitCode Issue 编号（由 `issue-dispatch` 自动填写） |
 | `apps_file` | 本轮使用的软件清单（留空 = `config/upgrade-apps.yml`；可指向 `config/upgrade-apps-l5.yml` 等子集） |
@@ -412,7 +412,7 @@ create_new_images.yml  (operation = scenario_one)
 - 手动触发时，软件清单来自 [`config/upgrade-apps.yml`](config/upgrade-apps.yml)（人工维护，**不遍历目标仓**）；清单项包含 `name`（软件名）、`app`（目标仓目录名）、`domain`（目标仓一级目录），以及手动维护的 `version`（目标版本）、`source_url`（上游仓库 HTTPS 地址）和可选的 `tag`；
 - 缺 `version` / `source_url` → 跳过并记录原因；`version` 为 `Undefined` / `latest` 等占位值、或纯数字版本低于仓库现有版本 → 跳过，避免降级 PR；
 - 清单里的软件在目标仓不存在 → 跳过并标记「尚未入库，待场景一新建镜像」；目标分支已有同名升级分支的 open PR → 跳过；
-- 目标版本目录已存在 → **不跳过**，产出 `audits` 条目交给 AI 审计；否则产出 `{app, domain, version, os_version, source_url, evidence}` 升级矩阵，`os_version` 沿用该应用最新的 os 目录；Issue 驱动时 `evidence.source` 为 `gitcode-issue`，手动路径为 `manual`。
+- 目标版本目录已存在 → **不跳过**，产出 `audits` 条目交给 AI 审计；否则产出 `{app, domain, version, os_version, source_url, evidence}` 升级矩阵，`os_version` 优先用 Issue / 手动指定的目标版本，缺省时沿用该应用最新的 os 目录；Issue 驱动时 `evidence.source` 为 `gitcode-issue`，手动路径为 `manual`。
 
 ### 4.2 单应用升级链路
 

@@ -36,7 +36,7 @@ on:
         default: '["self-hosted","Linux","ARM64","oe-image-arm64"]'
         type: string
       neutral_runner_labels:
-        description: '架构无关 job（prepare / open-pr）的 runner 标签（JSON 数组）'
+        description: '架构无关 job（open-pr）的 runner 标签（JSON 数组）'
         required: false
         default: '["self-hosted","Linux","oe-any"]'
         type: string

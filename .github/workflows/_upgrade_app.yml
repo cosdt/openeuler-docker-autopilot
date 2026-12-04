@@ -60,7 +60,7 @@ on:
         type: string
       neutral_runner_labels:
         description: >-
-          架构无关 job（prepare / open-pr）的 runner 标签（JSON 数组）。
+          架构无关 job（open-pr）的 runner 标签（JSON 数组）。
           runner 需同时带 oe-any 标签，X64 / ARM64 均可承接。
         required: false
         default: '["self-hosted","Linux","oe-any"]'
@@ -118,9 +118,9 @@ jobs:
       ${{ inputs.repair_run_id != '' &&
           format('Repair {0} (from run {1})', inputs.app, inputs.repair_run_id) ||
           format('Prepare {0} -> {1}', inputs.app, inputs.version) }}
-    runs-on: ${{ fromJSON(inputs.neutral_runner_labels) }}
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
     # 生成 + 容器内逐条重放 + 当场修 放在一个 job 里；预算按应用注意点文档调整。
-    # 架构无关：X64 / ARM64 runner 均可承接，容器重放使用当前 runner 的真实架构。
+    # 固定 X64：容器重放要先在 x86 上暴露问题，不能漂到 ARM 再等验证阶段发现。
     timeout-minutes: ${{ fromJSON(inputs.prepare_timeout_minutes) }}
     outputs:
       branch: ${{ steps.apply.outputs.branch || steps.repair.outputs.branch }}

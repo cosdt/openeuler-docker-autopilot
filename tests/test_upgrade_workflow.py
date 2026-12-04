@@ -169,9 +169,11 @@ def test_arch_neutral_jobs_use_the_shared_oe_any_label():
 
     app = _workflow(APP)
     jobs = app['jobs']
-    for name in ('prepare', 'open-pr'):
-        assert _squash(jobs[name]['runs-on']) == \
-            '${{ fromJSON(inputs.neutral_runner_labels) }}'
+    # prepare 固定 X64：容器重放要先在 x86 上暴露问题，不跨架构漂移
+    assert _squash(jobs['prepare']['runs-on']) == \
+        '${{ fromJSON(inputs.x64_runner_labels) }}'
+    assert _squash(jobs['open-pr']['runs-on']) == \
+        '${{ fromJSON(inputs.neutral_runner_labels) }}'
     assert _trigger(app)['workflow_call']['inputs']['neutral_runner_labels']['default'] == \
         '["self-hosted","Linux","oe-any"]'
     # 生成阶段的工具链与容器重放跟随 runner 的真实架构
