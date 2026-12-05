@@ -86,6 +86,14 @@ def test_prepare_detects_aarch64_patch_in_the_generated_candidate():
     assert "Detect upstream ARM source patch" in text
     assert "aarch64.patch" in text
     assert "phase1-target/${patch_path}" in text
+    # TaskSpec 统一写在 phase1-prepare 下；读错路径会让本步骤直接失败。
+    step = next(
+        step
+        for step in prepare["steps"]
+        if step["name"] == "Detect upstream ARM source patch"
+    )
+    assert "${RUNNER_TEMP}/phase1-prepare/task-spec.json" in step["run"]
+    assert "${RUNNER_TEMP}/task-spec.json" not in step["run"]
 
 
 def test_round_decision_job_outlives_the_two_hour_fixer():

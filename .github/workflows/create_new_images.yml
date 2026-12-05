@@ -199,7 +199,7 @@ jobs:
           set -euo pipefail
           patch_path="$("${RUNNER_TEMP}/phase1-venv/bin/python" -c \
             'import json, pathlib, sys; c=json.load(open(sys.argv[1])); print(pathlib.Path(c["domain"]) / c["app"] / c["version"] / c["os_version"] / "aarch64.patch")' \
-            "${RUNNER_TEMP}/task-spec.json")"
+            "${RUNNER_TEMP}/phase1-prepare/task-spec.json")"
           patch_file="${RUNNER_TEMP}/phase1-target/${patch_path}"
           unsupported=false
           if [ -s "${patch_file}" ]; then
