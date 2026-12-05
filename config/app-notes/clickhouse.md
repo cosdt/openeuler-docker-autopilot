@@ -29,10 +29,9 @@ ClickHouse 官方 release 的 .rpm 在 openEuler 24.03-lts-sp4 基础镜像里�
 <!-- oe-app-note:auto:26.11.8.18/24.03-lts-sp4 -->
 ## 自动沉淀：26.11.8.18 / 24.03-lts-sp4
 
-## 26.11.8.18 二进制安装要点
+## ClickHouse rebuild gotchas (26.11.8.18)
 
-- 官方 release 的 `.rpm` 资产由新版 rpm 工具链构建，openEuler 24.03 的 rpm 4.18.2 无法解析（`tag[0]: BAD ... not an rpm package`），即使文件下载完整也装不上。改用官方 `.tgz` 包（common-static/server/client），解压到 `/` 后依次执行各包 `install/doinst.sh` 即可完成用户、目录与配置安装。
-- tgz 架构名是 `amd64`/`arm64`，不是 RPM 的 `x86_64`/`aarch64`，`TARGETARCH` 需映射到该命名。
-- openEuler 基础镜像缺少 `findutils`，而 `doinst.sh` 依赖 `find`；需先 `yum install -y sudo shadow findutils`，否则 doinst 静默跳过文件搬移并导致 `clickhouse: command not found`。
-- 安装完成后 `clickhouse-server --version`、`/ping` 与 `SELECT version()` 均返回 26.11.8.18。
+- openEuler 24.03 base `rpm` (4.18.2) cannot parse ClickHouse release RPMs: `rpm -qp clickhouse-server-*.rpm` -> `tag[0]: BAD ... not an rpm package`, while the same base reads repo RPMs fine. Do not switch this app back to RPM install; use the release `.tgz` tarballs.
+- `rpm -q --qf '%{VERSION}' clickhouse-server` writes `package clickhouse-server is not installed` to **stdout** (rc=1). A test capturing it as a version string fails misleadingly; validate with a numeric regex or check rc, then fall back to `clickhouse-server --version` (`X.Y.Z.W`).
+- aarch64 still blocked by the upstream ARMv8.3-A binary (SIGILL `ldaprb` in `__xray_init` on Kunpeng ARMv8.2): the tarball `doinst.sh` dies at build time. Known-hardware issue covered by compatibility override.
 <!-- /oe-app-note:auto -->
