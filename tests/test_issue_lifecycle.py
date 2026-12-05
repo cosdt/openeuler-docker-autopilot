@@ -642,6 +642,109 @@ def _upgrade_trigger_issue(**overrides):
     return issue
 
 
+def _upgrade_route_by_title(requests):
+    from scripts.lib.issue_router import SCENARIO_UPGRADE
+
+    def route(issue):
+        title = str(issue.get("title", ""))
+        if title not in requests:
+            raise ValueError("unroutable issue")
+        return SCENARIO_UPGRADE, requests[title]
+
+    return route
+
+
+def _upgrade_request(app, version):
+    from scripts.lib.issue_lifecycle import UpgradeRequest
+
+    return UpgradeRequest(
+        app=app,
+        version=version,
+        os_version="24.03-lts-sp4",
+        source_url=f"https://github.com/{app}/{app}/tree/v{version}",
+    )
+
+
+def test_same_app_same_version_upgrade_issue_is_queued():
+    from scripts.lib.issue_lifecycle import _select_routed_issue
+
+    title = (
+        "【自动升级需求】upgrade clickhouse to 26.11.5.8 "
+        "on openEuler 24.03-lts-sp4"
+    )
+    busy = _upgrade_trigger_issue(
+        number=81,
+        title=title,
+        issue_state="进行中",
+        issue_state_detail={"title": "进行中"},
+    )
+    queued = _upgrade_trigger_issue(number=82, title=title)
+    route = _upgrade_route_by_title(
+        {title: _upgrade_request("clickhouse", "26.11.5.8")}
+    )
+
+    assert _select_routed_issue([busy, queued], route) is None
+
+
+def test_same_app_different_version_upgrade_issue_can_be_claimed():
+    from scripts.lib.issue_lifecycle import _select_routed_issue
+
+    busy_title = (
+        "【自动升级需求】upgrade clickhouse to 26.11.5.8 "
+        "on openEuler 24.03-lts-sp4"
+    )
+    next_title = (
+        "【自动升级需求】upgrade clickhouse to 26.11.9.22 "
+        "on openEuler 24.03-lts-sp4"
+    )
+    busy = _upgrade_trigger_issue(
+        number=81,
+        title=busy_title,
+        issue_state="进行中",
+        issue_state_detail={"title": "进行中"},
+    )
+    next_issue = _upgrade_trigger_issue(number=82, title=next_title)
+    route = _upgrade_route_by_title(
+        {
+            busy_title: _upgrade_request("clickhouse", "26.11.5.8"),
+            next_title: _upgrade_request("clickhouse", "26.11.9.22"),
+        }
+    )
+
+    selected = _select_routed_issue([busy, next_issue], route)
+
+    assert selected is next_issue
+
+
+def test_different_app_upgrade_issue_can_be_claimed():
+    from scripts.lib.issue_lifecycle import _select_routed_issue
+
+    busy_title = (
+        "【自动升级需求】upgrade clickhouse to 26.11.5.8 "
+        "on openEuler 24.03-lts-sp4"
+    )
+    other_title = (
+        "【自动升级需求】upgrade grpc to 1.85.4 on openEuler 24.03-lts-sp4"
+    )
+    busy = _upgrade_trigger_issue(
+        number=81,
+        title=busy_title,
+        issue_state="进行中",
+        issue_state_detail={"title": "进行中"},
+    )
+    other = _upgrade_trigger_issue(number=82, title=other_title)
+    route = _upgrade_route_by_title(
+        {
+            busy_title: _upgrade_request("clickhouse", "26.11.5.8"),
+            other_title: _upgrade_request("grpc", "1.85.4"),
+        }
+    )
+
+    selected = _select_routed_issue([busy, other], route)
+
+    assert selected is other
+
+
 def test_task_issue_failure_keeps_in_progress_and_comments():
     from scripts.lib.issue_lifecycle import finalize_upgrade_issue
 

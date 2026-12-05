@@ -442,9 +442,13 @@ def _select_routed_issue(
     issues: list[Mapping[str, object]],
     route: Callable[[Mapping[str, object]], tuple[str, Any]],
 ) -> Mapping[str, object] | None:
-    """Pick the first claimable routed Issue, honouring same-app upgrade queueing."""
+    """Pick the first claimable routed Issue, honouring same app+version queueing.
 
-    busy_apps = set()
+    Only upgrade Issues whose (app, version) is already in progress are queued;
+    the same app with a different version may be claimed concurrently.
+    """
+
+    busy_upgrades = set()
     for issue in issues:
         if _issue_status(issue) not in _CLAIMED_ISSUE_STATUSES:
             continue
@@ -452,9 +456,8 @@ def _select_routed_issue(
             scenario, payload = route(issue)
         except ValueError:
             continue
-        app = getattr(payload, "app", None)
-        if scenario == SCENARIO_UPGRADE and app:
-            busy_apps.add(app)
+        if scenario == SCENARIO_UPGRADE and getattr(payload, "app", None):
+            busy_upgrades.add(_upgrade_key(payload))
     for issue in issues:
         if not _is_claimable(issue):
             continue
@@ -465,11 +468,19 @@ def _select_routed_issue(
             return issue
         if (
             scenario == SCENARIO_UPGRADE
-            and getattr(payload, "app", None) in busy_apps
+            and _upgrade_key(payload) in busy_upgrades
         ):
             continue
         return issue
     return None
+
+
+def _upgrade_key(payload: Any) -> tuple[str, str]:
+    """Return the (app, version) queueing key for an upgrade payload."""
+
+    app = getattr(payload, "app", None)
+    version = getattr(payload, "version", None)
+    return (str(app or ""), str(version or ""))
 
 
 def claim_routed_issue(
