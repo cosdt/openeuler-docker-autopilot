@@ -28,6 +28,15 @@ def test_timer_runs_every_five_minutes():
     assert "Unit=auto-upgrade-issue-poll.service" in timer
 
 
+def test_workflow_can_requeue_failed_issues():
+    text = WORKFLOW.read_text(encoding="utf-8")
+
+    assert "reset_issues" in text
+    assert "Requeue requested Issues" in text
+    assert 'issue_status="待办的"' in text
+    assert "GITCODE_ISSUE_TOKEN" in text
+
+
 def test_units_and_installer_are_present():
     service = SERVICE.read_text(encoding="utf-8")
     installer = INSTALL.read_text(encoding="utf-8")

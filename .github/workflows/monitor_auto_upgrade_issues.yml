@@ -24,6 +24,12 @@ on:
         required: false
         type: string
         default: "3"
+      reset_issues:
+        description: >-
+          Comma-separated Issue numbers to move back to 待办的 before scanning
+          (requeue failed runs; needs the Issue-management token).
+        required: false
+        type: string
 
 permissions:
   actions: write
@@ -60,6 +66,55 @@ jobs:
               exit 2
               ;;
           esac
+
+      - name: Requeue requested Issues
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' &&
+              inputs.reset_issues != '' }}
+        env:
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          RESET_ISSUES: ${{ inputs.reset_issues }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+          from scripts.lib.gitcode_client import GitCodeClient
+
+          repo = "openeuler/openeuler-docker-images"
+          client = GitCodeClient(token=os.environ["GITCODE_ISSUE_TOKEN"])
+          failed = []
+          for raw in os.environ["RESET_ISSUES"].split(","):
+              raw = raw.strip()
+              if not raw:
+                  continue
+              number = int(raw)
+              issue = client.get_issue(target_repo=repo, number=number)
+              detail = issue.get("issue_state_detail") or {}
+              status = str(detail.get("title") or issue.get("issue_state") or "")
+              if status in {"待办的", "新建"}:
+                  print(f"issue {number}: already {status}")
+                  continue
+              client.update_issue(
+                  target_repo=repo,
+                  number=number,
+                  title=str(issue.get("title", "")),
+                  body=str(issue.get("body") or ""),
+                  state="open",
+                  issue_status="待办的",
+              )
+              after = client.get_issue(target_repo=repo, number=number)
+              after_detail = after.get("issue_state_detail") or {}
+              after_status = str(
+                  after_detail.get("title") or after.get("issue_state") or ""
+              )
+              print(f"issue {number}: {status} -> {after_status}")
+              if after_status not in {"待办的", "新建"}:
+                  failed.append(number)
+          if failed:
+              raise SystemExit(f"requeue failed: {failed}")
+          PY
 
       - name: Claim Issues and dispatch their scenarios
         env:
