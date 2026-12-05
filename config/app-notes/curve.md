@@ -1,5 +1,9 @@
 <!-- oe-app-note:auto:2.6.0/24.03-lts-sp4 -->
 ## 自动沉淀：2.6.0 / 24.03-lts-sp4
 
-curve 上游没有 v2.6.0 正式 tag，2.6.0 对应 v2.6.0-latest（0897e58）。mk-tar.sh 通过 `git status` 中的 `HEAD detached at <tag>` 解析版本，必须检出 tag 而不是裸 commit，否则会回落为 9.9.9+<commit>。v2.6.0 要求 bazel 4.2.2（openEuler 仓库仅有 5.3.0），且 thirdparties/etcdclient/Makefile 硬编码 go1.12.8.linux-amd64，跨架构构建时要替换为对应架构的 Go 包；tools-v2 还需要系统 Go、protoc 与 musl-gcc。
+- curve v2.6.0-latest(release2.6) 的 `thirdparties/brpc/brpc.patch` 不含 GCC11+ 修复；从 master 提交 b71f944 下载 `thirdparties/brpc/fix-gcc11.patch` 后追加到 WORKSPACE 的 brpc patches 列表，可在 brpc.patch 之后干净应用。
+- `copts.bzl` 的 `BASE_FLAGS` 硬编码 `-DHAVE_SSE42`/`-msse4.2`，aarch64 下会编译失败；构建前统一删除（同时删除 `-momit-leaf-frame-pointer` 与 `-Werror`），x86_64 走通用 C 路径功能等价。
+- openEuler 24.03-LTS-SP4 的 dnf 包名是 `uuid-devel`，没有 `libuuid-devel`；`libfiu` 不在仓库中，但 curvebs 运行目标不需要它（仅测试目标 `leader_election_for_test` 引用）。
+- 直接 `bazel build //src/mds/main:curvemds //src/chunkserver:chunkserver //src/snapshotcloneserver:snapshotcloneserver //src/tools:{curve_tool,curve_chunkserver_tool,curve_format}` 可避开 tools-v2、musl-gcc 与 Go 模块拉取；`curve_ops_tool version` 会直接打印 `-DCURVEVERSION` 注入的版本，可用于镜像版本校验。
+- 仓库当前仍无 `tests/test.sh`（Harness test.missing），本阶段输出契约不含测试脚本；镜像已内置 `curve_ops_tool version` 作为可验证入口。
 <!-- /oe-app-note:auto -->
