@@ -19,3 +19,9 @@ ClickHouse 官方 release 的下载路径使用完整 tag（`v<ver>-stable`）�
 
 26.11.5.8-stable 仍提供完整的官方 RPM 集（clickhouse-server/common-static/client，x86_64 与 aarch64 均 200），命名模式 clickhouse-{pkg}-${VERSION}.{x86_64|aarch64}.rpm 继续有效；install_candidates 可能只给出单个 arm64 tgz，但二进制 RPM 安装仍是该版本最可靠路径。docker build 自检约 99s（yum install 三包 + 依赖 sudo/shadow/libsemanage 占主导），运行后 /ping 返回 Ok、SELECT version() 返回 26.11.5.8。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:26.11.9.22/24.03-lts-sp4 -->
+## 自动沉淀：26.11.9.22 / 24.03-lts-sp4
+
+ClickHouse 官方 release 的 .rpm 在 openEuler 24.03-lts-sp4 基础镜像里用 rpm 4.18.2 解析失败（`tag[0]: BAD, tag 100 type 6 offset 0 count 1 len 0`，文件 sha256 与 GitHub 资产一致，非下载损坏，26.10/26.11 各版本均如此）。改用官方 `clickhouse-common-static-<ver>-<amd64|arm64>.tgz` 单二进制：先 `dnf/yum install -y sudo shadow wget`（基础镜像缺 useradd/groupadd，install 需要；entrypoint initdb 需要 wget），再解压并执行 `clickhouse install --user clickhouse --group clickhouse`，它会生成 /usr/bin 下的 server/client 符号链接、/etc/clickhouse-server 配置树和 clickhouse 用户。安装后 /ping 返回 Ok、SELECT version() 为纯版本号。
+<!-- /oe-app-note:auto -->
