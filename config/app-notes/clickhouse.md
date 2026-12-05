@@ -25,3 +25,14 @@ ClickHouse 官方 release 的下载路径使用完整 tag（`v<ver>-stable`）�
 
 ClickHouse 官方 release 的 .rpm 在 openEuler 24.03-lts-sp4 基础镜像里用 rpm 4.18.2 解析失败（`tag[0]: BAD, tag 100 type 6 offset 0 count 1 len 0`，文件 sha256 与 GitHub 资产一致，非下载损坏，26.10/26.11 各版本均如此）。改用官方 `clickhouse-common-static-<ver>-<amd64|arm64>.tgz` 单二进制：先 `dnf/yum install -y sudo shadow wget`（基础镜像缺 useradd/groupadd，install 需要；entrypoint initdb 需要 wget），再解压并执行 `clickhouse install --user clickhouse --group clickhouse`，它会生成 /usr/bin 下的 server/client 符号链接、/etc/clickhouse-server 配置树和 clickhouse 用户。安装后 /ping 返回 Ok、SELECT version() 为纯版本号。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:26.11.8.18/24.03-lts-sp4 -->
+## 自动沉淀：26.11.8.18 / 24.03-lts-sp4
+
+## 26.11.8.18 二进制安装要点
+
+- 官方 release 的 `.rpm` 资产由新版 rpm 工具链构建，openEuler 24.03 的 rpm 4.18.2 无法解析（`tag[0]: BAD ... not an rpm package`），即使文件下载完整也装不上。改用官方 `.tgz` 包（common-static/server/client），解压到 `/` 后依次执行各包 `install/doinst.sh` 即可完成用户、目录与配置安装。
+- tgz 架构名是 `amd64`/`arm64`，不是 RPM 的 `x86_64`/`aarch64`，`TARGETARCH` 需映射到该命名。
+- openEuler 基础镜像缺少 `findutils`，而 `doinst.sh` 依赖 `find`；需先 `yum install -y sudo shadow findutils`，否则 doinst 静默跳过文件搬移并导致 `clickhouse: command not found`。
+- 安装完成后 `clickhouse-server --version`、`/ping` 与 `SELECT version()` 均返回 26.11.8.18。
+<!-- /oe-app-note:auto -->
