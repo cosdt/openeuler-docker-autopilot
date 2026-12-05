@@ -725,9 +725,11 @@ class EnsureTestScriptTest(unittest.TestCase):
             repo = _make_repo(Path(tmp))
             context = upgrade_audit.collect_context(repo, _ITEM)
             with mock.patch(
-                "scripts.harness.testgen_generate.generate_test_script"
+                "scripts.lib.docker_testcase.generate_docker_test_script"
             ) as generate:
-                paths = upgrade_audit.ensure_test_script(repo, context)
+                paths = upgrade_audit.ensure_test_script(
+                    repo, context, report_dir=Path(tmp) / "testcase"
+                )
 
         self.assertEqual(paths, [])
         generate.assert_not_called()
@@ -739,10 +741,9 @@ class EnsureTestScriptTest(unittest.TestCase):
             test_path = repo / "Others" / "slurm" / "tests" / "test.sh"
 
             def fake_generate(**kwargs):
-                self.assertEqual(
-                    kwargs["dockerfile_rel"], _ITEM["dockerfile_path"]
-                )
-                self.assertEqual(kwargs["latest_version"], "26.05.6.1")
+                self.assertEqual(kwargs["task"].app, "slurm")
+                self.assertEqual(kwargs["task"].version, "26.05.6.1")
+                self.assertEqual(kwargs["task"].os_version, "24.03-lts-sp4")
                 test_path.parent.mkdir(parents=True, exist_ok=True)
                 test_path.write_text(
                     '#!/bin/bash\n: "${EXPECTED_VERSION:?}"\nsrun --version\n',
@@ -756,11 +757,13 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.ai_provider, "api_key", return_value="key"
                 ),
                 mock.patch(
-                    "scripts.harness.testgen_generate.generate_test_script",
+                    "scripts.lib.docker_testcase.generate_docker_test_script",
                     side_effect=fake_generate,
                 ),
             ):
-                paths = upgrade_audit.ensure_test_script(repo, context)
+                paths = upgrade_audit.ensure_test_script(
+                    repo, context, report_dir=Path(tmp) / "testcase"
+                )
 
             self.assertEqual(paths, [test_path])
             self.assertEqual(
@@ -787,11 +790,13 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.ai_provider, "api_key", return_value="key"
                 ),
                 mock.patch(
-                    "scripts.harness.testgen_generate.generate_test_script",
+                    "scripts.lib.docker_testcase.generate_docker_test_script",
                     return_value=findings,
                 ),
             ):
-                paths = upgrade_audit.ensure_test_script(repo, context)
+                paths = upgrade_audit.ensure_test_script(
+                    repo, context, report_dir=Path(tmp) / "testcase"
+                )
 
         self.assertEqual(paths, [])
         self.assertEqual(context["test_scripts"], [])
@@ -806,13 +811,15 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.ai_provider, "api_key", return_value="key"
                 ),
                 mock.patch(
-                    "scripts.harness.testgen_generate.generate_test_script",
+                    "scripts.lib.docker_testcase.generate_docker_test_script",
                     side_effect=AgentTimeoutError(
-                        role="testgen_creator", elapsed=1800.0
+                        role="testcase_creator", elapsed=1800.0
                     ),
                 ),
             ):
-                paths = upgrade_audit.ensure_test_script(repo, context)
+                paths = upgrade_audit.ensure_test_script(
+                    repo, context, report_dir=Path(tmp) / "testcase"
+                )
 
         self.assertEqual(paths, [])
         self.assertEqual(context["test_scripts"], [])
@@ -842,11 +849,13 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.app_notes, "load", return_value=notes
                 ),
                 mock.patch(
-                    "scripts.harness.testgen_generate.generate_test_script",
+                    "scripts.lib.docker_testcase.generate_docker_test_script",
                     side_effect=fake_generate,
                 ),
             ):
-                paths = upgrade_audit.ensure_test_script(repo, context)
+                paths = upgrade_audit.ensure_test_script(
+                    repo, context, report_dir=Path(tmp) / "testcase"
+                )
 
         self.assertEqual(paths, [])
         self.assertEqual(seen["timeout"], 7200)

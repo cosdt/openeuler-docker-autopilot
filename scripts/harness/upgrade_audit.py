@@ -13,7 +13,7 @@ Stage: 场景二「已是最新版本」的 AI 审计（upgrade_audit）
 测试脚本和上游证据一起交给 ``upgrade_auditor`` Agent 做语义审计。修复有两种交付方式：
 
 - ``--prepare``：调用 ``upgrade_fixer`` 修正 Dockerfile 与 ``doc/image-info.yml``；
-  若该应用没有功能测试脚本，复用场景四的 ``generate_test_script`` 生成
+  若该应用没有功能测试脚本，复用场景一的 testcase Creator + QA 链路生成
   ``tests/test.sh`` 一并提交（生成失败不阻断修复）；过确定性校验后只推送修复
   分支，并写出 ``task-spec.json`` / ``delivery.json``，供双架构原生校验与后续
   开 PR 使用；
@@ -44,6 +44,7 @@ sys.path.insert(0, PROJECT_ROOT)
 from scripts.lib import (  # noqa: E402
     ai_provider,
     app_notes,
+    docker_testcase,
     upstream_evidence,
     version_upgrade,
 )
@@ -536,17 +537,19 @@ def _reset_workspace(repo_dir: Path) -> None:
     _git(repo_dir, "clean", "-fd")
 
 
-def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
+def ensure_test_script(
+    repo_dir: Path, context: dict, *, report_dir: Path
+) -> list[Path]:
     """缺功能测试时按 KunpengTest 规范补一个 ``tests/test.sh``。
 
-    复用场景四的生成器；生成失败只记日志、不阻断本次修复（双架构校验会给出
-    最终结论）。调用前工作树必须是干净的——生成器每轮都会 reset workspace，
-    因此这一步要放在 ``run_agent_fix`` 之后、写修复/Dockerfile 之前。
+    复用场景一的 testcase Creator + QA 链路；生成失败只记日志、不阻断本次
+    修复（双架构校验会给出最终结论）。调用前工作树必须是干净的——生成器
+    会先 reset workspace，因此这一步要放在 ``run_agent_fix`` 之后、写修复/
+    Dockerfile 之前。
 
     返回新增的文件列表；已有测试或生成失败时为空。
     """
     from scripts.harness import testgen_scan
-    from scripts.harness.testgen_generate import generate_test_script
 
     app_dir = repo_dir / str(context["domain"]) / str(context["app"])
     if testgen_scan.has_any_test_script(app_dir):
@@ -561,25 +564,42 @@ def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
         )
         return []
 
+    source_url = str(context.get("source_url") or "").strip()
+    if not source_url.startswith("https://"):
+        source_url = "https://gitcode.com/openeuler/openeuler-docker-images"
+    task = TaskSpec(
+        app=str(context["app"]),
+        version=str(context["version"]),
+        os_version=str(context["os_version"]),
+        domain=str(context["domain"]),
+        source_url=source_url,
+        scenario="version-update",
+    )
+
     try:
-        findings = generate_test_script(
-            repo_dir=repo_dir,
-            app=str(context["app"]),
-            domain=str(context["domain"]),
-            dockerfile_rel=str(context["dockerfile_path"]),
-            source_url=str(context["source_url"]),
-            latest_version=str(context["version"]),
-            api_key=api_key,
+        findings = docker_testcase.generate_docker_test_script(
+            workspace=repo_dir,
+            task=task,
+            base_sha=_git(repo_dir, "rev-parse", "HEAD").stdout.strip(),
+            report_dir=report_dir,
             executable=Path(executable),
+            api_key=api_key,
+            timeout=_audit_timeout_seconds(context),
             extra_context=upstream_evidence.render_prompt(
                 upstream_evidence.for_non_dockerfile(context["evidence"])
             ),
-            timeout=_audit_timeout_seconds(context),
         )
     except AgentRuntimeError as error:
         log_stage(
             "upgrade-audit",
             f"{context['app']}: 补测试生成失败（不阻断修复）: {error}",
+        )
+        return []
+    except Exception as error:  # noqa: BLE001 - 补测试不阻断审计修复
+        log_stage(
+            "upgrade-audit",
+            f"{context['app']}: 补测试生成异常（不阻断修复）: "
+            f"{type(error).__name__}: {error}",
         )
         return []
     if findings:
@@ -1316,7 +1336,9 @@ def run(
     branch = ""
     if payload is not None and deliver:
         fix_payload = run_agent_fix(context, findings, payload, repo_dir)
-        test_paths = ensure_test_script(repo_dir, context)
+        test_paths = ensure_test_script(
+            repo_dir, context, report_dir=out_dir / "testcase"
+        )
         if test_paths:
             # 测试已补上，PR 文案与交接文件不再保留 test.missing。
             findings = [f for f in findings if f["component"] != "tests"]
@@ -1332,7 +1354,9 @@ def run(
     elif payload is not None and prepare:
         # 只推到修复分支，PR 留给双架构原生校验通过后的 deliver job
         fix_payload = run_agent_fix(context, findings, payload, repo_dir)
-        test_paths = ensure_test_script(repo_dir, context)
+        test_paths = ensure_test_script(
+            repo_dir, context, report_dir=out_dir / "testcase"
+        )
         if test_paths:
             findings = [f for f in findings if f["component"] != "tests"]
         branch, push_repo, changed = push_fix(

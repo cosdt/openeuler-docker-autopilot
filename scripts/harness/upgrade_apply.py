@@ -8,7 +8,7 @@ Stage: 场景二单应用升级（upgrade_apply）
 2. AI 结合上游证据包与上游源码生成新版本 Dockerfile（**不做版本串机械替换**），
    并在真实容器里逐条重放、失败当场修，返回「实际跑通」的版本
    （与 CI 失败修复链路的 dockerfile-builder 同一套做法）；
-3. 若该应用缺功能测试脚本，复用场景四的 ``generate_test_script`` 生成
+3. 若该应用缺功能测试脚本，复用场景一的 testcase Creator + QA 链路生成
    ``tests/test.sh``（**只写工作树，不提交、不建 PR**）；生成失败不阻断升级；
 4. 确定性复制目录 + 写入 AI 生成的 Dockerfile + README/doc 版本更新 +
    meta.yml 追加（:mod:`scripts.lib.version_upgrade`）；
@@ -37,6 +37,7 @@ from scripts.lib import (  # noqa: E402
     ai_provider,
     app_notes,
     build_runner,
+    docker_testcase,
     supporting_files,
     upstream_evidence,
     version_upgrade,
@@ -256,18 +257,18 @@ def _ensure_test_script(
     domain: str,
     plan: version_upgrade.UpgradePlan,
     item: dict,
+    dockerfile_text: str,
 ) -> str:
     """确保测试脚本存在且通过静态契约。
 
     返回值：added / existing / existing-fixed / existing-repaired。
 
-    升级不允许在没有测试脚本的情况下继续：缺脚本就生成，生成失败直接失败，
-    不推分支、不浪费双架构构建。现有脚本的违规分两层处理：
-    ``set -e`` 与 ``mktemp`` 缺 ``trap`` 做确定性最小改写；其余违规交给
-    Agent 就地修复 test.sh（保留原有测试语义，只允许改这一个文件），
-    修复后复检；仍不通过才失败并还原原脚本。
+    升级不允许在没有测试脚本的情况下继续：缺脚本就用场景一的 testcase
+    Creator + QA 链路生成，生成失败直接失败，不推分支、不浪费双架构构建。
+    现有脚本的违规分两层处理：``set -e`` 与 ``mktemp`` 缺 ``trap`` 做确定性
+    最小改写；其余违规交给 Agent 就地修复 test.sh（保留原有测试语义，只允许
+    改这一个文件），修复后复检；仍不通过才失败并还原原脚本。
     """
-    from scripts.harness.testgen_generate import generate_test_script
     from scripts.lib.kunpeng_test_contract import check_test_script
 
     app_dir = repo_dir / domain / app
@@ -340,19 +341,45 @@ def _ensure_test_script(
             "升级要求测试脚本必须存在并通过契约"
         )
 
-    findings = generate_test_script(
-        repo_dir=repo_dir,
+    task = TaskSpec(
         app=app,
+        version=plan.old_version,
+        os_version=plan.src_dir.name,
         domain=domain,
-        dockerfile_rel=(plan.src_dir / "Dockerfile").relative_to(repo_dir).as_posix(),
         source_url=str(item.get("source_url") or ""),
-        latest_version=str(item["version"]),
-        api_key=api_key,
-        executable=Path(executable),
-        extra_context=upstream_evidence.render_prompt(
-            upstream_evidence.for_non_dockerfile(item.get("evidence"))
-        ),
+        scenario="version-update",
     )
+    extra_context = (
+        f"## 本次升级目标\n\n"
+        f"本次要升级到 {item['version']} on {plan.os_version}，"
+        f"目标 Dockerfile 尚未落盘，内容如下：\n\n"
+        f"```dockerfile\n{dockerfile_text.rstrip()}\n```\n\n"
+        f"测试断言必须匹配这份最终内容，不要假设旧版本的路径、端口、"
+        f"输出格式或依赖。\n"
+    )
+    evidence_prompt = upstream_evidence.render_prompt(
+        upstream_evidence.for_non_dockerfile(item.get("evidence"))
+    )
+    if evidence_prompt.strip():
+        extra_context += "\n" + evidence_prompt.strip() + "\n"
+
+    try:
+        findings = docker_testcase.generate_docker_test_script(
+            workspace=repo_dir,
+            task=task,
+            base_sha=_git(repo_dir, "rev-parse", "HEAD").stdout.strip(),
+            report_dir=session_dir(
+                repo_dir, app, str(item["version"]), plan.os_version, "testcase"
+            ),
+            executable=Path(executable),
+            api_key=api_key,
+            timeout=app_notes.generate_timeout_seconds(app_notes.load(app)),
+            extra_context=extra_context,
+        )
+    except Exception as error:  # noqa: BLE001 - 统一转成升级失败
+        raise version_upgrade.UpgradeError(
+            f"{app}: 测试脚本生成异常：{type(error).__name__}: {error}"
+        ) from error
     if findings:
         detail = "; ".join(f"{f['code']}: {f['message']}" for f in findings)
         raise version_upgrade.UpgradeError(f"{app}: 测试脚本生成未通过：{detail}")
@@ -812,7 +839,12 @@ def run(
     if app_notes.save_note_text(app_note_out, app_note) is not None:
         log_stage("upgrade-apply", f"{app}: app note 已暂存 -> {app_note_out}")
     test_status = _ensure_test_script(
-        repo_dir=repo_dir, app=app, domain=domain, plan=plan, item=item
+        repo_dir=repo_dir,
+        app=app,
+        domain=domain,
+        plan=plan,
+        item=item,
+        dockerfile_text=dockerfile_text,
     )
     changed = version_upgrade.apply_upgrade(
         app_dir,

@@ -93,6 +93,7 @@ def test_repairs_existing_test_script_with_agent(tmp_path: Path, monkeypatch) ->
         domain="Cloud",
         plan=_plan(repo),
         item={"version": "0.9.23"},
+        dockerfile_text="",
     )
 
     assert status == "existing-repaired"
@@ -113,6 +114,7 @@ def test_failed_repair_restores_original_script(tmp_path: Path, monkeypatch) -> 
             domain="Cloud",
             plan=_plan(repo),
             item={"version": "0.9.23"},
+            dockerfile_text="",
         )
 
     assert test_path.read_text(encoding="utf-8") == BROKEN_SCRIPT
@@ -136,5 +138,6 @@ def test_compliant_script_is_reused_without_agent(tmp_path: Path, monkeypatch) -
         domain="Cloud",
         plan=_plan(repo),
         item={"version": "0.9.23"},
+        dockerfile_text="",
     )
     assert status == "existing"

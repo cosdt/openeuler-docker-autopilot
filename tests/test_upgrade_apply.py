@@ -445,7 +445,64 @@ class EnsureTestScriptTest(unittest.TestCase):
                         domain="Database",
                         plan=plan,
                         item={"version": "2.17.0"},
+                        dockerfile_text="",
                     )
+
+    def test_missing_test_script_is_generated_by_creator_qa_chain(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _make_app(Path(tmp))
+            plan = version_upgrade.plan_upgrade(app)
+            captured: dict = {}
+            dockerfile_text = (
+                "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                "ARG VERSION=2.17.0\n"
+            )
+
+            def fake_generate(**kwargs):
+                captured.update(kwargs)
+                test_path = app / "tests" / "test.sh"
+                test_path.parent.mkdir(parents=True, exist_ok=True)
+                test_path.write_text(_COMPLIANT_BODY, encoding="utf-8")
+                return []
+
+            with (
+                mock.patch.object(
+                    upgrade_apply.ai_provider, "api_key", return_value="k"
+                ),
+                mock.patch.object(
+                    upgrade_apply.shutil, "which", return_value="/usr/bin/opencode"
+                ),
+                mock.patch.object(
+                    upgrade_apply,
+                    "_git",
+                    return_value=SimpleNamespace(stdout="deadbeef\n"),
+                ),
+                mock.patch.object(
+                    upgrade_apply.docker_testcase,
+                    "generate_docker_test_script",
+                    side_effect=fake_generate,
+                ),
+            ):
+                status = upgrade_apply._ensure_test_script(
+                    repo_dir=app.parent.parent,
+                    app="kvrocks",
+                    domain="Database",
+                    plan=plan,
+                    item={
+                        "version": "2.17.0",
+                        "source_url": "https://github.com/apache/kvrocks",
+                    },
+                    dockerfile_text=dockerfile_text,
+                )
+
+        self.assertEqual(status, "added")
+        self.assertEqual(captured["task"].version, "2.16.0")
+        self.assertEqual(captured["task"].os_version, "24.03-lts-sp4")
+        self.assertEqual(captured["task"].scenario, "version-update")
+        self.assertEqual(captured["base_sha"], "deadbeef")
+        self.assertEqual(captured["timeout"], 5400)
+        self.assertIn("2.17.0", captured["extra_context"])
+        self.assertIn("ARG VERSION=2.17.0", captured["extra_context"])
 
     def test_existing_script_without_assertion_fails_fast(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -469,6 +526,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                     domain="Database",
                     plan=plan,
                     item={"version": "2.17.0"},
+                    dockerfile_text="",
                 )
 
     def test_existing_script_with_set_e_is_repaired(self) -> None:
@@ -490,6 +548,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                 domain="Database",
                 plan=plan,
                 item={"version": "2.17.0"},
+                dockerfile_text="",
             )
 
             self.assertEqual(status, "existing-fixed")
@@ -516,6 +575,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                 domain="Database",
                 plan=plan,
                 item={"version": "2.17.0"},
+                dockerfile_text="",
             )
 
             self.assertEqual(status, "existing-fixed")
@@ -542,6 +602,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                     domain="Database",
                     plan=plan,
                     item={"version": "2.17.0"},
+                    dockerfile_text="",
                 )
 
             self.assertEqual(script.read_text(encoding="utf-8"), original)
