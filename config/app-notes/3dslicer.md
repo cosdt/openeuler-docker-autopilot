@@ -1,9 +1,8 @@
 <!-- oe-app-note:auto:5.12.4/24.03-lts-sp4 -->
 ## 自动沉淀：5.12.4 / 24.03-lts-sp4
 
-3dslicer 5.12.4 修复要点：
-- Slicer v5.12.4 的 SuperBuild/External_CTKAppLauncherLib.cmake 固定 AppLauncher 提交 `a37ad37c06e6fb4fc203434787f8bbffb52749bb`，独立构建启动器时应固定到同一提交；上游 External_CTKAPPLAUNCHER.cmake 声明的启动器版本为 0.1.34。
-- openEuler 24.03-LTS-SP4 OS 仓库的 tbb-devel 2021.11.0 提供 `/usr/lib64/cmake/TBB/TBBConfig.cmake`；build-Slicer.sh 硬编码 `$script_dir/tbb-install/lib64/cmake/TBB`，在 Dockerfile 中把 `/opt/tbb-install/lib64` 符号链接到 `/usr/lib64` 即可复用系统 TBB，无需改构建脚本。
-- openEuler 24.03-LTS-SP4 OS 仓库只有 python3-3.11.6，而 Slicer 5.12.4 的 superbuild 固定 Python 3.12.10，因此镜像内 Python 由 Slicer 源码构建属于运行时策略允许的例外。
-- 仓库仍缺少 tests/test.sh；建议后续补充基于 `cd /opt/Slicer-Release/Slicer-build && QT_QPA_PLATFORM=offscreen ./Slicer --version` 的版本测试。
+## 3dslicer 5.12.4 修复补充
+- `build-CTKAppLauncher.sh` 与 `build-Slicer.sh` 仅在 `$source_dir` 不存在时才 clone；可在 Dockerfile 中先把仓库 clone 到脚本预期的目录并 checkout 固定 commit，脚本会直接复用，无需改脚本即可固定版本。
+- 复用系统 TBB 时需让 `build-Slicer.sh` 的硬编码路径 `/opt/tbb-install/lib64` 可解析：`mkdir -p /opt/tbb-install && ln -s /usr/lib64 /opt/tbb-install/lib64`，即可跳过 oneTBB 源码构建。
+- Slicer `v5.12.4` tag 对应上游 commit `4e21c19d8360242d88d6ca2490bf52400441b8e1`（`git ls-remote` 可核对），后续可用上面的预克隆方式固定。
 <!-- /oe-app-note:auto -->
