@@ -1,5 +1,5 @@
 <!-- oe-app-note:auto:1.2.0/24.03-lts-sp4 -->
 ## 自动沉淀：1.2.0 / 24.03-lts-sp4
 
-SIMULATeQCD v1.2.0 的 CMakeLists 用 -arch=sm_${ARCHITECTURE} 只生成实架构 SASS，仅改 ARCHITECTURE=80 仍无法覆盖 Hopper；将 nvcc 参数替换为同时生成 code=sm_80 与 code=compute_80，可在 Ampere 直接执行并把 compute_80 PTX 前向 JIT 到 sm_90+。CUDA 12.8.1 runfile 的 md5：x86_64 e281945bf4ea42788db29457ebc1e6ae，sbsa 54ca506e9a2aac0ef9ca2a7640dd107d；rhmc 产物在 build 目录的 applications/ 下。
+SIMULATeQCD v1.2.0 的 CMakeLists 会无条件 set(CMAKE_CUDA_ARCHITECTURES ${ARCHITECTURE})，命令行 -DCMAKE_CUDA_ARCHITECTURES 会被覆盖；要生成 PTX 必须替换 CMakeLists 中的 -arch=sm_${ARCHITECTURE} 为 --generate-code。另：rhmc 默认参数路径为运行目录下的 ../parameter/tests/rhmcTest.param，构建目录应放在源码树内（SIMULATeQCD/build），否则 ../parameter 与 rat_file 相对路径找不到。
 <!-- /oe-app-note:auto -->
