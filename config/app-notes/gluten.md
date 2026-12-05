@@ -1,11 +1,10 @@
 <!-- oe-app-note:auto:1.7.0/24.03-lts-sp4 -->
 ## 自动沉淀：1.7.0 / 24.03-lts-sp4
 
-## 1.7.0 原生构建补充
+## Gluten 1.7.0 原生构建补充
 
-- `dev/buildbundle-veloxbe.sh` 默认 `SPARK_VERSION=ALL` 会依次编译 Spark 3.3/3.4/3.5/4.0/4.1 多条线；只交付 Spark 3.5 时显式传 `--spark_version=3.5`，可显著缩短构建时间。
-- 以 `INSTALL_PREREQUISITES=N` 跳过脚本内的 `dnf update`/`pip cmake`，在 Dockerfile 预装仓库自带 cmake(3.31.x)、ninja-build、ccache、autoconf/automake/libtool、pkgconf 即可。
-- 默认 `enable_vcpkg=OFF` 的动态链接产物除 libgluten.so/libvelox.so 外，运行时还需 /usr/local/lib、/usr/local/lib64 下的 boost/glog/gflags 等共享库；多阶段运行时若只复制 dist 会缺库。
-- 构建期 `get-velox.sh` 与 `build-velox.sh` 内部会调用 `sudo cp` / `sudo cmake --install`，基础镜像必须安装 sudo。
-- spark-3.5 线按上游文档使用 JDK 8 构建（java-1.8.0-openjdk-devel）；Gluten 无独立版本命令，测试应以 bundle jar、libgluten.so、libvelox.so 等产物存在性和 Spark 查询路径断言，版本由固定上游 tag 证据核对。
+- `dev/buildbundle-veloxbe.sh` 会先 source `builddeps-veloxbe.sh`；`source` 不带参数会把调用者的位置参数继续传入，因此 `--spark_version=3.5` 能同时限制原生构建与 Maven 只打 Spark 3.5，避免默认 `SPARK_VERSION=ALL` 构建全部 Spark 版本。
+- setup 把依赖装到 `/usr/local` 且运行期依赖大量 dnf 系统库，瘦身的多阶段 runtime 若只 `COPY /opt/gluten` 会缺 libvelox.so/libgluten.so 的共享依赖；本项目改用单阶段镜像保证双架构运行。
+- `dev/build-thirdparty.sh` 按固定 soname 拷贝系统库，openEuler 小版本或库升级时可能失败；单阶段镜像已保留系统库，可将其作为 best-effort 而不阻断主产物。
+- 当前仓库仍缺 tests/test.sh，image-info 的 usage 无法与测试脚本逐条对齐；后续应补原生库/bundle 的冒烟测试入口。
 <!-- /oe-app-note:auto -->
