@@ -839,6 +839,17 @@ def run_agent(
         recovered = runner(recovery_command, workspace, recovery_env, timeout)
         if recovered.returncode != 0:
             raise initial_error
-        payload = _validated_contract(str(recovered.stdout or ""), required_keys)
+        try:
+            payload = _validated_contract(
+                str(recovered.stdout or ""), required_keys
+            )
+        except AgentContractError:
+            # 恢复调用返回空或仍不合规时，初始契约错误才是主诊断；不要被
+            # “No valid JSON object was found” 这类空结果覆盖。
+            log(
+                f"agent:{role}",
+                "CONTRACT_RECOVERY failed; reporting the initial diagnostic",
+            )
+            raise initial_error
     log(f"agent:{role}", f"PASS elapsed={elapsed:.1f}s")
     return AgentResult(role=role, payload=payload)

@@ -137,6 +137,27 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn("Static contract report to resolve", prompt)
         self.assertIn("kunpeng.set_e", prompt)
 
+    def test_prompt_states_the_observed_assertion_rules(self) -> None:
+        prompt = testgen_generate.build_prompt(
+            app="myapp",
+            domain="Database",
+            dockerfile_rel="Database/myapp/2.0.0/24.03-lts-sp4/Dockerfile",
+            source_url="https://github.com/example/myapp",
+            latest_version="2.0.0",
+            sample_paths=[],
+        )
+        for phrase in (
+            "容器内实际观察到",
+            "不得凭空编造",
+            "正则或包含匹配",
+            "/usr/bin/java",
+            "ldd",
+            "libcudart",
+            "tmp/*.gif",
+            "再落盘",
+        ):
+            self.assertIn(phrase, prompt)
+
 
 class ScopeFindingsTest(unittest.TestCase):
     def test_change_outside_tests_is_flagged(self) -> None:

@@ -12,6 +12,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.harness import upgrade_audit  # noqa: E402
+from scripts.lib import app_notes  # noqa: E402
+from scripts.lib.agent_runtime import (  # noqa: E402
+    AgentRuntimeError,
+    AgentTimeoutError,
+    validate_agent_payload,
+)
 
 _ITEM = {
     "app": "slurm",
@@ -790,6 +796,61 @@ class EnsureTestScriptTest(unittest.TestCase):
         self.assertEqual(paths, [])
         self.assertEqual(context["test_scripts"], [])
 
+    def test_generation_timeout_is_not_blocking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp), with_test=False)
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            with (
+                mock.patch.dict("os.environ", {"OPENCODE_BIN": "/bin/true"}),
+                mock.patch.object(
+                    upgrade_audit.ai_provider, "api_key", return_value="key"
+                ),
+                mock.patch(
+                    "scripts.harness.testgen_generate.generate_test_script",
+                    side_effect=AgentTimeoutError(
+                        role="testgen_creator", elapsed=1800.0
+                    ),
+                ),
+            ):
+                paths = upgrade_audit.ensure_test_script(repo, context)
+
+        self.assertEqual(paths, [])
+        self.assertEqual(context["test_scripts"], [])
+
+    def test_generation_uses_the_app_note_budget(self) -> None:
+        notes = app_notes.AppNotes(
+            app="slurm",
+            path=Path("config/app-notes/slurm.md"),
+            body="",
+            generate_timeout_minutes=120,
+        )
+        seen: dict = {}
+
+        def fake_generate(**kwargs):
+            seen["timeout"] = kwargs["timeout"]
+            return []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp), with_test=False)
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            with (
+                mock.patch.dict("os.environ", {"OPENCODE_BIN": "/bin/true"}),
+                mock.patch.object(
+                    upgrade_audit.ai_provider, "api_key", return_value="key"
+                ),
+                mock.patch.object(
+                    upgrade_audit.app_notes, "load", return_value=notes
+                ),
+                mock.patch(
+                    "scripts.harness.testgen_generate.generate_test_script",
+                    side_effect=fake_generate,
+                ),
+            ):
+                paths = upgrade_audit.ensure_test_script(repo, context)
+
+        self.assertEqual(paths, [])
+        self.assertEqual(seen["timeout"], 7200)
+
     def test_prepare_commits_generated_test_with_the_fix(self) -> None:
         audit_payload = {
             "success": True,
@@ -852,6 +913,100 @@ class EnsureTestScriptTest(unittest.TestCase):
                     for finding in delivery["findings"]
                 )
             )
+
+
+class AuditConclusionTest(unittest.TestCase):
+    """审计结论与 Agent 执行失败必须区分。"""
+
+    @staticmethod
+    def _payload(**overrides) -> dict:
+        payload = {
+            "success": True,
+            "verdict": "ok",
+            "dockerfile_issues": [],
+            "evidence_alignment": {},
+            "version_check": {},
+            "test_script": {},
+            "summary": "looks fine",
+            "error": None,
+        }
+        payload.update(overrides)
+        return payload
+
+    def _run_audit(self, payload: dict, *, notes=None):
+        captured: dict = {}
+
+        def fake_agent(**kwargs):
+            captured["timeout"] = kwargs["timeout"]
+            return mock.Mock(payload=payload)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            with (
+                mock.patch.dict("os.environ", {"OPENCODE_BIN": "/bin/true"}),
+                mock.patch.object(
+                    upgrade_audit.ai_provider, "api_key", return_value="key"
+                ),
+                mock.patch.object(
+                    upgrade_audit, "run_agent", side_effect=fake_agent
+                ),
+                mock.patch.object(upgrade_audit, "_reset_workspace"),
+                mock.patch.object(
+                    upgrade_audit.app_notes, "load", return_value=notes
+                ),
+            ):
+                result = upgrade_audit.run_agent_audit(context, [], repo)
+        return result, captured
+
+    def test_success_false_with_valid_verdict_keeps_the_conclusion(self) -> None:
+        payload = self._payload(
+            success=False, verdict="critical", error="blockers found"
+        )
+
+        result, _ = self._run_audit(payload)
+
+        self.assertEqual(result["verdict"], "critical")
+        self.assertEqual(result["error"], "blockers found")
+        self.assertEqual(result["upstream_arm"], {})
+
+    def test_missing_verdict_still_fails(self) -> None:
+        payload = self._payload()
+        payload.pop("verdict")
+
+        with self.assertRaises(SystemExit):
+            self._run_audit(payload)
+
+    def test_upstream_arm_is_optional_in_the_audit_contract(self) -> None:
+        self.assertNotIn("upstream_arm", upgrade_audit.AUDIT_REQUIRED_KEYS)
+        self.assertIn("upstream_arm", upgrade_audit.AUDIT_RESPONSE_KEYS)
+
+        validate_agent_payload(
+            self._payload(), required_keys=upgrade_audit.AUDIT_REQUIRED_KEYS
+        )
+
+        with self.assertRaises(AgentRuntimeError):
+            validate_agent_payload(
+                {"verdict": "ok"},
+                required_keys=upgrade_audit.AUDIT_REQUIRED_KEYS,
+            )
+
+    def test_audit_budget_defaults_to_1800_without_app_note(self) -> None:
+        _, captured = self._run_audit(self._payload(), notes=None)
+
+        self.assertEqual(captured["timeout"], 1800)
+
+    def test_audit_budget_grows_with_the_app_note(self) -> None:
+        notes = app_notes.AppNotes(
+            app="slurm",
+            path=Path("config/app-notes/slurm.md"),
+            body="",
+            generate_timeout_minutes=120,
+        )
+
+        _, captured = self._run_audit(self._payload(), notes=notes)
+
+        self.assertEqual(captured["timeout"], 7200)
 
 
 if __name__ == "__main__":

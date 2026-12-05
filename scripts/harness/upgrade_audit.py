@@ -48,7 +48,7 @@ from scripts.lib import (  # noqa: E402
     version_upgrade,
 )
 from scripts.lib.agent_policy import build_policy  # noqa: E402
-from scripts.lib.agent_runtime import run_agent  # noqa: E402
+from scripts.lib.agent_runtime import AgentRuntimeError, run_agent  # noqa: E402
 from scripts.lib.ci_gitcode_api import (  # noqa: E402
     create_pull_request,
     find_any_pr_by_head_branch,
@@ -68,7 +68,9 @@ DEFAULT_SOURCE_REPO_DIR = os.path.join(PROJECT_ROOT, "source-repo")
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
 DEFAULT_TARGET_BRANCH = "master"
 AUDIT_AGENT_ROLE = "upgrade_auditor"
-AUDIT_REQUIRED_KEYS = (
+# upstream_arm 是可选对象：审计代码本身用 ``or {}`` 兼容缺失，契约也只在
+# response_keys（恢复提示）里列出，不把它当作必须出现的键。
+AUDIT_RESPONSE_KEYS = (
     "success",
     "verdict",
     "dockerfile_issues",
@@ -77,6 +79,9 @@ AUDIT_REQUIRED_KEYS = (
     "test_script",
     "upstream_arm",
     "summary",
+)
+AUDIT_REQUIRED_KEYS = tuple(
+    key for key in AUDIT_RESPONSE_KEYS if key != "upstream_arm"
 )
 FIX_AGENT_ROLE = "upgrade_fixer"
 FIX_REQUIRED_KEYS = (
@@ -116,6 +121,25 @@ def _truncate(text: str) -> str:
     if len(text) <= _MAX_TEXT_CHARS:
         return text
     return text[:_MAX_TEXT_CHARS] + "\n…（截断）\n"
+
+
+def _audit_timeout_seconds(context: dict) -> int:
+    """审计、修复与补测试共用的 Agent 预算。
+
+    没有 app note 时沿用固定 1800s；有 app note 时按其中的生成/准备预算放大，
+    下限仍为 1800s，上限沿用 ``app_notes.MAX_TIMEOUT_MINUTES``。
+    """
+    notes = app_notes.load(str(context.get("app") or ""))
+    if notes is None:
+        return AUDIT_AGENT_TIMEOUT_SECONDS
+    minutes = notes.generate_timeout_minutes or notes.prepare_timeout_minutes
+    budget = (
+        minutes * 60 if minutes else app_notes.generate_timeout_seconds(notes)
+    )
+    return max(
+        AUDIT_AGENT_TIMEOUT_SECONDS,
+        min(budget, app_notes.MAX_TIMEOUT_MINUTES * 60),
+    )
 
 
 def find_test_scripts(app_dir: Path) -> list[Path]:
@@ -537,20 +561,27 @@ def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
         )
         return []
 
-    findings = generate_test_script(
-        repo_dir=repo_dir,
-        app=str(context["app"]),
-        domain=str(context["domain"]),
-        dockerfile_rel=str(context["dockerfile_path"]),
-        source_url=str(context["source_url"]),
-        latest_version=str(context["version"]),
-        api_key=api_key,
-        executable=Path(executable),
-        extra_context=upstream_evidence.render_prompt(
-            upstream_evidence.for_non_dockerfile(context["evidence"])
-        ),
-        timeout=AUDIT_AGENT_TIMEOUT_SECONDS,
-    )
+    try:
+        findings = generate_test_script(
+            repo_dir=repo_dir,
+            app=str(context["app"]),
+            domain=str(context["domain"]),
+            dockerfile_rel=str(context["dockerfile_path"]),
+            source_url=str(context["source_url"]),
+            latest_version=str(context["version"]),
+            api_key=api_key,
+            executable=Path(executable),
+            extra_context=upstream_evidence.render_prompt(
+                upstream_evidence.for_non_dockerfile(context["evidence"])
+            ),
+            timeout=_audit_timeout_seconds(context),
+        )
+    except AgentRuntimeError as error:
+        log_stage(
+            "upgrade-audit",
+            f"{context['app']}: 补测试生成失败（不阻断修复）: {error}",
+        )
+        return []
     if findings:
         detail = "; ".join(f"{f['code']}: {f['message']}" for f in findings)
         log_stage(
@@ -592,21 +623,28 @@ def run_agent_audit(context: dict, findings: list[dict], repo_dir: Path) -> dict
             workspace=repo_dir,
             api_key=api_key,
             required_keys=AUDIT_REQUIRED_KEYS,
-            timeout=AUDIT_AGENT_TIMEOUT_SECONDS,
+            response_keys=AUDIT_RESPONSE_KEYS,
+            timeout=_audit_timeout_seconds(context),
         )
     finally:
         _reset_workspace(repo_dir)
 
     payload = result.payload
-    if not bool(payload.get("success")):
-        raise SystemExit(
-            f"{context['app']}: audit agent failed: {payload.get('error')}"
-        )
-    if payload.get("verdict") not in {"ok", "issues", "critical"}:
+    verdict = payload.get("verdict")
+    if verdict not in {"ok", "issues", "critical"}:
         raise SystemExit(
             f"{context['app']}: audit agent returned invalid verdict "
             f"{payload.get('verdict')!r}"
         )
+    # success=false 只说明 Agent 自评未成功，不代表没有审计结论；只有 verdict
+    # 缺失/非法才算执行失败。保留 error 字段供报告与修复提示使用。
+    if not bool(payload.get("success")):
+        log_stage(
+            "upgrade-audit",
+            f"{context['app']}: audit agent returned success=false "
+            f"(verdict={verdict}): {payload.get('error')}",
+        )
+    payload.setdefault("upstream_arm", {})
     return payload
 
 
@@ -1106,7 +1144,7 @@ def run_agent_fix(
                 workspace=repo_dir,
                 api_key=api_key,
                 required_keys=FIX_REQUIRED_KEYS,
-                timeout=AUDIT_AGENT_TIMEOUT_SECONDS,
+                timeout=_audit_timeout_seconds(context),
             )
         finally:
             _reset_workspace(repo_dir)

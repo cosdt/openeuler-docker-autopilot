@@ -930,6 +930,45 @@ def test_contract_recovery_is_never_retried(tmp_path):
     assert len(runner.calls) == 2
 
 
+def test_empty_contract_recovery_keeps_the_initial_diagnostic(tmp_path):
+    """An empty recovery must not replace the real contract error."""
+    from scripts.lib.agent_runtime import AgentContractError, run_agent
+
+    executable = _executable(tmp_path)
+    workspace = tmp_path / "target"
+    workspace.mkdir()
+    malformed = {
+        "type": "text",
+        "sessionID": "ses_empty_recovery",
+        "part": {"text": '{"issues":[]}'},
+    }
+    empty_recovery = {
+        "type": "text",
+        "sessionID": "ses_empty_recovery",
+        "part": {"text": "I could not produce the JSON."},
+    }
+    runner = SequenceRunner(
+        [
+            _completed(stdout=json.dumps(malformed)),
+            _completed(stdout=json.dumps(empty_recovery)),
+        ]
+    )
+
+    with pytest.raises(AgentContractError) as error:
+        run_agent(
+            executable=executable,
+            role="testcase_qa",
+            prompt="Review.",
+            workspace=workspace,
+            api_key="deepseek-secret",
+            required_keys=("status", "issues", "summary"),
+            runner=runner,
+        )
+
+    assert "missing required keys: status, summary" in error.value.diagnostic
+    assert "No valid JSON object" not in error.value.diagnostic
+
+
 def test_a_silent_timeout_is_retried_instead_of_failing_the_round(tmp_path):
     """Run 30597380057: a QA produced messages=0 actions=0 for 180s.
 
