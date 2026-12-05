@@ -218,15 +218,31 @@ def _select_apps(apps: list[dict], app_filter: str) -> list[dict]:
     return selected
 
 
+def _is_app_dir(path: Path) -> bool:
+    """目标仓里的镜像目录：有 meta.yml，或至少一个版本目录带 Dockerfile。
+
+    ``tests/<app>`` 这类测试目录也放在仓库顶层，只有脚本没有镜像，不能参与
+    ad-hoc 反查，否则会和真正的 ``<domain>/<app>`` 命中两个目录而误报歧义。
+    """
+    if (path / "meta.yml").is_file():
+        return True
+    return (
+        next(path.glob("*/Dockerfile"), None) is not None
+        or next(path.glob("*/*/Dockerfile"), None) is not None
+    )
+
+
 def _find_repo_app(repo_dir: Path, app_filter: str) -> dict | None:
-    """清单外的应用：只在目标仓里反查 domain。"""
+    """清单外的应用：只在目标仓的镜像目录里反查 domain。"""
     key = testgen_scan.normalize_name(app_filter)
     matches = [
         {"name": app_filter, "app": child.name, "domain": parent.name}
         for parent in sorted(repo_dir.iterdir())
         if parent.is_dir()
         for child in sorted(parent.iterdir())
-        if child.is_dir() and testgen_scan.normalize_name(child.name) == key
+        if child.is_dir()
+        and testgen_scan.normalize_name(child.name) == key
+        and _is_app_dir(child)
     ]
     if len(matches) > 1:
         raise SystemExit(

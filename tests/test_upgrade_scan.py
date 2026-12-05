@@ -891,6 +891,38 @@ class ForcedOsVersionTest(unittest.TestCase):
         self.assertEqual(result["audits"][0]["os_version"], "24.03-lts-sp4")
 
 
+class AdHocLookupTest(unittest.TestCase):
+    """清单外应用反查不能把 tests/<app> 当成镜像目录。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name) / "target-repo"
+        self.repo.mkdir()
+        _make_app(self.repo, "Others", "scann")
+        tests_dir = self.repo / "tests" / "scann"
+        (tests_dir / "scripts").mkdir(parents=True)
+        (tests_dir / "scann_test.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_tests_directory_is_not_treated_as_an_app(self) -> None:
+        match = upgrade_scan._find_repo_app(self.repo, "scann")
+
+        self.assertEqual(
+            match, {"name": "scann", "app": "scann", "domain": "Others"}
+        )
+
+    def test_meta_yml_marks_an_app_dir(self) -> None:
+        app_dir = self.repo / "Others" / "plain"
+        app_dir.mkdir(parents=True)
+        (app_dir / "meta.yml").write_text("x-y: {}\n", encoding="utf-8")
+
+        match = upgrade_scan._find_repo_app(self.repo, "plain")
+
+        self.assertEqual(match["domain"], "Others")
+
+
 class NormalizeVersionTest(unittest.TestCase):
     def test_v_prefix_and_case_are_ignored(self) -> None:
         self.assertEqual(upgrade_scan._normalize_version("v1.2.3"), "1.2.3")

@@ -577,6 +577,11 @@ apps:
     domain: AI
   conda:
     package: opencv
+- name: OpenXLA
+  docker:
+    app: xla
+    domain: AI
+  source_url: https://github.com/openxla/xla
 - name: PyTorch
   docker:
     app: pytorch
