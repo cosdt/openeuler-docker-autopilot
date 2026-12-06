@@ -35,3 +35,12 @@ ClickHouse 官方 release 的 .rpm 在 openEuler 24.03-lts-sp4 基础镜像里�
 - `rpm -q --qf '%{VERSION}' clickhouse-server` writes `package clickhouse-server is not installed` to **stdout** (rc=1). A test capturing it as a version string fails misleadingly; validate with a numeric regex or check rc, then fall back to `clickhouse-server --version` (`X.Y.Z.W`).
 - aarch64 still blocked by the upstream ARMv8.3-A binary (SIGILL `ldaprb` in `__xray_init` on Kunpeng ARMv8.2): the tarball `doinst.sh` dies at build time. Known-hardware issue covered by compatibility override.
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:26.11.11.13/24.03-lts-sp4 -->
+## 自动沉淀：26.11.11.13 / 24.03-lts-sp4
+
+- 基础镜像 `openeuler:24.03-lts-sp4`（rpm-4.18.2-44）解析 ClickHouse release RPM 会报 `tag[0]: BAD ... not an rpm package`，连旧版本 RPM 也失败（host rpm-4.18.2-34 可正常解析），属 rpm 回归而非版本变化；`rpm2cpio`/`--nosignature` 均无效，不要走 RPM 安装。
+- 可靠替代：使用官方 `clickhouse-{common-static,server,client}-<ver>-<arch>.tgz`（arch 为 `amd64`/`arm64`），依次 `tar -xzf` 后执行各自 `install/doinst.sh`；server 的 doinst 会调用 `clickhouse install` 建用户/配置/目录。
+- tgz 安装依赖基础镜像缺失的 `findutils`（doinst.sh 用 `find`），缺它会静默不移动二进制并导致 `clickhouse: command not found`；还需 `shadow`（useradd）。
+- 官方 tgz 同时提供 server/client/common-static 两架构产物，二进制安装约 50-70s。
+<!-- /oe-app-note:auto -->
