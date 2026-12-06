@@ -30,6 +30,12 @@ on:
           (requeue failed runs; needs the Issue-management token).
         required: false
         type: string
+      annotate_issues:
+        description: >-
+          JSON array like [{"number":1495,"comment":"..."}]; when non-empty,
+          only writes these comments and skips this round's claim scan.
+        required: false
+        type: string
 
 permissions:
   actions: write
@@ -116,7 +122,59 @@ jobs:
               raise SystemExit(f"requeue failed: {failed}")
           PY
 
+      - name: Annotate requested Issues
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' &&
+              inputs.annotate_issues != '' }}
+        env:
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          ANNOTATE_ISSUES: ${{ inputs.annotate_issues }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+          from scripts.lib.gitcode_client import GitCodeClient
+
+          repo = "openeuler/openeuler-docker-images"
+          try:
+              requests = json.loads(os.environ["ANNOTATE_ISSUES"])
+          except json.JSONDecodeError as error:
+              raise SystemExit(f"annotate_issues must be a JSON array: {error}")
+          if not isinstance(requests, list) or not requests:
+              raise SystemExit("annotate_issues must be a non-empty JSON array")
+          for entry in requests:
+              number = entry.get("number") if isinstance(entry, dict) else None
+              comment = entry.get("comment") if isinstance(entry, dict) else None
+              if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+                  raise SystemExit(f"invalid issue number: {number!r}")
+              if not isinstance(comment, str) or not comment.strip():
+                  raise SystemExit(f"issue {number}: comment is required")
+          client = GitCodeClient(token=os.environ["GITCODE_ISSUE_TOKEN"])
+          for entry in requests:
+              number = entry["number"]
+              body = entry["comment"].strip()
+              existing = client.list_issue_comments(
+                  target_repo=repo, number=number
+              )
+              if any(
+                  str(comment.get("body") or "").strip() == body
+                  for comment in existing
+              ):
+                  print(f"issue {number}: skipped (identical comment exists)")
+                  continue
+              client.create_issue_comment(
+                  target_repo=repo, number=number, body=body
+              )
+              print(f"issue {number}: annotated")
+          PY
+
       - name: Claim Issues and dispatch their scenarios
+        if: >-
+          ${{ !(github.event_name == 'workflow_dispatch' &&
+              inputs.annotate_issues != '') }}
         env:
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}

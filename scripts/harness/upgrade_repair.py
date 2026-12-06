@@ -85,6 +85,21 @@ _DETAIL_LIMIT = 2000
 _SUPPORTED_ARCHES = ("x86_64", "aarch64")
 
 
+class ReplayUnavailableError(version_upgrade.UpgradeError):
+    """重放模式下 Agent 判定该架构不可构建（success=false）。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        app_note: str = "",
+        install_mode: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.app_note = app_note
+        self.install_mode = install_mode
+
+
 def _detect_arch() -> str:
     """按 runner 架构选择重放/修复的容器架构。"""
     machine = platform.machine().lower()
@@ -347,6 +362,22 @@ def _app_note(payload: dict) -> str:
     return note.strip() if isinstance(note, str) and note.strip() else ""
 
 
+def _write_task_spec(
+    task_spec_out: Path,
+    task: TaskSpec,
+    evidence_payload: dict,
+    install_mode: str,
+) -> None:
+    """把本轮任务契约落盘；无改动退出前也要写，后续步骤依赖它。"""
+    task_spec_out.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.loads(task.to_json())
+    payload["evidence"] = evidence_payload
+    payload["install_mode"] = install_mode
+    task_spec_out.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
 def _validate_test_script(script: str) -> list[str]:
     """与目标仓测试契约保持一致的轻量校验。"""
     findings: list[str] = []
@@ -451,6 +482,22 @@ def _repair_files(
             _reset_workspace(repo_dir)
 
         payload = result.payload if result is not None else {}
+        if mode == "replay" and payload.get("success") is False:
+            reason = (
+                payload.get("error")
+                or payload.get("summary")
+                or "Agent 无法证明该架构可构建"
+            )
+            raise ReplayUnavailableError(
+                str(reason),
+                app_note=_app_note(payload),
+                install_mode=upstream_evidence.resolved_install_mode(
+                    {
+                        "install_mode": payload.get("install_mode"),
+                        "evidence": upstream_evidence_payload,
+                    }
+                ),
+            )
         candidate = written or payload.get("dockerfile")
         if not isinstance(candidate, str) or not candidate.strip():
             findings = [
@@ -634,6 +681,11 @@ def run(
                 upstream_evidence_payload=evidence_payload,
             )
         )
+    except ReplayUnavailableError as error:
+        _write_task_spec(task_spec_out, task, evidence_payload, error.install_mode)
+        if app_notes.save_note_text(app_note_out, error.app_note) is not None:
+            log_stage(stage, f"{task.app}: app note 已暂存 -> {app_note_out}")
+        raise SystemExit(f"{task.app}: {error}") from error
     finally:
         build_runner.docker_rm(str(session["container"]))
         build_runner.docker_rm_by_label(label)
@@ -641,6 +693,7 @@ def run(
 
     if app_notes.save_note_text(app_note_out, app_note) is not None:
         log_stage(stage, f"{task.app}: app note 已暂存 -> {app_note_out}")
+    _write_task_spec(task_spec_out, task, evidence_payload, install_mode)
 
     repaired_dockerfile = version_upgrade.ensure_repo_cache_cleaned(
         repaired_dockerfile
@@ -683,14 +736,6 @@ def run(
         )
         _git(repo_dir, "push", push_url, f"+refs/heads/{branch}:refs/heads/{branch}")
         log_stage(stage, f"{task.app}: pushed {branch} -> {push_repo}")
-
-    task_spec_out.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.loads(task.to_json())
-    payload["evidence"] = evidence_payload
-    payload["install_mode"] = install_mode
-    task_spec_out.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
 
     _emit_output(
         branch=branch,

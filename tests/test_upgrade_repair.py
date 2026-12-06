@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -183,6 +186,157 @@ class TestScriptCheckTest(unittest.TestCase):
         findings = upgrade_repair._validate_test_script("   \n")
 
         self.assertTrue(findings)
+
+
+class ReplayUnavailableTest(unittest.TestCase):
+    def test_replay_honors_agent_success_false(self) -> None:
+        task = TaskSpec(
+            app="demo",
+            version="1.2.3",
+            os_version="24.03-lts-sp4",
+            domain="Database",
+            source_url="https://github.com/acme/demo",
+            scenario="version-update",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session = {
+                "staging": root / "staging",
+                "container": "oe-upgrade-demo-replay",
+                "output_dockerfile": root / "final-Dockerfile",
+                "build_log": root / "build-log.md",
+                "arch": "aarch64",
+            }
+
+            def fake_run_agent(**kwargs):
+                return SimpleNamespace(
+                    payload={
+                        "success": False,
+                        "dockerfile": "FROM openeuler/openeuler:24.03-lts-sp4\n",
+                        "summary": "no aarch64 build upstream",
+                        "error": "no aarch64",
+                        "app_note": "note",
+                    }
+                )
+
+            with (
+                mock.patch.object(upgrade_repair, "run_agent", fake_run_agent),
+                mock.patch.object(
+                    upgrade_repair.ai_provider, "api_key", return_value="k"
+                ),
+                mock.patch.object(
+                    upgrade_repair, "read_agent_file", return_value=None
+                ),
+                mock.patch.object(upgrade_repair, "_reset_workspace"),
+                mock.patch.dict(
+                    os.environ, {"OPENCODE_BIN": sys.executable}
+                ),
+            ):
+                with self.assertRaises(
+                    upgrade_repair.ReplayUnavailableError
+                ) as ctx:
+                    upgrade_repair._repair_files(
+                        repo_dir=root / "repo",
+                        task=task,
+                        dockerfile_text=(
+                            "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                        ),
+                        test_script_text="",
+                        evidence={"reports": [], "failures": [], "logs": []},
+                        instructions="",
+                        session=session,
+                        mode="replay",
+                        arch="aarch64",
+                    )
+
+        self.assertEqual(ctx.exception.app_note, "note")
+
+
+class NoChangeTaskSpecTest(unittest.TestCase):
+    def test_no_change_exit_still_writes_task_spec(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            dockerfile = (
+                "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                "# autopilot: refresh dnf metadata\n"
+                "ARG VERSION=1.2.3\n"
+            )
+            version_dir = repo / "Database" / "demo" / "1.2.3" / "24.03-lts-sp4"
+            version_dir.mkdir(parents=True)
+            (version_dir / "Dockerfile").write_text(
+                dockerfile, encoding="utf-8"
+            )
+            task_spec_in = root / "in" / "task-spec.json"
+            task_spec_in.parent.mkdir()
+            task_spec_in.write_text(
+                json.dumps(
+                    {
+                        "app": "demo",
+                        "version": "1.2.3",
+                        "os_version": "24.03-lts-sp4",
+                        "domain": "Database",
+                        "source_url": "https://github.com/acme/demo",
+                        "scenario": "version-update",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            task_spec_out = root / "out" / "task-spec.json"
+
+            with (
+                mock.patch.object(
+                    upgrade_repair,
+                    "_repair_files",
+                    return_value=(dockerfile, None, {}, "", "binary"),
+                ),
+                mock.patch.object(
+                    upgrade_repair,
+                    "_git",
+                    return_value=SimpleNamespace(
+                        returncode=0, stdout="", stderr=""
+                    ),
+                ),
+                mock.patch.object(
+                    upgrade_repair, "session_dir", return_value=root / "session"
+                ),
+                mock.patch.object(
+                    upgrade_repair.build_runner,
+                    "activate_docker_shim",
+                    return_value="",
+                ),
+                mock.patch.object(upgrade_repair.build_runner, "docker_rm"),
+                mock.patch.object(
+                    upgrade_repair.build_runner, "docker_rm_by_label"
+                ),
+                mock.patch.object(
+                    upgrade_repair.build_runner, "docker_rm_images_by_label"
+                ),
+                mock.patch.object(upgrade_repair, "_emit_output"),
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "GITCODE_TOKEN": "token",
+                        "SOURCE_REPO_DIR": str(repo),
+                        "OPENCODE_BIN": sys.executable,
+                    },
+                ),
+            ):
+                with self.assertRaises(SystemExit):
+                    upgrade_repair.run(
+                        task_spec_path=task_spec_in,
+                        evidence_dirs=[],
+                        instructions="",
+                        task_spec_out=task_spec_out,
+                        mode="repair",
+                    )
+
+            self.assertTrue(task_spec_out.is_file())
+            written = json.loads(task_spec_out.read_text(encoding="utf-8"))
+            self.assertEqual(written["app"], "demo")
+            self.assertEqual(written["version"], "1.2.3")
+            self.assertEqual(written["os_version"], "24.03-lts-sp4")
+            self.assertEqual(written["install_mode"], "binary")
 
 
 if __name__ == "__main__":

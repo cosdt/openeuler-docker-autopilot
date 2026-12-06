@@ -35,6 +35,8 @@ def test_workflow_can_requeue_failed_issues():
     assert "Requeue requested Issues" in text
     assert 'issue_status="待办的"' in text
     assert "GITCODE_ISSUE_TOKEN" in text
+    assert "annotate_issues" in text
+    assert "Annotate requested Issues" in text
 
 
 def test_units_and_installer_are_present():
