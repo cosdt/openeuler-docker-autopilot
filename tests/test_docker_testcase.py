@@ -7,6 +7,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.lib import docker_testcase  # noqa: E402
+from scripts.lib.stage_common import agent_prompt_file  # noqa: E402
 from scripts.lib.task_spec import TaskSpec  # noqa: E402
 
 _GOOD_SCRIPT = """#!/bin/bash
@@ -101,6 +102,18 @@ def _review_result() -> SimpleNamespace:
     )
 
 
+def _generate(repo: Path, base_sha: str, tmp_path: Path):
+    return docker_testcase.generate_docker_test_script(
+        workspace=repo,
+        task=_task(),
+        base_sha=base_sha,
+        report_dir=tmp_path / "reports",
+        executable=Path("/bin/true"),
+        api_key="secret",
+        timeout=600,
+    )
+
+
 def test_success_returns_no_findings(tmp_path: Path) -> None:
     repo, base_sha = _make_repo(tmp_path)
     test_path = _test_path(repo)
@@ -113,25 +126,20 @@ def test_success_returns_no_findings(tmp_path: Path) -> None:
     with (
         mock.patch.object(
             docker_testcase, "run_agent", side_effect=fake_run_agent
-        ),
+        ) as run_agent,
         mock.patch.object(
             docker_testcase,
             "review_testcase_candidate",
             return_value=_review_result(),
-        ),
+        ) as review,
     ):
-        findings = docker_testcase.generate_docker_test_script(
-            workspace=repo,
-            task=_task(),
-            base_sha=base_sha,
-            report_dir=tmp_path / "reports",
-            executable=Path("/bin/true"),
-            api_key="secret",
-            timeout=600,
-        )
+        findings = _generate(repo, base_sha, tmp_path)
 
     assert findings == []
     assert test_path.is_file()
+    # A clean first candidate needs exactly one Creator and one QA run.
+    assert run_agent.call_count == 1
+    assert review.call_count == 1
 
 
 def test_creator_failure_returns_findings(tmp_path: Path) -> None:
@@ -142,32 +150,29 @@ def test_creator_failure_returns_findings(tmp_path: Path) -> None:
             docker_testcase,
             "run_agent",
             return_value=SimpleNamespace(payload={"success": False}),
-        ),
+        ) as run_agent,
         mock.patch.object(
             docker_testcase, "review_testcase_candidate"
         ) as review,
     ):
-        findings = docker_testcase.generate_docker_test_script(
-            workspace=repo,
-            task=_task(),
-            base_sha=base_sha,
-            report_dir=tmp_path / "reports",
-            executable=Path("/bin/true"),
-            api_key="secret",
-            timeout=600,
-        )
+        findings = _generate(repo, base_sha, tmp_path)
 
     assert [finding["code"] for finding in findings] == [
         "testcase_creator.failed"
     ]
+    assert run_agent.call_count == 1
     review.assert_not_called()
 
 
-def test_static_contract_failure_returns_findings(tmp_path: Path) -> None:
+def test_static_contract_failure_after_all_rounds_returns_findings(
+    tmp_path: Path,
+) -> None:
     repo, base_sha = _make_repo(tmp_path)
     test_path = _test_path(repo)
+    prompts: list[str] = []
 
     def fake_run_agent(**kwargs):
+        prompts.append(kwargs["prompt"])
         test_path.parent.mkdir(parents=True, exist_ok=True)
         test_path.write_text(_BAD_SCRIPT, encoding="utf-8")
         return SimpleNamespace(payload=dict(_CREATOR_PAYLOAD))
@@ -180,22 +185,55 @@ def test_static_contract_failure_returns_findings(tmp_path: Path) -> None:
             docker_testcase,
             "review_testcase_candidate",
             return_value=_review_result(),
-        ),
+        ) as review,
     ):
-        findings = docker_testcase.generate_docker_test_script(
-            workspace=repo,
-            task=_task(),
-            base_sha=base_sha,
-            report_dir=tmp_path / "reports",
-            executable=Path("/bin/true"),
-            api_key="secret",
-            timeout=600,
-        )
+        findings = _generate(repo, base_sha, tmp_path)
 
     assert "kunpeng.set_e" in {finding["code"] for finding in findings}
+    # One initial round plus two static-contract repair rounds.
+    assert len(prompts) == 3
+    assert review.call_count == 1
+    assert "Static contract report to resolve" not in prompts[0]
+    assert "Static contract report to resolve" in prompts[1]
+    assert "Static contract report to resolve" in prompts[2]
+    assert "kunpeng.set_e" in prompts[2]
 
 
-def test_run_agent_uses_the_creator_contract(tmp_path: Path) -> None:
+def test_static_contract_findings_are_fed_back_to_the_creator(
+    tmp_path: Path,
+) -> None:
+    repo, base_sha = _make_repo(tmp_path)
+    test_path = _test_path(repo)
+    prompts: list[str] = []
+
+    def fake_run_agent(**kwargs):
+        prompts.append(kwargs["prompt"])
+        test_path.parent.mkdir(parents=True, exist_ok=True)
+        script = _BAD_SCRIPT if len(prompts) == 1 else _GOOD_SCRIPT
+        test_path.write_text(script, encoding="utf-8")
+        return SimpleNamespace(payload=dict(_CREATOR_PAYLOAD))
+
+    with (
+        mock.patch.object(
+            docker_testcase, "run_agent", side_effect=fake_run_agent
+        ),
+        mock.patch.object(
+            docker_testcase,
+            "review_testcase_candidate",
+            return_value=_review_result(),
+        ) as review,
+    ):
+        findings = _generate(repo, base_sha, tmp_path)
+
+    assert findings == []
+    assert len(prompts) == 2
+    assert review.call_count == 1
+    assert "Static contract report to resolve" not in prompts[0]
+    assert "Static contract report to resolve" in prompts[1]
+    assert "kunpeng.set_e" in prompts[1]
+
+
+def test_run_agent_uses_the_testgen_creator_contract(tmp_path: Path) -> None:
     repo, base_sha = _make_repo(tmp_path)
     test_path = _test_path(repo)
     captured: dict = {}
@@ -235,6 +273,18 @@ def test_run_agent_uses_the_creator_contract(tmp_path: Path) -> None:
     )
     assert captured["timeout"] == 1234
 
+    prompt = captured["prompt"]
+    instructions = Path(agent_prompt_file("testgen-creator")).read_text(
+        encoding="utf-8"
+    )
+    assert instructions.strip() in prompt
+    assert "存量镜像功能测试脚本生成专家" in prompt
+    assert "禁止 `set -e`" in prompt
+    assert "## Immutable task contract" in prompt
+    assert '"allowed_new_paths"' in prompt
+    assert '"Database/kvrocks/tests/"' in prompt
+    assert "## Final response contract" in prompt
+
 
 def test_qa_repair_is_rechecked_and_outside_changes_restored(
     tmp_path: Path,
@@ -261,23 +311,17 @@ def test_qa_repair_is_rechecked_and_outside_changes_restored(
     with (
         mock.patch.object(
             docker_testcase, "run_agent", side_effect=fake_run_agent
-        ),
+        ) as run_agent,
         mock.patch.object(
             docker_testcase,
             "review_testcase_candidate",
             side_effect=fake_review,
-        ),
+        ) as review,
     ):
-        findings = docker_testcase.generate_docker_test_script(
-            workspace=repo,
-            task=_task(),
-            base_sha=base_sha,
-            report_dir=tmp_path / "reports",
-            executable=Path("/bin/true"),
-            api_key="secret",
-            timeout=600,
-        )
+        findings = _generate(repo, base_sha, tmp_path)
 
     # The repaired script must be validated again after the QA round.
     assert findings == []
     assert readme.read_text(encoding="utf-8") == "# kvrocks\n"
+    assert run_agent.call_count == 1
+    assert review.call_count == 1
