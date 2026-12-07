@@ -311,6 +311,9 @@ class WritePrTest(unittest.TestCase):
             arches=["x86_64", "aarch64"],
         )
         self.assertEqual(self._case_names(), ["installed-version", "package-integrity"])
+        self.assertEqual(
+            self.create.call_args.args[3], "【自动升级】demo 1.5.4"
+        )
         body = self.create.call_args.args[4]
         self.assertIn("`conda-forge` 渠道确认", body)
         self.assertIn("tests/cases.yml", body)
@@ -357,7 +360,7 @@ class WritePrTest(unittest.TestCase):
         self.assertEqual(url, "https://example/pr/1")
         self.assertEqual(self.yml_path.read_text(encoding="utf-8"), original)
         title = self.create.call_args.args[3]
-        self.assertEqual(title, "test(demo): 补充功能测试用例")
+        self.assertEqual(title, "【自动升级】demo 功能测试")
         body = self.create.call_args.args[4]
         self.assertIn("本次未登记版本", body)
         self.assertIn("aarch64", body)
@@ -372,7 +375,7 @@ class WritePrTest(unittest.TestCase):
         self.verify.assert_not_called()
         self.assertTrue(self.cases_path.is_file())
         self.assertEqual(
-            self.create.call_args.args[3], "test(demo): 补充功能测试用例"
+            self.create.call_args.args[3], "【自动升级】demo 功能测试"
         )
 
     def test_cases_only_leaves_supported_versions_untouched(self) -> None:

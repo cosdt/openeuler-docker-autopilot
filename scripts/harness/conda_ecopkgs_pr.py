@@ -380,26 +380,42 @@ def pr_body(
     arches = "、".join(str(arch) for arch in item.get("arches") or [])
     if registered:
         lines = [
-            f"新增 **{item['package']}** {item['version']} 在 openEuler "
-            f"`{item['os_version']}` 上的 {arches} 验证记录。",
+            f"本 PR 把 **{item['package']}** 升级到上游 **{item['version']}**"
+            f"（openEuler `{item['os_version']}`）。",
             "",
+            "## 变更",
+            "",
+            f"- 在 `packages/{item['package']}/supported-versions.yml` 新增 "
+            f"`{item['version']}` 版本记录（{arches}）；",
         ]
         if channel:
             lines.append(f"- 已在 `{channel}` 渠道确认该版本存在 {arches} 产物；")
         lines.append("- 仅新增版本记录，不删除任何已有版本信息。")
     else:
         lines = [
-            f"为 **{item['package']}** 补充功能测试用例。",
+            f"本 PR 为 **{item['package']}** 补充功能测试"
+            f"（openEuler `{item['os_version']}`）。",
             "",
+            "## 变更",
+            "",
+            f"- 新增/更新 `packages/{item['package']}/tests/cases.yml`，"
+            "不改动 `supported-versions.yml`；",
         ]
         if register_skipped:
             lines.append(f"- 本次未登记版本：{register_skipped}；")
+    lines += ["", "## 功能测试", ""]
     if with_cases:
         lines.append(
             "- 补充 `tests/cases.yml`：由 Agent 依据 package.yml 与上游行为生成包级"
             "功能用例；生成失败时回退为「安装版本核对 + 包文件完整性」通用用例。"
         )
-    lines += ["", "> 本 PR 由 openEuler Docker 自动升级流水线生成。", ""]
+    else:
+        lines.append("- 本次未改动 `tests/cases.yml`，沿用已有功能测试用例。")
+    lines += [
+        "",
+        "> 本 PR 由 openEuler Docker 自动升级流水线（conda 登记）生成。",
+        "",
+    ]
     return "\n".join(lines)
 
 
@@ -536,12 +552,9 @@ def _write_pr(
 
     head = f"{fork_repo.split('/')[0]}:{branch}" if fork_repo != target_repo else branch
     if changed:
-        title = (
-            f"feat({package}): 新增 {version} 支持（{os_version}，"
-            f"{'/'.join(arches)}）"
-        )
+        title = f"【自动升级】{package} {version}"
     else:
-        title = f"test({package}): 补充功能测试用例"
+        title = f"【自动升级】{package} 功能测试"
     pr = None
     for attempt in range(3):
         try:

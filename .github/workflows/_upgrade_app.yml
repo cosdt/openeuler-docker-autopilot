@@ -41,6 +41,11 @@ on:
         required: false
         default: ''
         type: string
+      issue_number:
+        description: '来源 GitCode Issue 编号（非空时升级 PR 关联该 Issue）'
+        required: false
+        default: ''
+        type: string
       repair_run_id:
         description: '失败运行 ID；非空时只修复已有分支，不重新生成'
         required: false
@@ -569,4 +574,5 @@ jobs:
             --item "$ITEM" \
             --branch "${{ needs.prepare.outputs.branch }}" \
             --push-repo "${{ needs.prepare.outputs.push_repo }}" \
-            --test-status "${{ needs.prepare.outputs.test_status }}"
+            --test-status "${{ needs.prepare.outputs.test_status }}" \
+            --issue-number "${{ inputs.issue_number || 0 }}"

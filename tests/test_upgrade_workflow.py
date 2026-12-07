@@ -78,6 +78,9 @@ def test_discover_uses_manual_versions_and_feeds_the_matrix():
         "${{ matrix.item.build_timeout_minutes || '180' }}"
     assert audit['with']['prepare_timeout_minutes'] == \
         "${{ matrix.item.prepare_timeout_minutes || '240' }}"
+    # Issue 驱动的升级/审计 PR 都要把来源 Issue 透传到 PR 创建步骤
+    assert upgrade['with']['issue_number'] == '${{ inputs.source_issue }}'
+    assert audit['with']['issue_number'] == '${{ inputs.source_issue }}'
 
 
 def test_finalize_job_writes_back_only_when_dispatched_from_an_issue():
@@ -253,6 +256,7 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     assert "needs.validate-x86_64.result == 'success'" in pr_if
     assert "needs.validate-aarch64.result == 'success'" in pr_if
     assert 'upgrade_open_pr.py' in _squash(jobs['open-pr']['steps'])
+    assert '--issue-number' in _squash(jobs['open-pr']['steps'])
 
     # builder 状态卷不会随 job 释放，run 结束必须显式删除
     for name in ('release-x86_64-builder', 'release-aarch64-builder'):
@@ -376,6 +380,7 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     assert 'with_name("aarch64.patch")' in fix_text
     assert 'sys.argv[1]' in fix_text
     assert 'source-repo/${patch_path}' in fix_text
+    assert '--issue-number' in fix_text
     # 长构建应用的预算来自 config/app-notes，经矩阵从上游 workflow 传入
     assert jobs['fix']['timeout-minutes'] == \
         '${{ fromJSON(inputs.prepare_timeout_minutes) }}'
@@ -405,6 +410,7 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     assert "needs.fix.outputs.has_changes == 'true'" in deliver_if
     assert '--open-pr' in _squash(deliver['steps'])
     assert '--delivery' in _squash(deliver['steps'])
+    assert '--issue-number' in _squash(deliver['steps'])
 
     # builder 状态卷不会随 job 释放，run 结束必须显式删除
     for name in ('release-x86_64-builder', 'release-aarch64-builder'):

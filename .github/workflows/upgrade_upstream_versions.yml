@@ -209,6 +209,7 @@ jobs:
       version: ${{ matrix.item.version }}
       os_version: ${{ matrix.item.os_version }}
       source_url: ${{ matrix.item.source_url }}
+      issue_number: ${{ inputs.source_issue }}
       x64_runner_labels: >-
         ${{ inputs.x64_runner_labels || vars.UPGRADE_X64_RUNNER_LABELS ||
             '["self-hosted","Linux","X64","oe-upgrade-x64"]' }}
@@ -337,6 +338,7 @@ jobs:
       app: ${{ matrix.app }}
       repair_run_id: ${{ github.run_id }}
       repair_instructions: ${{ matrix.instructions }}
+      issue_number: ${{ inputs.source_issue }}
       x64_runner_labels: >-
         ${{ inputs.x64_runner_labels || vars.UPGRADE_X64_RUNNER_LABELS ||
             '["self-hosted","Linux","X64","oe-upgrade-x64"]' }}
@@ -367,6 +369,7 @@ jobs:
       domain: ${{ matrix.item.domain }}
       version: ${{ matrix.item.version }}
       os_version: ${{ matrix.item.os_version }}
+      issue_number: ${{ inputs.source_issue }}
       runner_labels: >-
         ${{ inputs.runner_labels || vars.UPGRADE_NEUTRAL_RUNNER_LABELS ||
             '["self-hosted","Linux","oe-any"]' }}

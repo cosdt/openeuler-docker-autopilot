@@ -29,6 +29,11 @@ on:
       os_version:
         required: true
         type: string
+      issue_number:
+        description: '来源 GitCode Issue 编号（非空时审计 PR 关联该 Issue）'
+        required: false
+        default: ''
+        type: string
       runner_labels:
         description: >-
           架构无关 job（审计/修复/开 PR）的 runner 标签（JSON 数组）。
@@ -134,6 +139,7 @@ jobs:
             --repo source-repo \
             --out "${RUNNER_TEMP}/audit" \
             --prepare \
+            --issue-number "${{ inputs.issue_number || 0 }}" \
             --app-note-out "${RUNNER_TEMP}/app-note.md"
 
       - name: Detect upstream ARM source patch
@@ -375,4 +381,5 @@ jobs:
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_audit.py \
             --open-pr \
+            --issue-number "${{ inputs.issue_number || 0 }}" \
             --delivery "${RUNNER_TEMP}/audit/delivery.json"

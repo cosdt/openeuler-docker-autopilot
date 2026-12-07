@@ -13,7 +13,7 @@ Stage: 场景二「已是最新版本」的 AI 审计（upgrade_audit）
 测试脚本和上游证据一起交给 ``upgrade_auditor`` Agent 做语义审计。修复有两种交付方式：
 
 - ``--prepare``：调用 ``upgrade_fixer`` 修正 Dockerfile 与 ``doc/image-info.yml``；
-  若该应用没有功能测试脚本，复用场景一的 testcase Creator + QA 链路生成
+  若该应用没有功能测试脚本，复用场景四的 testgen Creator 链路生成
   ``tests/test.sh`` 一并提交（生成失败不阻断修复）；过确定性校验后只推送修复
   分支，并写出 ``task-spec.json`` / ``delivery.json``，供双架构原生校验与后续
   开 PR 使用；
@@ -44,7 +44,6 @@ sys.path.insert(0, PROJECT_ROOT)
 from scripts.lib import (  # noqa: E402
     ai_provider,
     app_notes,
-    docker_testcase,
     upstream_evidence,
     version_upgrade,
 )
@@ -53,6 +52,7 @@ from scripts.lib.agent_runtime import AgentRuntimeError, run_agent  # noqa: E402
 from scripts.lib.ci_gitcode_api import (  # noqa: E402
     create_pull_request,
     find_any_pr_by_head_branch,
+    link_pull_request_issue,
 )
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
@@ -60,6 +60,7 @@ from scripts.lib.stage_common import (  # noqa: E402
     normalize_repo,
 )
 from scripts.lib.task_spec import TaskSpec, _os_tag  # noqa: E402
+from scripts.harness import testgen_generate  # noqa: E402
 from scripts.harness.arm_portability_audit import (  # noqa: E402
     classify_build,
     inspect_repo_adaptation,
@@ -537,15 +538,14 @@ def _reset_workspace(repo_dir: Path) -> None:
     _git(repo_dir, "clean", "-fd")
 
 
-def ensure_test_script(
-    repo_dir: Path, context: dict, *, report_dir: Path
-) -> list[Path]:
-    """缺功能测试时按 KunpengTest 规范补一个 ``tests/test.sh``。
+def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
+    """缺功能测试时按场景四的 testgen 链路补一个 ``tests/test.sh``。
 
-    复用场景一的 testcase Creator + QA 链路；生成失败只记日志、不阻断本次
-    修复（双架构校验会给出最终结论）。调用前工作树必须是干净的——生成器
-    会先 reset workspace，因此这一步要放在 ``run_agent_fix`` 之后、写修复/
-    Dockerfile 之前。
+    复用 ``testgen_generate.generate_test_script``：在单应用总超时预算内最多
+    运行三轮 Creator，每轮都以 KunpengTest 静态契约收口。生成失败只记日志、
+    不阻断本次修复（双架构校验会给出最终结论）。调用前工作树必须是干净的
+    ——生成器会先 reset workspace，因此这一步要放在 ``run_agent_fix`` 之后、
+    写修复/Dockerfile 之前。
 
     返回新增的文件列表；已有测试或生成失败时为空。
     """
@@ -567,27 +567,21 @@ def ensure_test_script(
     source_url = str(context.get("source_url") or "").strip()
     if not source_url.startswith("https://"):
         source_url = "https://gitcode.com/openeuler/openeuler-docker-images"
-    task = TaskSpec(
-        app=str(context["app"]),
-        version=str(context["version"]),
-        os_version=str(context["os_version"]),
-        domain=str(context["domain"]),
-        source_url=source_url,
-        scenario="version-update",
-    )
 
     try:
-        findings = docker_testcase.generate_docker_test_script(
-            workspace=repo_dir,
-            task=task,
-            base_sha=_git(repo_dir, "rev-parse", "HEAD").stdout.strip(),
-            report_dir=report_dir,
-            executable=Path(executable),
+        findings = testgen_generate.generate_test_script(
+            repo_dir=repo_dir,
+            app=str(context["app"]),
+            domain=str(context["domain"]),
+            dockerfile_rel=str(context["dockerfile_path"]),
+            source_url=source_url,
+            latest_version=str(context["version"]),
             api_key=api_key,
-            timeout=_audit_timeout_seconds(context),
+            executable=Path(executable),
             extra_context=upstream_evidence.render_prompt(
                 upstream_evidence.for_non_dockerfile(context["evidence"])
             ),
+            timeout=_audit_timeout_seconds(context),
         )
     except AgentRuntimeError as error:
         log_stage(
@@ -1004,11 +998,16 @@ def open_fix_pr(
     fix_payload: dict,
     branch: str,
     push_repo: str,
+    issue_number: int | None = None,
 ) -> str:
     """在修复分支已推送的前提下创建 PR（已存在则复用）。"""
     token = (os.environ.get("GITCODE_TOKEN") or "").strip()
     if not token:
         raise SystemExit("GITCODE_TOKEN is required to deliver the audit fix")
+
+    if issue_number is None:
+        raw_issue = context.get("issue_number")
+        issue_number = int(raw_issue) if raw_issue else None
 
     target_repo = (
         os.environ.get("TARGET_REPO") or DEFAULT_TARGET_REPO
@@ -1020,6 +1019,17 @@ def open_fix_pr(
     if existing:
         url = str(existing.get("web_url") or existing.get("html_url") or "")
         log_stage("upgrade-audit", f"{context['app']}: PR already exists {url}")
+        existing_number = existing.get("number") or existing.get("iid")
+        if issue_number and existing_number:
+            try:
+                link_pull_request_issue(
+                    target_repo, int(existing_number), int(issue_number), token
+                )
+            except Exception as error:  # 关联失败不影响已有 PR
+                log_stage(
+                    "upgrade-audit",
+                    f"{context['app']}: 关联 Issue #{issue_number} 失败: {error}",
+                )
         return url
 
     install_mode = upstream_evidence.resolved_install_mode(
@@ -1038,6 +1048,7 @@ def open_fix_pr(
         ),
         build_fix_pr_body(context, findings, audit_payload, fix_payload),
         token,
+        issue_number=issue_number,
     )
     url = str(pr.get("web_url") or pr.get("html_url") or "")
     log_stage("upgrade-audit", f"{context['app']}: PR created {url}")
@@ -1121,7 +1132,7 @@ def write_delivery(
     return path
 
 
-def open_pr_from_delivery(path: Path) -> str:
+def open_pr_from_delivery(path: Path, issue_number: int | None = None) -> str:
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     return open_fix_pr(
         document["context"],
@@ -1130,6 +1141,7 @@ def open_pr_from_delivery(path: Path) -> str:
         document.get("fix") or {},
         str(document["branch"]),
         str(document["push_repo"]),
+        issue_number=issue_number,
     )
 
 
@@ -1324,9 +1336,12 @@ def run(
     deliver: bool = False,
     prepare: bool = False,
     app_note_out: Path | None = None,
+    issue_number: int | None = None,
 ) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     context = collect_context(repo_dir, item)
+    if issue_number:
+        context["issue_number"] = int(issue_number)
     findings = deterministic_findings(context)
     summary = deterministic_summary(context, findings)
     payload = None if dry_run else run_agent_audit(context, findings, repo_dir)
@@ -1336,9 +1351,7 @@ def run(
     branch = ""
     if payload is not None and deliver:
         fix_payload = run_agent_fix(context, findings, payload, repo_dir)
-        test_paths = ensure_test_script(
-            repo_dir, context, report_dir=out_dir / "testcase"
-        )
+        test_paths = ensure_test_script(repo_dir, context)
         if test_paths:
             # 测试已补上，PR 文案与交接文件不再保留 test.missing。
             findings = [f for f in findings if f["component"] != "tests"]
@@ -1354,9 +1367,7 @@ def run(
     elif payload is not None and prepare:
         # 只推到修复分支，PR 留给双架构原生校验通过后的 deliver job
         fix_payload = run_agent_fix(context, findings, payload, repo_dir)
-        test_paths = ensure_test_script(
-            repo_dir, context, report_dir=out_dir / "testcase"
-        )
+        test_paths = ensure_test_script(repo_dir, context)
         if test_paths:
             findings = [f for f in findings if f["component"] != "tests"]
         branch, push_repo, changed = push_fix(
@@ -1467,13 +1478,19 @@ def main() -> int:
         type=Path,
         help="Agent 总结的 app note 暂存路径（留空则不暂存）",
     )
+    parser.add_argument(
+        "--issue-number",
+        type=int,
+        default=0,
+        help="来源 GitCode Issue 编号；非 0 时创建 PR 后关联该 Issue",
+    )
     args = parser.parse_args()
 
     if args.open_pr:
         delivery = Path(args.delivery or (Path(args.out) / "delivery.json"))
         if not delivery.is_file():
             raise SystemExit(f"delivery.json not found: {delivery}")
-        print(open_pr_from_delivery(delivery))
+        print(open_pr_from_delivery(delivery, issue_number=args.issue_number or None))
         return 0
 
     if not args.item:
@@ -1489,6 +1506,7 @@ def main() -> int:
         deliver=args.deliver,
         prepare=args.prepare,
         app_note_out=args.app_note_out,
+        issue_number=args.issue_number or None,
     )
 
 

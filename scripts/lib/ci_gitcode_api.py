@@ -8,6 +8,7 @@ v4 API (GitLab-compatible): Pipeline / Job 日志
 
 import os
 import re
+import sys
 import requests
 from typing import Dict, List, Any, Optional
 
@@ -488,11 +489,44 @@ def add_pr_comment(repo: str, pr_number: int, body: str, token: str):
     resp.raise_for_status()
 
 
+def link_pull_request_issue(repo: str, pr_number: int, issue_number: int,
+                            token: str) -> None:
+    """把 PR 关联到 Issue，并回查 GitCode 确认关联生效。"""
+    if pr_number <= 0 or issue_number <= 0:
+        raise ValueError("pr_number and issue_number must be positive integers")
+    owner, name, _ = parse_repo(repo)
+    url = f"{GITCODE_BASE}/api/v5/repos/{owner}/{name}/pulls/{pr_number}/issues"
+    params = {'access_token': token}
+    resp = requests.post(url, params=params, json=[issue_number], timeout=30)
+    resp.raise_for_status()
+    linked = requests.get(url, params=params, timeout=30)
+    linked.raise_for_status()
+    items = linked.json()
+    if not isinstance(items, list) or not any(
+        str(item.get('number', '')) == str(issue_number)
+        for item in items if isinstance(item, dict)
+    ):
+        raise RuntimeError(
+            f"Issue #{issue_number} is not linked to Pull Request #{pr_number}"
+        )
+
+
 def create_pull_request(repo: str, head_branch: str, base_branch: str,
-                        title: str, body: str, token: str) -> Dict:
+                        title: str, body: str, token: str,
+                        issue_number: Optional[int] = None) -> Dict:
     owner, name, _ = parse_repo(repo)
     url = f"{GITCODE_BASE}/api/v5/repos/{owner}/{name}/pulls"
     payload = {'title': title, 'body': body, 'head': head_branch, 'base': base_branch}
     resp = requests.post(url, params={'access_token': token}, json=payload, timeout=30)
     resp.raise_for_status()
-    return resp.json()
+    pr = resp.json()
+    if issue_number is not None:
+        try:
+            link_pull_request_issue(repo, int(pr.get('number') or 0), issue_number, token)
+        except Exception as error:  # 关联失败不影响已创建的 PR
+            print(
+                f"[warn] failed to link Issue #{issue_number} to PR "
+                f"{pr.get('number')}: {error}",
+                file=sys.stderr,
+            )
+    return pr

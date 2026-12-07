@@ -613,6 +613,7 @@ class DryRunTest(unittest.TestCase):
             "dockerfile_path": "Others/slurm/26.05.6.1/24.03-lts-sp4/Dockerfile",
             "test_scripts": [{"path": "Others/slurm/tests/test.sh", "content": "srun --version\n"}],
             "evidence": {"tag": "slurm-26-05-6-1"},
+            "issue_number": 1495,
         }
         with tempfile.TemporaryDirectory() as tmp:
             delivery = Path(tmp) / "delivery.json"
@@ -654,6 +655,7 @@ class DryRunTest(unittest.TestCase):
             self.assertEqual(
                 create.call_args.args[1], "fork:auto/image-audit/slurm/26.05.6.1"
             )
+            self.assertEqual(create.call_args.kwargs.get("issue_number"), 1495)
 
     def test_ai_payload_is_rendered_into_the_report(self) -> None:
         payload = {
@@ -725,10 +727,10 @@ class EnsureTestScriptTest(unittest.TestCase):
             repo = _make_repo(Path(tmp))
             context = upgrade_audit.collect_context(repo, _ITEM)
             with mock.patch(
-                "scripts.lib.docker_testcase.generate_docker_test_script"
+                "scripts.harness.testgen_generate.generate_test_script"
             ) as generate:
                 paths = upgrade_audit.ensure_test_script(
-                    repo, context, report_dir=Path(tmp) / "testcase"
+                    repo, context
                 )
 
         self.assertEqual(paths, [])
@@ -741,9 +743,13 @@ class EnsureTestScriptTest(unittest.TestCase):
             test_path = repo / "Others" / "slurm" / "tests" / "test.sh"
 
             def fake_generate(**kwargs):
-                self.assertEqual(kwargs["task"].app, "slurm")
-                self.assertEqual(kwargs["task"].version, "26.05.6.1")
-                self.assertEqual(kwargs["task"].os_version, "24.03-lts-sp4")
+                self.assertEqual(kwargs["app"], "slurm")
+                self.assertEqual(kwargs["domain"], "Others")
+                self.assertEqual(kwargs["latest_version"], "26.05.6.1")
+                self.assertEqual(
+                    kwargs["dockerfile_rel"],
+                    "Others/slurm/26.05.6.1/24.03-lts-sp4/Dockerfile",
+                )
                 test_path.parent.mkdir(parents=True, exist_ok=True)
                 test_path.write_text(
                     '#!/bin/bash\n: "${EXPECTED_VERSION:?}"\nsrun --version\n',
@@ -757,12 +763,12 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.ai_provider, "api_key", return_value="key"
                 ),
                 mock.patch(
-                    "scripts.lib.docker_testcase.generate_docker_test_script",
+                    "scripts.harness.testgen_generate.generate_test_script",
                     side_effect=fake_generate,
                 ),
             ):
                 paths = upgrade_audit.ensure_test_script(
-                    repo, context, report_dir=Path(tmp) / "testcase"
+                    repo, context
                 )
 
             self.assertEqual(paths, [test_path])
@@ -790,12 +796,12 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.ai_provider, "api_key", return_value="key"
                 ),
                 mock.patch(
-                    "scripts.lib.docker_testcase.generate_docker_test_script",
+                    "scripts.harness.testgen_generate.generate_test_script",
                     return_value=findings,
                 ),
             ):
                 paths = upgrade_audit.ensure_test_script(
-                    repo, context, report_dir=Path(tmp) / "testcase"
+                    repo, context
                 )
 
         self.assertEqual(paths, [])
@@ -811,14 +817,14 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.ai_provider, "api_key", return_value="key"
                 ),
                 mock.patch(
-                    "scripts.lib.docker_testcase.generate_docker_test_script",
+                    "scripts.harness.testgen_generate.generate_test_script",
                     side_effect=AgentTimeoutError(
-                        role="testcase_creator", elapsed=1800.0
+                        role="testgen_creator", elapsed=1800.0
                     ),
                 ),
             ):
                 paths = upgrade_audit.ensure_test_script(
-                    repo, context, report_dir=Path(tmp) / "testcase"
+                    repo, context
                 )
 
         self.assertEqual(paths, [])
@@ -849,12 +855,12 @@ class EnsureTestScriptTest(unittest.TestCase):
                     upgrade_audit.app_notes, "load", return_value=notes
                 ),
                 mock.patch(
-                    "scripts.lib.docker_testcase.generate_docker_test_script",
+                    "scripts.harness.testgen_generate.generate_test_script",
                     side_effect=fake_generate,
                 ),
             ):
                 paths = upgrade_audit.ensure_test_script(
-                    repo, context, report_dir=Path(tmp) / "testcase"
+                    repo, context
                 )
 
         self.assertEqual(paths, [])

@@ -73,6 +73,12 @@ def main() -> int:
     parser.add_argument("--branch", required=True)
     parser.add_argument("--push-repo", default="")
     parser.add_argument("--test-status", default="pending")
+    parser.add_argument(
+        "--issue-number",
+        type=int,
+        default=0,
+        help="来源 GitCode Issue 编号；非 0 时创建 PR 后关联该 Issue",
+    )
     parser.add_argument("--target-repo", default=os.environ.get("TARGET_REPO", DEFAULT_TARGET_REPO))
     parser.add_argument("--base", default=os.environ.get("TARGET_BRANCH", DEFAULT_TARGET_BRANCH))
     args = parser.parse_args()
@@ -99,6 +105,7 @@ def main() -> int:
         build_title(item),
         build_body(item, args.test_status),
         token,
+        issue_number=args.issue_number or None,
     )
     url = str(pr.get("web_url") or pr.get("html_url") or "")
     log_stage("upgrade-pr", f"{item['app']}: PR created {url}")

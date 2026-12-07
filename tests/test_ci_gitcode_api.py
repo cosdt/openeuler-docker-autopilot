@@ -19,6 +19,7 @@ from scripts.lib.ci_gitcode_api import (
     _fetch_external_ci_log,
     _log_viewer_api_url,
     find_open_ci_successful_fix_pr,
+    create_pull_request,
 )
 
 # ── 共享测试 URL 常量 ──────────────────────────────────────────────────────────
@@ -566,3 +567,67 @@ class TestGetPrDetailFallback:
         ]
         with patch('scripts.lib.ci_gitcode_api.requests.get', side_effect=responses):
             assert get_pr_detail(REPO, 4723, TOKEN) == {'message': 'ok'}
+
+
+class TestCreatePullRequestIssueLink:
+    def _response(self, payload):
+        resp = MagicMock()
+        resp.json.return_value = payload
+        return resp
+
+    def test_links_issue_after_creating_pr(self):
+        create_resp = self._response({'number': 9, 'web_url': 'https://gitcode.com/pr/9'})
+        link_resp = self._response({'number': 1495})
+        verify_resp = self._response([{'number': 1495}])
+        with (
+            patch(
+                'scripts.lib.ci_gitcode_api.requests.post',
+                side_effect=[create_resp, link_resp],
+            ) as post,
+            patch(
+                'scripts.lib.ci_gitcode_api.requests.get',
+                return_value=verify_resp,
+            ) as get,
+        ):
+            pr = create_pull_request(
+                REPO, 'auto/head', 'master', 'title', 'body', TOKEN,
+                issue_number=1495,
+            )
+
+        assert pr['number'] == 9
+        assert post.call_count == 2
+        assert post.call_args_list[1].kwargs['json'] == [1495]
+        assert get.call_args.args[0].endswith('/pulls/9/issues')
+
+    def test_link_failure_does_not_drop_created_pr(self):
+        create_resp = self._response({'number': 9})
+        link_resp = self._response({'number': 1495})
+        verify_resp = self._response([])
+        with (
+            patch(
+                'scripts.lib.ci_gitcode_api.requests.post',
+                side_effect=[create_resp, link_resp],
+            ),
+            patch(
+                'scripts.lib.ci_gitcode_api.requests.get',
+                return_value=verify_resp,
+            ),
+        ):
+            pr = create_pull_request(
+                REPO, 'auto/head', 'master', 'title', 'body', TOKEN,
+                issue_number=1495,
+            )
+
+        assert pr['number'] == 9
+
+    def test_skips_link_without_issue_number(self):
+        create_resp = self._response({'number': 9})
+        with patch(
+            'scripts.lib.ci_gitcode_api.requests.post',
+            return_value=create_resp,
+        ) as post:
+            create_pull_request(
+                REPO, 'auto/head', 'master', 'title', 'body', TOKEN,
+            )
+
+        assert post.call_count == 1
