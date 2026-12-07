@@ -1,9 +1,5 @@
 <!-- oe-app-note:auto:0.2.0/24.03-lts-sp4 -->
 ## 自动沉淀：0.2.0 / 24.03-lts-sp4
 
-## keybinder / binder 版本与软件身份
-- 目标仓 `Others/binder` 实际构建的是 keybinder（kupferlauncher/keybinder），而触发 Issue 的 `source_url` 指向 jupyterhub/binderhub 0.2.0，两者不是同一软件；修复以目标仓实际软件与固定上游 tag 为准，不能据此改成 BinderHub。
-- keybinder 3.0 系列（tag 前缀 `keybinder-3.0-v`）只有 0.3.0/0.3.1/0.3.2，没有 0.2.0；0.2.0 属于旧 GTK2 系列（tag 为 `v0.2.0`，2010 年）。构建 0.2.0 必须使用 GTK2 源码，只改 ARG 会下载 404。
-- keybinder v0.2.0 构建依赖：gtk2-devel、libX11/libXext/libXrender-devel、autoconf、automake、libtool、pkgconf、gnome-common（everything 仓库，用 `--enablerepo=EPOL,everything`）。openEuler 24.03 无 Python2/pygtk2，需 `./configure --disable-python`。
-- v0.2.0 无 gtk-doc 与 .pc 文件，安装的是 /usr/local/include/keybinder.h 与 /usr/local/lib/libkeybinder.so；现有 `Fix-gtk-doc-build-failure.patch` 仅适用于 3.0 系列，0.2.0 不应用。
+openEuler 的 `binder` 镜像实际是 keybinder。keybinder-3.0 系列只有 v0.3.0/v0.3.1/v0.3.2，不存在 keybinder-3.0-v0.2.0（归档 404）；真正的 0.2.0 是旧 GTK2 分支 tag `v0.2.0`（configure.ac: AC_INIT(keybinder, 0.2.0)，依赖 gtk+-2.0）。SP4 仓库仅提供 keybinder3-0.3.2，无 0.2.0 包，故 0.2.0 只能源码构建；构建需 gtk2-devel、libX11/Xext/Xrender-devel、autotools，并用 `--disable-python` 跳过过时的 pygtk/python2 绑定。0.2.0 目录下的 Fix-gtk-doc-build-failure.patch 仅适用于 3.0 系列的 gtk-doc 文档，不能套用到 v0.2.0。
 <!-- /oe-app-note:auto -->
