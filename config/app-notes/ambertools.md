@@ -1,9 +1,10 @@
 <!-- oe-app-note:auto:26/24.03-lts-sp4 -->
 ## 自动沉淀：26 / 24.03-lts-sp4
 
-## AmberTools 26 构建要点
-- 官方源码包无法从 `https://ambermd.org/downloads/AmberTools26.tar.bz2` 直接获取（404）；需向 `https://ambermd.org/cgi-bin/AmberTools26-get.pl` 发送 multipart POST（Name/Institution 非空）下载，官方 md5 为 `370620f5ddb646e552a182ce8625b78e`。
-- 26 源码包解压目录为 `ambertools26_src`（不是 `amber26_src`），`run_cmake` 默认安装前缀为 `$AMBER_PREFIX/ambertools26`（不是 `/opt/amber26`），AMBERHOME 应为 `/opt/ambertools26`。
-- 26 自带的 `cmake/UseMiniconda.cmake` 会显式 conda 安装 `python=3.12` 及 numba/gemmi/biopython/rich/freesasa/scikit-learn/sympy/pydantic/tmtools 等 v26 专用依赖；不要用 24.8 的旧版覆盖，否则缺少这些依赖。
-- `run_cmake` 通过 `$AMBER_PREFIX/ambertools26/amber.sh` 暴露环境，最终阶段需设置 `AMBERHOME`、`PATH`、`LD_LIBRARY_PATH`，PYTHONPATH 指向 `$AMBERHOME/miniconda/lib/python3.12/site-packages`。
+本次修复发现的可复用信息：
+- AmberTools26 源码包顶层目录为 `ambertools26_src`，`build/run_cmake` 默认 `CMAKE_INSTALL_PREFIX=$AMBER_BASE/ambertools26`（不是 `amber26`），所以 AMBERHOME 应为 `/opt/ambertools26`。
+- 上游稳定版源码没有可直接 wget 的静态 URL（`/downloads/AmberTools26.tar.bz2` 返回 404），需向 `https://ambermd.org/cgi-bin/AmberTools26-get.pl` 以 `Name`/`Institution` 表单 POST 获取 tarball；GetAmber 页面给出 md5 `370620f5ddb646e552a182ce8625b78e`（约 597MB）。
+- 仓库内置的 `cmake/UseMiniconda.cmake` 固定 Miniforge3 24.3.0-0，该版本自带 Python 3.10，故 PYTHONPATH 必须是 `lib/python3.10/site-packages`；Miniforge 从 24.5.0-0 起才切到 Python 3.12。
+- openEuler 24.03-LTS-SP4 的 EPOL/main 仓库中没有 `rdkit`、`pdb2pqr` 等 Amber Python 依赖，dnf 的 python3 无法满足 Amber 的 Python 依赖，因此源码构建仍需 Miniforge/conda 提供这些包（已查 EPOL/main 包列表）。
+- 仓库内仍无 `tests/test.sh`，无法据测试脚本对齐 usage；本次仅修正 usage 中的绝对路径并保留真实的 `tleap` 启动行为。
 <!-- /oe-app-note:auto -->
