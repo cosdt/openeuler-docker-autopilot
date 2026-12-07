@@ -1,12 +1,12 @@
 # 场景二（应用自动升级）的软件清单，人工维护。
-# name: 软件名（与触发 Issue 的 software.name 对齐）
+# name: 看板软件名（传给 /api/v1/version/resolve）
 # docker: 在 openeuler-docker-images 的 {app, domain} 目录
 # conda:  在 openeuler/conda-ecopkgs 的 {package} 目录
 # create: 两库都没有，先用场景一新建镜像 {app, domain}
 # docker/conda 两个字段都在 = 两个仓都有；只有一个 = 只升级该仓。
 # 可选 version / tag / source_url / build_notes / allow_downgrade
-# 正式入口由 【自动升级需求】Issue 提供版本和上游证据；清单字段用于手动触发与兜底。
 # 由脚本重新生成时按软件名保留。
+# 初始内容由 scripts/utils/scrape_upgrade_apps.py 生成。
 apps:
 - name: grpc-java
   docker:
@@ -256,6 +256,11 @@ apps:
 - name: kokkos
   conda:
     package: kokkos
+  create:
+    app: kokkos
+    domain: HPC
+  version: 5.3.1
+  source_url: https://github.com/kokkos/kokkos
 - name: kraken2
   conda:
     package: kraken2
@@ -870,8 +875,8 @@ apps:
   docker:
     app: o3de
     domain: Cloud
-  version: 2610.0
-  tag: 2610.0
+  version: '2610.0'
+  tag: '2610.0'
   source_url: https://github.com/o3de/o3de
 - name: OpenCloudOS
   docker:
