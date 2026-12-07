@@ -8,7 +8,7 @@ name: Watch 【自动升级需求】 GitCode Issues
 # 对应旧监控工作流已删除，本入口是唯一的 Issue 认领入口。
 
 on:
-  # 主调度：hwyx86 上的 auto-upgrade-issue-poll.timer 每 5 分钟调用 workflow_dispatch
+  # 主调度：hwy2 上的 auto-upgrade-issue-poll.timer 每 5 分钟调用 workflow_dispatch
   # （安装脚本 deploy/auto-upgrade-issue-poll/install.sh）。
   # GitHub 自带 cron 只作低频兜底（best-effort，可能长期延迟或丢跑）。
   schedule:

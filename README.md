@@ -220,20 +220,20 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | `[self-hosted, Linux, ARM64, oe-image-arm64]` | 需要固定镜像构建机的收尾 Job：场景三的 aarch64 环境清理 |
 | `[self-hosted, Linux, oe-any]` | 架构无关 Job（场景二的 discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记），X64 与 ARM64 都可承接 |
 | `[self-hosted, Linux, X64]` | 监控、查询等轻量 Job（场景三） |
-| `[self-hosted, Linux, X64, oe-issue-poll]` | 三个场景的 Issue 轮询 Job（hwyx86 专用轮询机，与镜像构建机隔离） |
+| `[self-hosted, Linux, ARM64, oe-issue-poll]` | 三个场景的 Issue 轮询 Job（hwy2 专用轮询机，与镜像构建机隔离） |
 
 Runner 需预装 **Docker 与 buildx**。能力由 Job 启动时的 `scripts/runner_preflight.py` 自检把关——**缺失即失败，不做临时安装**。同一 Runner 上会有并发 Job，镜像 tag 与容器名均携带唯一标识，避免互相覆盖。
 
 > 校验 Job 使用通用的 `oe-upgrade-x64` / `oe-upgrade-arm64`，四台构建机上的实例都能承接，避免被单台 `oe-image-*` 机器占用时长时间排队；只有 `decide`、候选封存与交付这类需要固定镜像构建机的步骤仍锁 `oe-image-*`。
 
-Issue 轮询的主调度在 hwyx86 上，跑在专用 `oe-issue-poll` Runner 上（与镜像构建机隔离，不会被长任务卡住）：
+Issue 轮询的主调度在 hwy2 上，跑在专用 `oe-issue-poll` Runner 上（与镜像构建机隔离，不会被长任务卡住）：
 
 - **唯一入口** `monitor_auto_upgrade_issues.yml` 覆盖 `add` / `upgrade` / `upgrade openEuler` 三类 `【自动升级需求】` 请求，由 `auto-upgrade-issue-poll.timer` 每 5 分钟派发，安装脚本见 [`deploy/auto-upgrade-issue-poll/install.sh`](deploy/auto-upgrade-issue-poll/install.sh)；
 - **旧标题已下线**：`【new-image】` / `【new-version】` / `【oe-upgrade】` 不再识别，对应的 `monitor_new_image_issues.yml`、`monitor_upgrade_issues.yml` 已删除；`monitor_oe_upgrade_issues.yml` 仅保留为场景三控制器（按 Issue 编号派发，不再自行扫描）。
 
 GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，可能长期延迟或丢跑；需要换机器时设置 Variable `ISSUE_POLL_RUNNER_LABELS`。
 
-**Runner 磁盘巡检。** [`runner_disk_guard.yml`](.github/workflows/runner_disk_guard.yml) 给每台主 Runner 各派一个 Job，在本机取 `/`、`/var/lib/docker`、Runner 工作目录三者中最小的剩余空间；低于 70 GiB 时就地清理 BuildKit/buildx 缓存、停止的容器、未使用镜像和 7 天前的 runner 临时文件。同机另一个实例正在构建时（检测到运行中容器），只做安全清理，跳过 buildx/builder 全量清理。主调度由 hwyx86 上的 `runner-disk-guard.timer` 每 30 分钟触发（派发脚本复用 `/etc/oe-issue-poll/token`），安装脚本见 [`deploy/runner-disk-guard/install.sh`](deploy/runner-disk-guard/install.sh)；阈值可用 Variable `RUNNER_DISK_MIN_FREE_GIB` 或手动输入覆盖。
+**Runner 磁盘巡检。** [`runner_disk_guard.yml`](.github/workflows/runner_disk_guard.yml) 给每台主 Runner 各派一个 Job，在本机取 `/`、`/var/lib/docker`、Runner 工作目录三者中最小的剩余空间；低于 70 GiB 时就地清理 BuildKit/buildx 缓存、停止的容器、未使用镜像和 7 天前的 runner 临时文件。同机另一个实例正在构建时（检测到运行中容器），只做安全清理，跳过 buildx/builder 全量清理。主调度由 hwy2 上的 `runner-disk-guard.timer` 每 30 分钟触发（派发脚本复用 `/etc/oe-issue-poll/token`），安装脚本见 [`deploy/runner-disk-guard/install.sh`](deploy/runner-disk-guard/install.sh)；阈值可用 Variable `RUNNER_DISK_MIN_FREE_GIB` 或手动输入覆盖。
 
 场景二的发现 / 交付 Job 只需要 Python、git 与网络；双架构验证 Job 额外需要 Docker（由 preflight 把关）。AI Agent 统一使用锁定工具链中的 opencode，**Runner 无需安装 Node.js**；只有把 `AI_RUNNER` 切到 `claude-code` / `claude-code-account` 时才需要 Node 与 Claude Code CLI。
 
