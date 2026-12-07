@@ -591,13 +591,23 @@ def test_prepare_failure_comment_summarizes_completed_agents_and_blocker(tmp_pat
     assert "required JSON contract: issues, summary" in comment
 
 
-def test_github_workflow_dispatch_uses_token_only_in_environment():
+def test_github_workflow_dispatch_posts_to_rest_api():
     from scripts.lib.issue_lifecycle import dispatch_github_workflow
 
     calls = []
 
-    def run(command, **kwargs):
-        calls.append((command, kwargs))
+    class Response:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+    def open_url(request, **kwargs):
+        calls.append((request, kwargs))
+        return Response()
 
     dispatch_github_workflow(
         github_token="github-secret",
@@ -605,22 +615,22 @@ def test_github_workflow_dispatch_uses_token_only_in_environment():
         workflow="create_new_images.yml",
         ref="main",
         inputs={"operation": "scenario_one", "source_run_id": "64"},
-        run=run,
+        open_url=open_url,
     )
 
-    command, kwargs = calls[0]
-    assert command[:7] == [
-        "gh",
-        "workflow",
-        "run",
-        "create_new_images.yml",
-        "--repo",
-        "Meihan-chen/openeuler-docker-images-workflow",
-        "--ref",
-    ]
-    assert "github-secret" not in command
-    assert kwargs["env"]["GH_TOKEN"] == "github-secret"
-    assert kwargs["check"] is True
+    request, kwargs = calls[0]
+    assert request.full_url == (
+        "https://api.github.com/repos/"
+        "Meihan-chen/openeuler-docker-images-workflow"
+        "/actions/workflows/create_new_images.yml/dispatches"
+    )
+    assert request.get_method() == "POST"
+    assert request.get_header("Authorization") == "Bearer github-secret"
+    assert json.loads(request.data) == {
+        "ref": "main",
+        "inputs": {"operation": "scenario_one", "source_run_id": "64"},
+    }
+    assert kwargs["timeout"] == 30
 
 
 UPGRADE_ISSUE_TITLE = (

@@ -260,37 +260,62 @@ def test_github_run_name_is_parsed_without_one_request_per_task():
     assert runs[0].task_key == task.task_key
 
 
-def test_github_runs_are_listed_once_with_token_only_in_environment():
+def test_github_runs_are_listed_once_with_token_only_in_headers():
+    import json
+
     from scripts.lib.oe_upgrade_advance import list_github_workflow_runs
 
     calls = []
 
-    def run(command, **kwargs):
-        calls.append((command, kwargs))
-        return type(
-            "Completed",
-            (),
-            {
-                "stdout": (
-                    '[{"databaseId":123,"displayTitle":"x",'
-                    '"status":"completed","conclusion":"success",'
-                    '"url":"https://github.example/actions/runs/123"}]'
-                )
-            },
-        )()
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {
+                    "workflow_runs": [
+                        {
+                            "id": 123,
+                            "display_title": "x",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "html_url": "https://github.example/actions/runs/123",
+                        }
+                    ]
+                }
+            ).encode()
+
+    def open_url(request, **kwargs):
+        calls.append((request, kwargs))
+        return Response()
 
     rows = list_github_workflow_runs(
         github_token="secret",
         github_repository="example/workflow",
         workflow="oe_upgrade_worker.yml",
-        run=run,
+        open_url=open_url,
     )
 
-    assert len(rows) == 1
-    command, kwargs = calls[0]
-    assert command[:3] == ["gh", "run", "list"]
-    assert "secret" not in command
-    assert kwargs["env"]["GH_TOKEN"] == "secret"
+    assert rows == [
+        {
+            "databaseId": 123,
+            "displayTitle": "x",
+            "status": "completed",
+            "conclusion": "success",
+            "url": "https://github.example/actions/runs/123",
+        }
+    ]
+    request, kwargs = calls[0]
+    assert request.full_url == (
+        "https://api.github.com/repos/example/workflow/actions/workflows/"
+        "oe_upgrade_worker.yml/runs?per_page=100&page=1"
+    )
+    assert request.get_header("Authorization") == "Bearer secret"
+    assert kwargs["timeout"] == 30
 
 
 def test_target_state_index_requires_matching_file_meta_and_architectures(tmp_path):

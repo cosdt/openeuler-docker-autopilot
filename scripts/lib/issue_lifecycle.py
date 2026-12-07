@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -758,31 +758,41 @@ def dispatch_github_workflow(
     workflow: str,
     ref: str,
     inputs: Mapping[str, str],
-    run: Callable[..., Any] = subprocess.run,
+    open_url: Callable[..., Any] = urllib.request.urlopen,
 ) -> None:
-    """Dispatch a workflow through GitHub CLI without exposing its token."""
+    """Dispatch a workflow through the GitHub REST API without exposing its token."""
 
     if not github_token:
         raise IssueLifecycleError("GITHUB_TOKEN is required")
-    command = [
-        "gh",
-        "workflow",
-        "run",
-        workflow,
-        "--repo",
-        github_repository,
-        "--ref",
-        ref,
-    ]
-    for key, value in sorted(inputs.items()):
-        command.extend(("-f", f"{key}={value}"))
-    environment = os.environ.copy()
-    environment["GH_TOKEN"] = github_token
-    run(
-        command,
-        check=True,
-        env=environment,
+    url = (
+        f"https://api.github.com/repos/{github_repository}"
+        f"/actions/workflows/{workflow}/dispatches"
     )
+    request = urllib.request.Request(
+        url,
+        data=json.dumps({"ref": ref, "inputs": dict(inputs)}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {github_token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        method="POST",
+    )
+    try:
+        with open_url(request, timeout=30) as response:
+            status = int(getattr(response, "status", 204))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")
+        raise IssueLifecycleError(
+            f"workflow dispatch failed: HTTP {error.code}: {detail}"
+        ) from error
+    except urllib.error.URLError as error:
+        raise IssueLifecycleError(
+            f"workflow dispatch failed: {error.reason}"
+        ) from error
+    if status != 204:
+        raise IssueLifecycleError(f"workflow dispatch failed: HTTP {status}")
 
 
 def _default_title(report: FailureIssueReport) -> str:
