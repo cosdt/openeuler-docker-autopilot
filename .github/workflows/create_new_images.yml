@@ -6,7 +6,6 @@ run-name: >-
 # prepare -> round x4 -> package -> release -> deliver.
 #
 # Operations:
-#   pipeline_smoke  deterministic, no AI and no GitCode write
 #   validate_only   full validation, stops before delivery
 #   scenario_one    production entry, claimed from a GitCode Issue, delivers
 #                   in-run
@@ -20,9 +19,8 @@ on:
         description: "Explicit phase-one operation"
         required: true
         type: choice
-        default: pipeline_smoke
+        default: validate_only
         options:
-          - pipeline_smoke
           - validate_only
           - scenario_one
           - resume
@@ -93,8 +91,7 @@ jobs:
   prepare:
     name: Prepare round 1 candidate
     if: >-
-      ${{ inputs.operation == 'pipeline_smoke' ||
-          inputs.operation == 'validate_only' ||
+      ${{ inputs.operation == 'validate_only' ||
           inputs.operation == 'scenario_one' }}
     runs-on: [self-hosted, Linux, X64, oe-image-x86]
     # Leaves headroom around the bounded Creator/QA calls for deterministic
@@ -181,16 +178,29 @@ jobs:
             --opencode "${{ steps.tools.outputs.opencode_path }}" \
             --hadolint "${{ steps.tools.outputs.hadolint_path }}"
 
-      - name: Create deterministic smoke candidate
-        if: ${{ inputs.operation == 'pipeline_smoke' }}
+      - name: Replay Dockerfile in x86_64 container
+        if: >-
+          ${{ inputs.operation == 'validate_only' ||
+              inputs.operation == 'scenario_one' }}
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
-            phase1-smoke-generate \
+            phase1-replay \
             --workspace "${RUNNER_TEMP}/phase1-target" \
             --task-spec "${RUNNER_TEMP}/phase1-prepare/task-spec.json" \
             --base-sha "${{ steps.base.outputs.sha }}" \
-            --report-dir \
-              "${RUNNER_TEMP}/phase1-prepare/generation-reports"
+            --architecture x86_64 \
+            --mode generate \
+            --patch-out "${RUNNER_TEMP}/phase1-prepare/changes.patch" \
+            --report-dir "${RUNNER_TEMP}/phase1-prepare/generation-reports" \
+            --opencode "${{ steps.tools.outputs.opencode_path }}"
 
       - name: Detect upstream ARM source patch
         id: upstream-arm
@@ -208,29 +218,6 @@ jobs:
           echo "unsupported=${unsupported}" >> "${GITHUB_OUTPUT}"
           echo "upstream_unsupported=${unsupported} patch=${patch_path}"
 
-      - name: Lint generated Dockerfile
-        if: ${{ inputs.operation == 'pipeline_smoke' }}
-        env:
-          APP: ${{ inputs.app }}
-          VERSION: ${{ inputs.version }}
-          OS_VERSION: ${{ inputs.os_version }}
-          DOMAIN: ${{ inputs.domain }}
-        run: |
-          lint_report="${RUNNER_TEMP}/phase1-prepare/generation-reports/hadolint.txt"
-          lint_status=0
-          "${{ steps.tools.outputs.hadolint_path }}" \
-            "${RUNNER_TEMP}/phase1-target/${DOMAIN}/${APP}/${VERSION}/${OS_VERSION}/Dockerfile" \
-            > "${lint_report}" 2>&1 || lint_status=$?
-          cat "${lint_report}"
-          printf 'Hadolint advisory exit status: %s\n' "${lint_status}"
-
-      - name: Create generation patch
-        uses: ./.github/actions/phase1-emit-patch
-        with:
-          workspace: ${{ runner.temp }}/phase1-target
-          input-dir: ${{ runner.temp }}/phase1-prepare
-          output-dir: ${{ runner.temp }}/phase1-prepare
-
       - name: Create failure diagnostic patch
         if: ${{ failure() && steps.base.outputs.sha != '' }}
         continue-on-error: true
@@ -241,22 +228,6 @@ jobs:
           output-dir: ${{ runner.temp }}/phase1-prepare
           tolerate-missing: "true"
 
-      - name: Stage round 1 candidate
-        run: |
-          mkdir -p "${RUNNER_TEMP}/phase1-patch1"
-          cp "${RUNNER_TEMP}/phase1-prepare/task-spec.json" \
-            "${RUNNER_TEMP}/phase1-prepare/base-sha.txt" \
-            "${RUNNER_TEMP}/phase1-prepare/changes.patch" \
-            "${RUNNER_TEMP}/phase1-patch1/"
-
-      - name: Upload round 1 candidate
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: phase1-patch1-${{ github.run_id }}
-          path: ${{ runner.temp }}/phase1-patch1/
-          if-no-files-found: error
-          retention-days: 30
-
       - name: Upload generation artifact
         if: ${{ always() && steps.base.outputs.sha != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -265,6 +236,115 @@ jobs:
           path: ${{ runner.temp }}/phase1-prepare/
           if-no-files-found: error
           retention-days: 30
+
+  replay-aarch64:
+    name: Replay aarch64
+    needs: [prepare]
+    if: >-
+      ${{ always() &&
+          needs.prepare.result == 'success' &&
+          (inputs.operation == 'validate_only' ||
+           inputs.operation == 'scenario_one') }}
+    runs-on: [self-hosted, Linux, ARM64, oe-upgrade-arm64]
+    timeout-minutes: 360
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up native runner (aarch64)
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: aarch64
+          preflight: "true"
+
+      - name: Download generation artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phase1-generation-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase1-generation
+
+      - name: Replay generation patch
+        id: replay
+        uses: ./.github/actions/phase1-replay
+        with:
+          input-dir: ${{ runner.temp }}/phase1-generation
+          workspace: ${{ runner.temp }}/phase1-target
+          architecture: aarch64
+          evidence-dir: ${{ runner.temp }}/phase1-arm-replay
+
+      - name: Replay Dockerfile on aarch64
+        if: ${{ steps.replay.outputs.replayed == 'true' }}
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
+          GITCODE_TOKEN: ${{ inputs.operation == 'scenario_one' && secrets.GITCODE_TOKEN || '' }}
+          GITCODE_FORK_REPO: ${{ vars.GITCODE_FORK_REPO }}
+          GITCODE_BOT_USERNAME: ${{ vars.GITCODE_BOT_USERNAME }}
+          GIT_COMMIT_NAME: ${{ vars.GIT_COMMIT_NAME }}
+          GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL }}
+          PUSH_BRANCH: ${{ inputs.operation == 'scenario_one' }}
+        run: |
+          base_sha="$(tr -d '\n' < "${RUNNER_TEMP}/phase1-generation/base-sha.txt")"
+          push_args=()
+          if [ "${PUSH_BRANCH}" = "true" ]; then
+            push_args+=(--push)
+          fi
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-replay \
+            --workspace "${RUNNER_TEMP}/phase1-target" \
+            --task-spec "${RUNNER_TEMP}/phase1-generation/task-spec.json" \
+            --base-sha "${base_sha}" \
+            --architecture aarch64 \
+            --mode replay \
+            --patch-out "${RUNNER_TEMP}/phase1-patch1/changes.patch" \
+            --report-dir "${RUNNER_TEMP}/phase1-arm-replay" \
+            --opencode "${{ steps.tools.outputs.opencode_path }}" \
+            "${push_args[@]}"
+
+      - name: Stage round 1 candidate
+        run: |
+          mkdir -p "${RUNNER_TEMP}/phase1-patch1"
+          cp "${RUNNER_TEMP}/phase1-generation/task-spec.json" \
+            "${RUNNER_TEMP}/phase1-generation/base-sha.txt" \
+            "${RUNNER_TEMP}/phase1-patch1/"
+
+      - name: Upload round 1 candidate
+        if: ${{ steps.replay.outputs.replayed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phase1-patch1-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase1-patch1/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload arm replay evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phase1-arm-replay-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase1-arm-replay/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Cleanup replay containers
+        if: ${{ always() }}
+        run: |
+          ids=$(docker ps -aq --filter "name=oe-phase1-replay-" || true)
+          if [ -n "${ids}" ]; then
+            docker rm -f ${ids} || true
+          fi
+
+      - name: Fail when replay did not run
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
+        run: |
+          echo "candidate replay did not run; refusing to continue" >&2
+          exit 1
 
   seed-resume:
     name: Seed resumed run artifacts
@@ -472,22 +552,22 @@ jobs:
 
   round-1:
     name: "Round 1: validate and fix"
-    needs: [prepare, seed-resume]
+    needs: [prepare, seed-resume, replay-aarch64]
     if: >-
       ${{ always() &&
-          ((needs.prepare.result == 'success') ||
-           (needs.seed-resume.result == 'success' &&
-            inputs.resume_from == '1')) }}
+          ((needs.replay-aarch64.result == 'success') ||
+           (needs.replay-aarch64.result == 'skipped' &&
+            ((needs.prepare.result == 'success') ||
+             (needs.seed-resume.result == 'success' &&
+              inputs.resume_from == '1')))) }}
     uses: ./.github/workflows/_create_new_image_rounds.yml
     with:
       round: "1"
       operation: ${{ inputs.operation }}
-      max_rounds: ${{ inputs.operation == 'pipeline_smoke' && '0' || '3' }}
+      max_rounds: "3"
       next_round: "2"
     secrets:
-      DEEPSEEK_API_KEY: >-
-        ${{ inputs.operation != 'pipeline_smoke' &&
-        (secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY) || '' }}
+      DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
 
   round-2:
     name: "Round 2: validate and fix"
@@ -503,12 +583,10 @@ jobs:
     with:
       round: "2"
       operation: ${{ inputs.operation }}
-      max_rounds: ${{ inputs.operation == 'pipeline_smoke' && '0' || '3' }}
+      max_rounds: "3"
       next_round: "3"
     secrets:
-      DEEPSEEK_API_KEY: >-
-        ${{ inputs.operation != 'pipeline_smoke' &&
-        (secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY) || '' }}
+      DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
 
   round-3:
     name: "Round 3: validate and fix"
@@ -524,12 +602,10 @@ jobs:
     with:
       round: "3"
       operation: ${{ inputs.operation }}
-      max_rounds: ${{ inputs.operation == 'pipeline_smoke' && '0' || '3' }}
+      max_rounds: "3"
       next_round: "4"
     secrets:
-      DEEPSEEK_API_KEY: >-
-        ${{ inputs.operation != 'pipeline_smoke' &&
-        (secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY) || '' }}
+      DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
 
   round-4:
     name: "Round 4: validate and fix"
@@ -545,12 +621,10 @@ jobs:
     with:
       round: "4"
       operation: ${{ inputs.operation }}
-      max_rounds: ${{ inputs.operation == 'pipeline_smoke' && '0' || '3' }}
+      max_rounds: "3"
       next_round: "5"
     secrets:
-      DEEPSEEK_API_KEY: >-
-        ${{ inputs.operation != 'pipeline_smoke' &&
-        (secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY) || '' }}
+      DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
 
   package-candidate:
     name: Seal and publish final candidate
@@ -738,9 +812,7 @@ jobs:
         if: ${{ inputs.operation != 'resume' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: >-
-            phase1-${{ inputs.operation == 'pipeline_smoke' &&
-            'smoke-' || '' }}candidate-${{ github.run_id }}
+          name: phase1-candidate-${{ github.run_id }}
           path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
           retention-days: 30
@@ -764,17 +836,6 @@ jobs:
             printf -- "- Promotion input \`validated_run_id\`: \`%s\`\n" \
               "${{ github.run_id }}"
             printf -- '- No GitCode branch, PR, or Issue was written.\n'
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Publish pipeline smoke handoff
-        if: ${{ inputs.operation == 'pipeline_smoke' }}
-        run: |
-          {
-            printf '## Pipeline smoke passed\n\n'
-            printf -- "- Evidence artifact: \`phase1-smoke-candidate-%s\`\n" \
-              "${{ github.run_id }}"
-            printf -- '- This synthetic candidate is not promotable.\n'
-            printf -- '- No AI or GitCode write API was used.\n'
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Publish resume diagnostic handoff
@@ -987,6 +1048,7 @@ jobs:
           startsWith(inputs.source_run_id, 'issue:') }}
     needs:
       - prepare
+      - replay-aarch64
       - seed-resume
       - round-1
       - round-2
@@ -1008,6 +1070,14 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: phase1-generation-${{ github.run_id }}
+          path: ${{ runner.temp }}/needs-human
+
+      - name: Download arm replay failure evidence
+        if: ${{ needs.replay-aarch64.result == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phase1-arm-replay-${{ github.run_id }}
           path: ${{ runner.temp }}/needs-human
 
       - name: Download needs-human-review evidence
@@ -1034,6 +1104,7 @@ jobs:
             ${{ needs.deliver-fork-pr.result == 'success' &&
                 'success' ||
                 (needs.prepare.result == 'failure' ||
+                 needs.replay-aarch64.result == 'failure' ||
                  (needs.round-1.result == 'success' &&
                   needs.round-1.outputs.terminal_status ==
                   'needs-human-review') ||
@@ -1052,6 +1123,7 @@ jobs:
           PR_URL: ${{ needs.deliver-fork-pr.outputs.pr_url }}
           FAILURE_SUMMARY: >-
             prepare=${{ needs.prepare.result }},
+            arm-replay=${{ needs.replay-aarch64.result }},
             round-1=${{ needs.round-1.result }},
             round-2=${{ needs.round-2.result }},
             round-3=${{ needs.round-3.result }},

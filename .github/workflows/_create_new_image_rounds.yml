@@ -38,8 +38,6 @@ on:
         default: single
     secrets:
       DEEPSEEK_API_KEY:
-        # pipeline_smoke converges deterministically and must never repair,
-        # so the caller passes no key for that operation.
         required: false
     outputs:
       converged:
@@ -92,9 +90,7 @@ jobs:
           evidence-dir: ${{ runner.temp }}/phase1-round
 
       - name: Validate natively (x86_64)
-        if: >-
-          ${{ steps.replay.outputs.replayed == 'true' &&
-              inputs.operation != 'pipeline_smoke' }}
+        if: ${{ steps.replay.outputs.replayed == 'true' }}
         continue-on-error: true
         run: |
           mkdir -p "${RUNNER_TEMP}/phase1-round"
@@ -106,23 +102,6 @@ jobs:
             --run-id "${{ github.run_id }}" \
             --report "${RUNNER_TEMP}/phase1-round/x86_64.json" \
             --junit "${RUNNER_TEMP}/phase1-round/x86_64.junit.xml"
-
-      - name: Run native pipeline smoke (x86_64)
-        if: >-
-          ${{ steps.replay.outputs.replayed == 'true' &&
-              inputs.operation == 'pipeline_smoke' }}
-        continue-on-error: true
-        run: |
-          mkdir -p "${RUNNER_TEMP}/phase1-round"
-          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
-            phase1-native-smoke \
-            --workspace "${RUNNER_TEMP}/phase1-target" \
-            --task-spec "${RUNNER_TEMP}/phase1-input/task-spec.json" \
-            --architecture x86_64 \
-            --run-id "${{ github.run_id }}" \
-            --report "${RUNNER_TEMP}/phase1-round/x86_64.json" \
-            --junit "${RUNNER_TEMP}/phase1-round/x86_64.junit.xml" \
-            --repair-report-dir "${RUNNER_TEMP}/phase1-round/smoke-agents"
 
       - name: Upload round evidence (x86_64)
         if: ${{ always() }}
@@ -166,9 +145,7 @@ jobs:
           evidence-dir: ${{ runner.temp }}/phase1-round
 
       - name: Validate natively (aarch64)
-        if: >-
-          ${{ steps.replay.outputs.replayed == 'true' &&
-              inputs.operation != 'pipeline_smoke' }}
+        if: ${{ steps.replay.outputs.replayed == 'true' }}
         continue-on-error: true
         run: |
           mkdir -p "${RUNNER_TEMP}/phase1-round"
@@ -180,23 +157,6 @@ jobs:
             --run-id "${{ github.run_id }}" \
             --report "${RUNNER_TEMP}/phase1-round/aarch64.json" \
             --junit "${RUNNER_TEMP}/phase1-round/aarch64.junit.xml"
-
-      - name: Run native pipeline smoke (aarch64)
-        if: >-
-          ${{ steps.replay.outputs.replayed == 'true' &&
-              inputs.operation == 'pipeline_smoke' }}
-        continue-on-error: true
-        run: |
-          mkdir -p "${RUNNER_TEMP}/phase1-round"
-          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
-            phase1-native-smoke \
-            --workspace "${RUNNER_TEMP}/phase1-target" \
-            --task-spec "${RUNNER_TEMP}/phase1-input/task-spec.json" \
-            --architecture aarch64 \
-            --run-id "${{ github.run_id }}" \
-            --report "${RUNNER_TEMP}/phase1-round/aarch64.json" \
-            --junit "${RUNNER_TEMP}/phase1-round/aarch64.junit.xml" \
-            --repair-report-dir "${RUNNER_TEMP}/phase1-round/smoke-agents"
 
       - name: Upload round evidence (aarch64)
         if: ${{ always() }}

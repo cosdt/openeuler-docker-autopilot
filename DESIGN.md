@@ -282,6 +282,8 @@ GitCode Issue 创建（标题 `【自动升级需求】add ...`）
     → parse_issue.py 解析 (package_name, source_repo_url, domain, os_version)
       → Image Creator 生成 → 确定性镜像门禁
       → Testcase Creator 生成 → QA1 → Creator 修正 → QA2；分歧不 veto
+      → x86_64 容器逐条重放（失败当场修）
+      → arm64 容器 AI 重放（只修架构差异）
       → docker build（x86_64 + ARM64 并行）+ 测试执行
         ┌─ 通过？→ 最终目标门禁 → fork-deliver → 提 PR（附 Testcase QA 审查记录）
         └─ 失败？→ Fixer 分析日志 + 修复 → 重新本地验证

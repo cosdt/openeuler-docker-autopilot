@@ -31,12 +31,12 @@ Stage: 场景二失败修复 / 双架构重放（upgrade_repair）
 import argparse
 import json
 import os
-import platform
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Mapping
 
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 sys.path.insert(0, PROJECT_ROOT)
@@ -62,6 +62,13 @@ from scripts.lib import (  # noqa: E402
 )
 from scripts.lib.agent_policy import build_policy  # noqa: E402
 from scripts.lib.agent_runtime import run_agent  # noqa: E402
+from scripts.lib.container_replay import (  # noqa: E402
+    CandidateReview,
+    ContainerReplayError,
+    detect_arch,
+    run_container_rounds,
+    validate_test_script,
+)
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -102,8 +109,7 @@ class ReplayUnavailableError(version_upgrade.UpgradeError):
 
 def _detect_arch() -> str:
     """按 runner 架构选择重放/修复的容器架构。"""
-    machine = platform.machine().lower()
-    return "aarch64" if machine in {"aarch64", "arm64"} else "x86_64"
+    return detect_arch()
 
 
 
@@ -419,15 +425,7 @@ def _repair_files(
     upstream_evidence_payload: dict | None = None,
 ) -> tuple[str, str | None, dict[str, str], str, str]:
     """让 Agent 在容器里复现并修复失败指令；失败即终止，不静默保留原文件。"""
-    api_key = ai_provider.api_key()
-    executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
-    if not api_key or not executable:
-        raise version_upgrade.UpgradeError(
-            f"{task.app}: 缺少 AI 凭证/opencode，无法执行修复"
-        )
-
     stage = "upgrade-replay" if mode == "replay" else "upgrade-repair"
-    output_dockerfile = Path(session["output_dockerfile"])
     notes = app_notes.load(task.app)
     agent_timeout = app_notes.generate_timeout_seconds(notes)
     if notes is not None and notes.body:
@@ -442,15 +440,15 @@ def _repair_files(
             f"{task.app}: 注意点文档覆盖修复预算 "
             f"{notes.generate_timeout_minutes} 分钟",
         )
-    findings: list[str] = []
-    for round_no in range(MAX_REPAIR_ROUNDS):
-        prompt = build_repair_prompt(
+
+    def prompt_builder(*, findings: list[str] | None) -> str:
+        return build_repair_prompt(
             task=task,
             dockerfile_text=dockerfile_text,
             test_script_text=test_script_text,
             evidence=evidence,
             instructions=instructions,
-            findings=findings or None,
+            findings=findings,
             session=session,
             notes=notes,
             mode=mode,
@@ -458,64 +456,10 @@ def _repair_files(
             supporting=supporting,
             upstream_evidence_payload=upstream_evidence_payload,
         )
-        log_stage(stage, f"{task.app}: {mode} agent round {round_no + 1}")
-        agent_error: Exception | None = None
-        result = None
-        try:
-            result = run_agent(
-                executable=Path(executable),
-                role=REPAIR_AGENT_ROLE,
-                prompt=prompt,
-                workspace=repo_dir,
-                api_key=api_key,
-                required_keys=REPAIR_REQUIRED_KEYS,
-                timeout=agent_timeout,
-            )
-        except Exception as error:  # noqa: BLE001 - 落盘产物优先于退出码
-            agent_error = error
-            log_stage(
-                stage,
-                f"{task.app}: agent 异常 {type(error).__name__}: {error}",
-            )
-        finally:
-            written = read_agent_file(output_dockerfile)
-            _reset_workspace(repo_dir)
 
-        payload = result.payload if result is not None else {}
-        if mode == "replay" and payload.get("success") is False:
-            reason = (
-                payload.get("error")
-                or payload.get("summary")
-                or "Agent 无法证明该架构可构建"
-            )
-            raise ReplayUnavailableError(
-                str(reason),
-                app_note=_app_note(payload),
-                install_mode=upstream_evidence.resolved_install_mode(
-                    {
-                        "install_mode": payload.get("install_mode"),
-                        "evidence": upstream_evidence_payload,
-                    }
-                ),
-            )
-        candidate = written or payload.get("dockerfile")
-        if not isinstance(candidate, str) or not candidate.strip():
-            findings = [
-                str(payload.get("error") or "")
-                or (
-                    f"Agent 异常且未落盘 Dockerfile："
-                    f"{type(agent_error).__name__}: {agent_error}"
-                    if agent_error is not None
-                    else "Agent 未返回非空的 dockerfile 字符串"
-                )
-            ]
-            log_stage(stage, f"{task.app}: findings={findings}")
-            continue
-        if agent_error is not None:
-            log_stage(
-                stage,
-                f"{task.app}: agent 未正常结束，但容器内已落盘 Dockerfile，继续采用",
-            )
+    def review_candidate(
+        candidate: str, payload: Mapping[str, object]
+    ) -> CandidateReview:
         findings = version_upgrade.check_dockerfile(candidate, task.version)
         findings += supporting_files.deterministic_findings(supporting or [])
         review_findings, updates = supporting_files.validate(
@@ -525,21 +469,72 @@ def _repair_files(
         script = payload.get("test_script")
         repaired_script: str | None = None
         if isinstance(script, str) and script.strip():
-            findings += _validate_test_script(script)
+            findings += validate_test_script(script)
             repaired_script = script
-        if not findings:
-            return candidate, repaired_script, updates, _app_note(payload), (
-                upstream_evidence.resolved_install_mode(
-                    {
-                        "install_mode": payload.get("install_mode"),
-                        "evidence": upstream_evidence_payload,
-                    }
-                )
-            )
-        log_stage(stage, f"{task.app}: findings={findings}")
+        return CandidateReview(
+            findings=findings,
+            test_script=repaired_script,
+            supporting_updates=updates,
+        )
 
-    raise version_upgrade.UpgradeError(
-        f"{task.app}: 修复未通过校验：{'；'.join(findings)}"
+    def unavailable(payload: Mapping[str, object]) -> None:
+        reason = (
+            payload.get("error")
+            or payload.get("summary")
+            or "Agent 无法证明该架构可构建"
+        )
+        raise ReplayUnavailableError(
+            str(reason),
+            app_note=_app_note(dict(payload)),
+            install_mode=upstream_evidence.resolved_install_mode(
+                {
+                    "install_mode": payload.get("install_mode"),
+                    "evidence": upstream_evidence_payload,
+                }
+            ),
+        )
+
+    try:
+        outcome = run_container_rounds(
+            repo_dir=repo_dir,
+            task=task,
+            dockerfile_text=dockerfile_text,
+            test_script_text=test_script_text,
+            evidence=evidence,
+            instructions=instructions,
+            session=session,
+            mode=mode,
+            arch=arch,
+            supporting=supporting,
+            upstream_evidence_payload=upstream_evidence_payload,
+            prompt_builder=prompt_builder,
+            review_candidate=review_candidate,
+            role=REPAIR_AGENT_ROLE,
+            required_keys=REPAIR_REQUIRED_KEYS,
+            max_rounds=MAX_REPAIR_ROUNDS,
+            timeout=agent_timeout,
+            log_scope=stage,
+            unavailable_handler=unavailable if mode == "replay" else None,
+        )
+    except ReplayUnavailableError:
+        raise
+    except ContainerReplayError as error:
+        raise version_upgrade.UpgradeError(
+            f"{task.app}: 修复未通过校验：{'；'.join(error.findings)}"
+        ) from error
+
+    payload = dict(outcome.payload)
+    return (
+        outcome.dockerfile,
+        outcome.test_script,
+        dict(outcome.supporting_updates),
+        _app_note(payload),
+        upstream_evidence.resolved_install_mode(
+            {
+                "install_mode": payload.get("install_mode"),
+                "evidence": upstream_evidence_payload,
+            }
+        ),
     )
 
 

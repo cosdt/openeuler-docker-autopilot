@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.harness import upgrade_repair  # noqa: E402
+from scripts.lib import container_replay  # noqa: E402
 from scripts.lib.task_spec import TaskSpec  # noqa: E402
 
 
@@ -220,14 +221,14 @@ class ReplayUnavailableTest(unittest.TestCase):
                 )
 
             with (
-                mock.patch.object(upgrade_repair, "run_agent", fake_run_agent),
+                mock.patch.object(container_replay, "run_agent", fake_run_agent),
                 mock.patch.object(
                     upgrade_repair.ai_provider, "api_key", return_value="k"
                 ),
                 mock.patch.object(
-                    upgrade_repair, "read_agent_file", return_value=None
+                    container_replay, "read_agent_file", return_value=None
                 ),
-                mock.patch.object(upgrade_repair, "_reset_workspace"),
+                mock.patch.object(container_replay, "reset_workspace"),
                 mock.patch.dict(
                     os.environ, {"OPENCODE_BIN": sys.executable}
                 ),

@@ -264,12 +264,12 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 |--------|------|------|
 | `GITCODE_TOKEN` | GitCode 代码与 PR 读写：克隆目标仓、推送升级分支、创建 PR、评论与打标签；CI 修复组件读日志同样依赖它 | 必填 |
 | `GITCODE_ISSUE_TOKEN` | GitCode **Issue 管理专用**的高权限 token：扫描 / 认领 Issue、修改 Issue 状态、回写结果评论。留空时回退 `GITCODE_TOKEN`；Issue 由其他用户创建时，必须使用目标仓有 Issue 管理权限的账号 | 建议必填 |
-| `AI_API_KEY` | **所有场景统一的模型 Key**（当前为火山引擎 API 网关 Key）；留空时回退 `DEEPSEEK_API_KEY` | 除 `pipeline_smoke` 外必填 |
+| `AI_API_KEY` | **所有场景统一的模型 Key**（当前为火山引擎 API 网关 Key）；留空时回退 `DEEPSEEK_API_KEY` | 必填 |
 | `DEEPSEEK_API_KEY` | 兼容别名：仅在未配置 `AI_API_KEY` 时作为 Key 使用 | 可选 |
 | `DISPATCH_TOKEN` | CI 修复组件专用：触发本仓 `repository_dispatch`、读写 `ci-fix-log` 数据分支、checkout 源仓库、推送 fix 分支、创建 Fix PR（GitHub PAT，需 `repo` + `workflow` scope） | 使用 CI 修复组件时必填 |
 | `CLAUDE_CREDENTIALS_JSON` | `AI_RUNNER=claude-code-account` 时的 Claude.ai OAuth 凭证 | 可选 |
 
-> `pipeline_smoke` 确定性收敛、绝不触发修复，因此调用方**不向它传递 API Key**——这是一条被工作流签名固化的约束，也是验证部署是否正确最省成本的方式。
+> 场景一与场景二的所有 Agent 阶段（生成、x86/arm 容器重放、修复）都依赖该 Key。
 
 ### 2.3 Variables
 
@@ -314,9 +314,9 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 
 换成其它 OpenAI 兼容服务商：改 `OPENAI_BASE_URL` + `AI_MODEL`（`<provider_id>/<model>`）+ `AI_PROVIDER_ID` 三者一致即可。若要用 opencode 内置 provider（如 `deepseek/…`、`anthropic/…`），把 `AI_MODEL` 前缀改成对应内置 id 即可——前缀与 `AI_PROVIDER_ID` 不一致时不会注入自定义 provider，会走 opencode 内置配置。
 
-### 2.4 冒烟验证
+### 2.4 验证
 
-部署完成后，从 Actions 页面手动运行 **Create New Images**，`operation` 选 `pipeline_smoke`：它跑完整编排链路，但不调用 AI、不做任何 GitCode 写操作，用于确认 Runner、工具链与编排本身健康。
+部署完成后，从 Actions 页面手动运行 **Create New Images**，`operation` 选 `validate_only`：它跑完整生成与双架构验证链路，但不做任何 GitCode 写操作，用于确认 Runner、工具链与编排本身健康。
 
 场景二的正式入口是 GitCode **`【自动升级需求】upgrade <app> to <version> on openEuler <version>` Issue**：标题给出应用名、目标版本与 openEuler 版本，正文用平铺字段给出上游证据（旧的 JSON 证据块仍可识别）。运行 `monitor_auto_upgrade_issues.yml` 认领待处理 Issue 后，把 `app` / `version` / `os_version` / `evidence` / `source_issue` 派发给 **App Version Upgrade**，流程口径是：Issue 证据 → 对比两个目标仓已有目录 → 驱动镜像构建与测试生成，最终是否通过由双架构构建与功能测试决定。也可手动触发该工作流，用 `app` 指定单个应用并给 `version` / `source_url`；手动路径不带证据时回落到最小 manual 证据，不传 `app` 即按清单全量扫描。`limit` 控制单轮最多升级几个应用。并发组按 `app` 隔离（`app-version-upgrade-<app>`，app 为空时按 ref）：逐 app 派发时不同应用并行、同一应用串行，避免固定并发组下排队 run 互相顶掉丢请求。
 
@@ -336,6 +336,8 @@ monitor_auto_upgrade_issues.yml  (统一入口，由轮询机每 5 分钟派发)
    ▼ workflow_dispatch
 create_new_images.yml  (operation = scenario_one)
    ├─ prepare        解析 Issue、锁定工具链、生成第 1 轮候选
+   │                  → phase1-replay（x86_64 容器内逐条重放，失败当场修）
+   ├─ replay-aarch64 arm64 容器内 AI 重放同一份 Dockerfile，修架构差异
    ├─ round-1..4     调用 _create_new_image_rounds.yml，每轮：
    │                   x86_64 构建测试 ∥ aarch64 构建测试 → decide 汇总
    │                   未收敛且未终止 → Fixer 修复（每轮上限 3 次）→ 下一轮
@@ -346,18 +348,18 @@ create_new_images.yml  (operation = scenario_one)
 
 **收敛规则：**
 
+- 生成后先在 x86_64 容器里逐条重放，再在 arm64 容器里 AI 重放；两次重放共用同一套容器执行逻辑；
 - 一轮同时验证两个架构，因此**通过的那一轮本身就是双架构证明**；
 - 验证失败**不会让 Job 失败**——decide 阶段需要读到两份报告才能裁决，失败的构建也必须交出证据；
 - 4 轮仍未收敛 → 终止状态 `needs-human-review`，保留全部证据。
 
-### 3.2 五种 operation
+### 3.2 四种 operation
 
 `create_new_images.yml` 用一个显式的 `operation` 输入区分用途，避免"同一个按钮做不同的事"：
 
 | operation | 是否调用 AI | 是否写 GitCode | 用途 |
 |-----------|:----------:|:-------------:|------|
-| `pipeline_smoke` | ✗ | ✗ | 确定性冒烟，验证编排与 Runner |
-| `validate_only` | ✓ | ✗ | 完整验证，停在交付之前 |
+| `validate_only` | ✓ | ✗ | 默认 operation；完整验证，停在交付之前 |
 | `scenario_one` | ✓ | ✓ | 生产入口，从 GitCode Issue 认领并在同一次运行内交付 |
 | `resume` | ✓ | 视续跑点 | 从上一次运行的某一轮或 package 阶段续跑 |
 | `fork_pr` | ✗ | ✓ | 交付一个已验证的候选 |
@@ -368,10 +370,12 @@ create_new_images.yml  (operation = scenario_one)
 
 | Agent | 职责 | 对抗关系 |
 |-------|------|---------|
-| [`image-creator.md`](.github/agents/image-creator.md) | 按目标仓规范生成 Dockerfile、`meta.yml`、README、`doc/image-info.yml` | 无 QA 语义复核，直接进确定性门禁 |
+| [`image-creator.md`](.github/agents/image-creator.md) | 按目标仓规范生成 Dockerfile、`meta.yml`、README、`doc/image-info.yml`；随后在 x86_64 / arm64 容器里逐条重放 Dockerfile | 无 QA 语义复核，直接进确定性门禁 |
 | [`testcase-creator.md`](.github/agents/testcase-creator.md) | 生成共享测试入口 `tests/test.sh` 与可选辅助函数 | 被 Testcase QA 质疑 |
 | [`testcase-qa.md`](.github/agents/testcase-qa.md) | 对抗式复核测试语义与证据链 | Creator → QA1 → 修正 → QA2；分歧不 veto |
 | [`code-fixer.md`](.github/agents/code-fixer.md) | 依据结构化失败证据做最小范围修复，内置故障诊断 | 仅在本地验证失败后介入 |
+
+**容器重放：** `prepare` 在 x86_64 上把 Dockerfile 指令逐条执行、失败当场修；`replay-aarch64` 在 arm64 上对同一份文件再做一次完整重放，只修架构差异。两次都允许修改 `Dockerfile` 与 `tests/test.sh`，通过后才进入双架构原生构建。
 
 **镜像侧为什么没有 QA？** 镜像语义复核被确定性检查取代——镜像预检、身份契约、hadolint 在 Testcase Creator 启动前完成。固定 UID/GID 因缺少语义证明链而被禁止，只允许动态身份或复用基础镜像已有身份。
 

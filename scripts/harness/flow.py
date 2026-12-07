@@ -27,7 +27,6 @@ from scripts.lib.generation_pipeline import (
     GenerationPipelineError,
     lint_dockerfile,
     run_generation_pipeline,
-    write_smoke_candidate,
 )
 from scripts.lib.git_workspace import (
     GitWorkspaceError,
@@ -61,7 +60,6 @@ from scripts.lib.native_validation import (
     NativeValidationError,
     release_run_builders,
     validate_native_image,
-    validate_native_smoke,
     write_infrastructure_failure_evidence,
 )
 from scripts.lib.oe_upgrade_contract import (
@@ -120,6 +118,7 @@ from scripts.lib.target_contract import (
     validate_new_image_target_base,
 )
 from scripts.lib.upstream_format_check import run_upstream_format_check
+from scripts.harness import phase1_replay as phase1_replay_stage
 from scripts.harness.parse_issue import (
     parse_issue_request,
     parse_upgrade_issue_request,
@@ -885,18 +884,21 @@ def cmd_phase1_generate(args: argparse.Namespace) -> None:
     )
 
 
-def cmd_phase1_smoke_generate(args: argparse.Namespace) -> None:
-    task = _load_task(args.task_spec)
-    args.report_dir.mkdir(parents=True, exist_ok=True)
-    smoke = write_smoke_candidate(workspace=args.workspace, task=task)
-    gate = validate_generated_target(
-        repo=args.workspace,
-        task=task,
+def cmd_phase1_replay(args: argparse.Namespace) -> None:
+    if args.opencode:
+        os.environ.setdefault("OPENCODE_BIN", args.opencode)
+    phase1_replay_stage.run(
+        workspace=args.workspace,
+        task_spec_path=args.task_spec,
         base_sha=args.base_sha,
+        architecture=args.architecture,
+        mode=args.mode,
+        patch_out=args.patch_out,
+        report_dir=args.report_dir,
+        branch=args.branch,
+        push=args.push,
+        instructions=args.instructions,
     )
-    _write_json(args.report_dir / "smoke-generation.json", smoke)
-    _write_json(args.report_dir / "gates.json", gate)
-    _print_json({"status": "passed", "mode": "pipeline_smoke"})
 
 
 def cmd_phase1_native_repair(args: argparse.Namespace) -> None:
@@ -949,20 +951,6 @@ def cmd_phase1_infra_evidence(args: argparse.Namespace) -> None:
         report_path=args.report,
         junit_path=args.junit,
         attempts=args.attempts,
-    )
-    _print_json(report)
-
-
-def cmd_phase1_native_smoke(args: argparse.Namespace) -> None:
-    report = validate_native_smoke(
-        workspace=args.workspace,
-        task=_load_task(args.task_spec),
-        architecture=args.architecture,
-        run_id=args.run_id,
-        report_path=args.report,
-        junit_path=args.junit,
-        repair_report_dir=args.repair_report_dir,
-        format_validator=run_upstream_format_check,
     )
     _print_json(report)
 
@@ -1373,15 +1361,26 @@ def _add_generation_commands(commands: argparse._SubParsersAction) -> None:
     generate.add_argument("--hadolint", required=True, type=Path)
     generate.set_defaults(handler=cmd_phase1_generate)
 
-    smoke = commands.add_parser(
-        "phase1-smoke-generate",
-        help="Create the deterministic zero-AI candidate",
+    replay = commands.add_parser(
+        "phase1-replay",
+        help="Replay one candidate Dockerfile in a native container",
     )
-    smoke.add_argument("--workspace", required=True, type=Path)
-    smoke.add_argument("--task-spec", required=True, type=Path)
-    smoke.add_argument("--base-sha", required=True)
-    smoke.add_argument("--report-dir", required=True, type=Path)
-    smoke.set_defaults(handler=cmd_phase1_smoke_generate)
+    replay.add_argument("--workspace", required=True, type=Path)
+    replay.add_argument("--task-spec", required=True, type=Path)
+    replay.add_argument("--base-sha", required=True)
+    replay.add_argument(
+        "--architecture", required=True, choices=("x86_64", "aarch64")
+    )
+    replay.add_argument(
+        "--mode", required=True, choices=("generate", "replay")
+    )
+    replay.add_argument("--patch-out", required=True, type=Path)
+    replay.add_argument("--report-dir", required=True, type=Path)
+    replay.add_argument("--branch", default="")
+    replay.add_argument("--push", action="store_true")
+    replay.add_argument("--instructions", default="")
+    replay.add_argument("--opencode", default="")
+    replay.set_defaults(handler=cmd_phase1_replay)
 
 
 def _add_native_arguments(parser: argparse.ArgumentParser) -> None:
@@ -1436,14 +1435,6 @@ def _add_native_commands(commands: argparse._SubParsersAction) -> None:
     infra.add_argument("--junit", required=True, type=Path)
     infra.add_argument("--attempts", required=True, type=int)
     infra.set_defaults(handler=cmd_phase1_infra_evidence)
-
-    smoke = commands.add_parser(
-        "phase1-native-smoke",
-        help="Exercise native Docker validation plumbing without AI",
-    )
-    _add_native_arguments(smoke)
-    smoke.add_argument("--repair-report-dir", required=True, type=Path)
-    smoke.set_defaults(handler=cmd_phase1_native_smoke)
 
     decide = commands.add_parser(
         "phase1-decide",

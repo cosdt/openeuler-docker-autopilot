@@ -56,11 +56,10 @@ def test_phase1_is_manual_only_with_explicit_operations():
     assert set(trigger) == {"workflow_dispatch"}
     operation = trigger["workflow_dispatch"]["inputs"]["operation"]
     assert operation["type"] == "choice"
-    assert operation["default"] == "pipeline_smoke"
+    assert operation["default"] == "validate_only"
     # Diagnostic operations live on their own entries, so the production
     # dropdown only offers what an operator should reach for.
     assert operation["options"] == [
-        "pipeline_smoke",
         "validate_only",
         "scenario_one",
         "resume",
@@ -417,17 +416,16 @@ def test_every_round_validates_one_candidate_on_both_architectures():
     jobs = _workflow()["jobs"]
     round_workflow = _workflow(ROUND_PATH)
 
-    assert jobs["round-1"]["needs"] == ["prepare", "seed-resume"]
+    assert jobs["round-1"]["needs"] == [
+        "prepare",
+        "seed-resume",
+        "replay-aarch64",
+    ]
     for index, name in enumerate(ROUNDS):
         round_call = jobs[name]
         assert round_call["uses"] == "./.github/workflows/_create_new_image_rounds.yml"
         assert round_call["with"]["round"] == str(index + 1)
-        # pipeline_smoke converges deterministically; giving it a repair
-        # budget would burn model calls the Fixer cannot possibly help with,
-        # because the smoke image is built from a synthetic context.
-        assert round_call["with"]["max_rounds"] == (
-            "${{ inputs.operation == 'pipeline_smoke' && '0' || '3' }}"
-        )
+        assert round_call["with"]["max_rounds"] == "3"
         # GitHub expressions have no arithmetic, so the next round is explicit.
         assert round_call["with"]["next_round"] == str(index + 2)
 
@@ -602,12 +600,14 @@ def test_resume_republishes_decisions_before_the_restarted_round():
 def test_artifact_producers_cover_each_package_input_mode():
     jobs = _workflow()["jobs"]
     prepare_text = _job_text(jobs["prepare"])
+    replay_text = _job_text(jobs["replay-aarch64"])
     seed_text = _job_text(jobs["seed-resume"])
     package_text = _job_text(jobs["package-candidate"])
 
-    # Fresh runs produce both inputs in this run.
+    # Fresh runs produce the generation evidence in prepare and the final
+    # round-1 candidate in the arm replay job.
     assert "phase1-generation-${{ github.run_id }}" in prepare_text
-    assert "phase1-patch1-${{ github.run_id }}" in prepare_text
+    assert "phase1-patch1-${{ github.run_id }}" in replay_text
     # Round resume republishes both source inputs under the current run, so
     # all downstream consumers keep one stable artifact naming contract.
     assert "phase1-generation-${{ inputs.source_run_id }}" in seed_text
@@ -656,19 +656,17 @@ def test_round_artifact_producers_and_consumers_use_the_same_templates():
 
     jobs = _workflow()["jobs"]
     prepare = _job_text(jobs["prepare"])
+    replay = _job_text(jobs["replay-aarch64"])
     seed = _job_text(jobs["seed-resume"])
     package = _job_text(jobs["package-candidate"])
     delivery = _job_text(jobs["deliver-fork-pr"])
-    assert "phase1-patch1-${{ github.run_id }}" in prepare
+    assert "phase1-generation-${{ github.run_id }}" in prepare
+    assert "phase1-patch1-${{ github.run_id }}" in replay
     assert "phase1-patch${{ inputs.resume_from }}-${{" in seed
     assert "phase1-converged-${{" in package
     assert "phase1-converged-${{ github.run_id }}" in round_uploads
     assert "phase1-candidate-${{" in delivery
-    assert (
-        "phase1-${{ inputs.operation == 'pipeline_smoke' && 'smoke-' || '' }}"
-        "candidate-${{ github.run_id }}"
-        in main_uploads
-    )
+    assert "phase1-candidate-${{ github.run_id }}" in main_uploads
     # Terminal evidence is for human diagnosis and must never be promoted.
     assert "phase1-needs-human-" not in package
     assert "phase1-needs-human-" not in delivery
@@ -738,37 +736,22 @@ def test_validate_only_jobs_have_no_gitcode_credential_or_write_command():
     }
 
 
-def test_only_the_decision_stage_receives_a_model_key():
+def test_only_the_decision_and_replay_stages_receive_a_model_key():
     jobs = _workflow()["jobs"]
     round_workflow = _workflow(ROUND_PATH)
-    expected = (
-        "${{ inputs.operation != 'pipeline_smoke' && "
-        "(secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY) || '' }}"
-    )
+    expected = "${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}"
 
     for name in ROUNDS:
         key = jobs[name]["secrets"]["DEEPSEEK_API_KEY"]
-        # Empty strings are falsy in GitHub expressions, so the safe form must
-        # test the non-smoke branch before selecting the secret.
         assert key == expected
     call = _trigger(round_workflow)["workflow_call"]
     assert call["secrets"]["DEEPSEEK_API_KEY"]["required"] is False
     for name in ARCHITECTURE_JOBS:
         assert "DEEPSEEK_API_KEY" not in _job_text(round_workflow["jobs"][name])
     assert "DEEPSEEK_API_KEY" in _job_text(round_workflow["jobs"]["decide"])
+    assert "DEEPSEEK_API_KEY" in _job_text(jobs["prepare"])
+    assert "DEEPSEEK_API_KEY" in _job_text(jobs["replay-aarch64"])
     assert "inherit" not in WORKFLOW_PATH.read_text()
-
-
-def test_the_smoke_path_can_never_reach_the_fixer():
-    jobs = _workflow()["jobs"]
-
-    for name in ROUNDS:
-        assert "pipeline_smoke" in jobs[name]["with"]["max_rounds"]
-        assert "'0'" in jobs[name]["with"]["max_rounds"]
-    # A zero budget makes a smoke regression fail before it ever builds a
-    # prompt, so pipeline_smoke cannot go green via a business terminal state.
-    round_call = _trigger(_workflow(ROUND_PATH))["workflow_call"]
-    assert round_call["secrets"]["DEEPSEEK_API_KEY"]["required"] is False
 
 
 def test_fork_pr_reuses_named_artifact_from_exact_validated_run():
@@ -933,6 +916,7 @@ def test_jobs_and_run_have_readable_display_names():
     assert "inputs.app" in entry["run-name"]
     expected = {
         "prepare": "Prepare round 1 candidate",
+        "replay-aarch64": "Replay aarch64",
         "seed-resume": "Seed resumed run artifacts",
         "round-1": "Round 1: validate and fix",
         "round-2": "Round 2: validate and fix",
@@ -955,34 +939,61 @@ def test_jobs_and_run_have_readable_display_names():
 
 
 
-def test_pipeline_smoke_reuses_candidate_chain_without_ai_or_gitcode_steps():
+def test_native_jobs_use_exact_self_hosted_labels_and_no_emulation_actions():
     jobs = _workflow()["jobs"]
-    assert "pipeline_smoke" in jobs["prepare"]["if"]
-    assert "converged == 'true'" in jobs["package-candidate"]["if"]
-
-    prepare_steps = {step["name"]: step for step in jobs["prepare"]["steps"]}
-    smoke_generate = prepare_steps["Create deterministic smoke candidate"]
-    assert "pipeline_smoke" in smoke_generate["if"]
-    assert "phase1-smoke-generate" in smoke_generate["run"]
-    assert "DEEPSEEK_API_KEY" not in _job_text(smoke_generate)
-
-    # The smoke candidate always passes, so round-1 converges and rounds 2-4
-    # skip themselves; the same round jobs serve both paths.
     round_jobs = _workflow(ROUND_PATH)["jobs"]
-    for name in ARCHITECTURE_JOBS:
-        job = round_jobs[name]
-        smoke_steps = [
-            step
-            for step in job["steps"]
-            if step.get("name", "").startswith("Run native pipeline smoke")
-        ]
-        assert len(smoke_steps) == 1
-        assert "phase1-native-smoke" in smoke_steps[0]["run"]
-        assert "pipeline_smoke" in smoke_steps[0]["if"]
 
-    package_text = _job_text(jobs["package-candidate"])
-    assert "phase1-smoke-candidate-" in package_text
-    assert "not promotable" in package_text
+    for name in (
+        "prepare",
+        "seed-resume",
+        "package-candidate",
+        "release-x86-builders",
+        "deliver-fork-pr",
+    ):
+        assert jobs[name]["runs-on"] == [
+            "self-hosted",
+            "Linux",
+            "X64",
+            "oe-image-x86",
+        ]
+    assert jobs["replay-aarch64"]["runs-on"] == [
+        "self-hosted",
+        "Linux",
+        "ARM64",
+        "oe-upgrade-arm64",
+    ]
+    assert _workflow(ISSUE_TEST_PATH)["jobs"]["issue-contract-test"][
+        "runs-on"
+    ] == ["self-hosted", "Linux", "X64", "oe-image-x86"]
+    assert jobs["release-arm-builders"]["runs-on"] == [
+        "self-hosted",
+        "Linux",
+        "ARM64",
+        "oe-image-arm64",
+    ]
+    assert round_jobs["x86_64"]["runs-on"] == [
+        "self-hosted",
+        "Linux",
+        "X64",
+        "oe-upgrade-x64",
+    ]
+    assert round_jobs["aarch64"]["runs-on"] == [
+        "self-hosted",
+        "Linux",
+        "ARM64",
+        "oe-upgrade-arm64",
+    ]
+    assert round_jobs["decide"]["runs-on"] == [
+        "self-hosted",
+        "Linux",
+        "X64",
+        "oe-image-x86",
+    ]
+
+    for path in (WORKFLOW_PATH, ROUND_PATH):
+        text = path.read_text()
+        assert "docker/setup-qemu-action" not in text
+        assert "docker/setup-buildx-action" not in text
 
 
 def test_prepare_uploads_reports_and_diagnostic_patch_after_generation_failure():
@@ -1003,30 +1014,23 @@ def test_prepare_uploads_reports_and_diagnostic_patch_after_generation_failure()
 
 
 def test_hadolint_is_advisory_without_a_project_rule_allowlist():
-    jobs = _workflow()["jobs"]
-    prepare_steps = {
-        step["name"]: step for step in jobs["prepare"]["steps"]
-    }
     package_steps = {
-        step["name"]: step for step in jobs["package-candidate"]["steps"]
+        step["name"]: step
+        for step in _workflow()["jobs"]["package-candidate"]["steps"]
     }
 
-    smoke_lint = prepare_steps["Lint generated Dockerfile"]
     final_gate = package_steps["Enforce final target gates and lint"]
-    for step in (smoke_lint, final_gate):
-        assert "--ignore" not in step["run"]
-        assert "lint_status=0" in step["run"]
-        assert "|| lint_status=$?" in step["run"]
-        assert "Hadolint advisory exit status" in step["run"]
-
-    assert "generation-reports/hadolint.txt" in smoke_lint["run"]
+    assert "--ignore" not in final_gate["run"]
+    assert "lint_status=0" in final_gate["run"]
+    assert "|| lint_status=$?" in final_gate["run"]
+    assert "Hadolint advisory exit status" in final_gate["run"]
     assert "candidate/reports/hadolint.txt" in final_gate["run"]
     assert "scripts/harness/gate_diff.py" in final_gate["run"]
     assert "--phase final" in final_gate["run"]
     assert "--ignore DL" not in WORKFLOW_PATH.read_text()
 
 
-def test_validate_only_lints_before_agent_qa_inside_generation():
+def test_validate_only_lints_inside_generation():
     prepare_steps = {
         step["name"]: step
         for step in _workflow()["jobs"]["prepare"]["steps"]
@@ -1035,9 +1039,6 @@ def test_validate_only_lints_before_agent_qa_inside_generation():
     generate = prepare_steps["Generate candidate via agent"]
     assert "--hadolint" in generate["run"]
     assert "steps.tools.outputs.hadolint_path" in generate["run"]
-
-    standalone_lint = prepare_steps["Lint generated Dockerfile"]
-    assert standalone_lint["if"] == "${{ inputs.operation == 'pipeline_smoke' }}"
 
 
 
@@ -1073,9 +1074,7 @@ def test_round_replay_turns_only_exhausted_clone_disconnects_into_infra_evidence
         )
 
         validate = steps[f"Validate natively ({architecture})"]
-        smoke = steps[f"Run native pipeline smoke ({architecture})"]
         assert "steps.replay.outputs.replayed == 'true'" in validate["if"]
-        assert "steps.replay.outputs.replayed == 'true'" in smoke["if"]
 
     replay_action = _action("phase1-replay")
     assert replay_action["outputs"]["replayed"]["value"] == (
@@ -1191,7 +1190,7 @@ def test_replay_action_always_pins_the_exact_validated_base_sha():
         for step in job.get("steps", [])
         if step.get("uses") == "./.github/actions/phase1-replay"
     ]
-    assert len(replays) == 4
+    assert len(replays) == 5
     assert all("input-dir" in step["with"] for step in replays)
 
 
@@ -1203,3 +1202,77 @@ def test_emit_patch_action_refuses_a_missing_base_sha_by_default():
     assert "exit 2" in body
     assert "exit 0" in body
     assert 'if [ "${TOLERATE_MISSING}" = "true" ]' in body
+
+
+def test_prepare_replays_dockerfile_in_x86_container_before_uploading():
+    steps = _workflow()["jobs"]["prepare"]["steps"]
+    names = [step["name"] for step in steps]
+    replay = next(
+        step for step in steps if step["name"] == "Replay Dockerfile in x86_64 container"
+    )
+    upload = next(
+        step for step in steps if step["name"] == "Upload generation artifact"
+    )
+
+    assert names.index("Generate candidate via agent") < names.index(
+        "Replay Dockerfile in x86_64 container"
+    )
+    assert names.index("Replay Dockerfile in x86_64 container") < names.index(
+        "Upload generation artifact"
+    )
+    assert "phase1-replay" in replay["run"]
+    assert "--architecture x86_64" in replay["run"]
+    assert "--mode generate" in replay["run"]
+    assert '--patch-out "${RUNNER_TEMP}/phase1-prepare/changes.patch"' in (
+        replay["run"]
+    )
+    assert "--push" not in replay["run"]
+    assert upload["with"]["name"] == "phase1-generation-${{ github.run_id }}"
+
+
+def test_validate_only_replay_job_never_pushes():
+    job = _workflow()["jobs"]["replay-aarch64"]
+    steps = {step["name"]: step for step in job["steps"]}
+    replay = steps["Replay Dockerfile on aarch64"]
+
+    assert "GITCODE_TOKEN" in replay["env"]
+    assert "inputs.operation == 'scenario_one'" in replay["env"]["GITCODE_TOKEN"]
+    assert "PUSH_BRANCH" in replay["env"]
+    assert "inputs.operation == 'scenario_one'" in replay["env"]["PUSH_BRANCH"]
+    assert 'if [ "${PUSH_BRANCH}" = "true" ]' in replay["run"]
+    assert "--push" in replay["run"]
+
+
+def test_arm_replay_produces_patch1_for_non_smoke_operations():
+    jobs = _workflow()["jobs"]
+    prepare_text = _job_text(jobs["prepare"])
+    replay = jobs["replay-aarch64"]
+    replay_text = _job_text(replay)
+    upload = next(
+        step
+        for step in replay["steps"]
+        if step["name"] == "Upload round 1 candidate"
+    )
+
+    assert "phase1-patch1-${{ github.run_id }}" not in prepare_text
+    assert upload["with"]["name"] == "phase1-patch1-${{ github.run_id }}"
+    assert "phase1-generation-${{ github.run_id }}" in replay_text
+    assert "phase1-arm-replay-${{ github.run_id }}" in replay_text
+
+
+def test_replay_jobs_do_not_build_the_image_natively():
+    for name in ("prepare", "replay-aarch64"):
+        text = _job_text(_workflow()["jobs"][name])
+        assert "phase1-native-validate" not in text
+        assert "docker buildx build" not in text
+
+
+def test_replay_job_uses_the_arm_upgrade_runner_labels():
+    job = _workflow()["jobs"]["replay-aarch64"]
+
+    assert job["runs-on"] == [
+        "self-hosted",
+        "Linux",
+        "ARM64",
+        "oe-upgrade-arm64",
+    ]

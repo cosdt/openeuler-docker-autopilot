@@ -76,13 +76,6 @@ _DEFAULT_AGENT_TIMEOUT_SECONDS = 7200
 _QA_SNAPSHOT_MAX_CHARS = 64_000
 _QA_PROMPT_MAX_CHARS = 100_000
 _QA_COMPACT_PREVIEW_CHARS = 4_096
-_PHASE1_TASK = (
-    "kvrocks",
-    "2.16.0",
-    "24.03-lts-sp4",
-    "Database",
-    "https://github.com/apache/kvrocks/tree/v2.16.0",
-)
 EvidenceResolver = Callable[..., Mapping[str, object]]
 
 
@@ -151,28 +144,6 @@ def lint_dockerfile(
         "returncode": completed.returncode,
         "output": output,
     }
-
-
-def _require_phase1_task(task: TaskSpec) -> None:
-    """Pin the zero-AI smoke candidate to the one TaskSpec it is written for.
-
-    Generation itself is no longer restricted: the prompts and the target
-    gates carry no application knowledge, so the pipeline is free to attempt
-    any TaskSpec. This guard exists only because the deterministic smoke
-    fixture below intentionally writes one fixed sample candidate.
-    """
-    actual = (
-        task.app,
-        task.version,
-        task.os_version,
-        task.domain,
-        task.source_url,
-    )
-    if actual != _PHASE1_TASK:
-        raise GenerationPipelineError(
-            "the deterministic smoke candidate only supports the Kvrocks "
-            "2.16.0 TaskSpec"
-        )
 
 
 def _candidate_paths(
@@ -1724,102 +1695,3 @@ def run_generation_pipeline(
         gate_report=gate_report,
         qa_disagreements=tuple(disagreements),
     )
-
-
-def write_smoke_candidate(
-    *,
-    workspace: Path,
-    task: TaskSpec,
-) -> dict[str, str]:
-    """Create the deterministic candidate used by the zero-AI pipeline check."""
-    _require_phase1_task(task)
-    workspace = Path(workspace)
-    app = workspace / task.domain / task.app
-    image = app / task.version / task.os_version
-    tests = app / "tests"
-    picture = app / "doc" / "picture"
-    image.mkdir(parents=True)
-    tests.mkdir(parents=True)
-    picture.mkdir(parents=True)
-
-    image_list = workspace / task.domain / "image-list.yml"
-    image_list_data = yaml.safe_load(image_list.read_text())
-    image_list_data["images"][task.app] = task.app
-    image_list.write_text(yaml.safe_dump(image_list_data, sort_keys=False))
-
-    (app / "meta.yml").write_text(
-        f"{task.version}-oe2403sp4:\n"
-        f"  path: {task.version}/{task.os_version}/Dockerfile\n"
-    )
-    (app / "README.md").write_text(
-        "# Quick reference\n\n"
-        "# Kvrocks | openEuler\n\n"
-        "# Supported tags and respective Dockerfile links\n\n"
-        f"{task.version}-oe2403sp4\n\n"
-        "# Usage\n\n"
-        f"docker run openeuler/kvrocks:{task.version}-oe2403sp4\n\n"
-        "# Question and answering\n"
-    )
-    (app / "doc" / "image-info.yml").write_text(
-        "name: kvrocks\n"
-        "category: database\n"
-        "description: Apache Kvrocks key-value database.\n"
-        "environment: |\n"
-        "  Docker on openEuler\n"
-        "tags: |\n"
-        "  2.16.0-oe2403sp4\n"
-        "download: |\n"
-        "  docker pull openeuler/kvrocks:{Tag}\n"
-        "usage: |\n"
-        "  docker run openeuler/kvrocks:{Tag}\n"
-        "license: Apache-2.0\n"
-        "similar_packages:\n"
-        "  - Redis\n"
-        "  - KeyDB\n"
-        "  - Dragonfly\n"
-        "dependency:\n"
-        "  - N/A\n"
-        "homepage: https://kvrocks.apache.org/\n"
-        "upstream: https://github.com/apache/kvrocks\n"
-    )
-    (picture / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\npipeline-smoke")
-    (image / "Dockerfile").write_text(
-        f"ARG BASE=openeuler/openeuler:{task.os_version}\n"
-        "FROM ${BASE} AS builder\n"
-        f"ARG VERSION={task.version}\n"
-        "WORKDIR /src/kvrocks\n"
-        'RUN git clone --depth 1 --branch "v${VERSION}" '
-        "https://github.com/apache/kvrocks.git . && ./x.py build -j 4\n"
-        "FROM ${BASE}\n"
-        "RUN dnf install -y redis && dnf clean all\n"
-        "RUN groupadd -r kvrocks && "
-        "useradd -r -g kvrocks kvrocks && "
-        "mkdir -p /var/lib/kvrocks && "
-        "chown -R kvrocks:kvrocks /var/lib/kvrocks\n"
-        "COPY --from=builder /src/kvrocks/build/kvrocks "
-        "/usr/local/bin/kvrocks\n"
-        "USER kvrocks\n"
-        "EXPOSE 6666\n"
-        "HEALTHCHECK CMD redis-cli -p 6666 PING | grep PONG\n"
-        'ENTRYPOINT ["kvrocks", "--bind", "0.0.0.0"]\n'
-    )
-    shared = tests / "test.sh"
-    shared.write_text(
-        "#!/bin/bash\n"
-        "set -euo pipefail\n"
-        ': "${EXPECTED_VERSION:?}"\n'
-        'version_output="$(kvrocks --version)"\n'
-        "read -r binary label reported_version details "
-        '<<< "${version_output}"\n'
-        'test "${binary}" = "kvrocks"\n'
-        'test "${label}" = "version"\n'
-        'test "${reported_version}" = "${EXPECTED_VERSION}"\n'
-        'test -n "${details}"\n'
-        'ping="$(redis-cli -p 6666 PING)"\n'
-        'test "${ping}" = "PONG"\n'
-        'test "$(id -u)" != 0\n'
-    )
-    shared.chmod(0o755)
-
-    log("smoke", "PASS deterministic candidate")
-    return {"status": "passed", "mode": "pipeline_smoke"}
