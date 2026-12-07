@@ -1,10 +1,10 @@
 <!-- oe-app-note:auto:1.7.0/24.03-lts-sp4 -->
 ## 自动沉淀：1.7.0 / 24.03-lts-sp4
 
-## Gluten 1.7.0 原生构建补充
+## Gluten 1.7.0 审计修复补充
 
-- `dev/buildbundle-veloxbe.sh` 会先 source `builddeps-veloxbe.sh`；`source` 不带参数会把调用者的位置参数继续传入，因此 `--spark_version=3.5` 能同时限制原生构建与 Maven 只打 Spark 3.5，避免默认 `SPARK_VERSION=ALL` 构建全部 Spark 版本。
-- setup 把依赖装到 `/usr/local` 且运行期依赖大量 dnf 系统库，瘦身的多阶段 runtime 若只 `COPY /opt/gluten` 会缺 libvelox.so/libgluten.so 的共享依赖；本项目改用单阶段镜像保证双架构运行。
-- `dev/build-thirdparty.sh` 按固定 soname 拷贝系统库，openEuler 小版本或库升级时可能失败；单阶段镜像已保留系统库，可将其作为 best-effort 而不阻断主产物。
-- 当前仓库仍缺 tests/test.sh，image-info 的 usage 无法与测试脚本逐条对齐；后续应补原生库/bundle 的冒烟测试入口。
+- v1.7.0 的 `ep/build-velox/src/get-velox.sh` 默认引用 `IBM/velox` 的 `gluten-1.7.0-dft`；该名称现在是 tag 而非分支，`git ls-remote <repo> <name>` 仍能命中 tag，clone/checkout 可继续工作，但需固定父仓 commit 避免漂移。
+- openEuler 24.03-SP4 已提供 `cmake-3.31.12`，上游 setup 仍固定 `pip cmake==3.31.4`；两者可共存，`/usr/local/bin` 会优先使用 pip 版本。dnf 虚包映射：`curl-devel`→`libcurl-devel`、`libuuid-devel`→`util-linux-devel`、`libzstd-devel`→`zstd-devel`，`libgsasl-devel` 在 EPOL。
+- 预装上述依赖后设置 `INSTALL_PREREQUISITES=N`，可跳过 setup 脚本内重复的 `dnf update`，但脚本仍会执行 `install_velox_deps` 安装 Velox 依赖。
+- 显式从 `package/target` 与 `cpp/build/releases` 复制产物，可在原生构建被上游脚本吞掉失败状态时让镜像构建直接失败，避免产出无 bundle/原生库的残缺镜像。
 <!-- /oe-app-note:auto -->
