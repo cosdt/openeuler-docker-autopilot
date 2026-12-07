@@ -1,5 +1,5 @@
 <!-- oe-app-note:auto:4.5.3/24.03-lts-sp4 -->
 ## 自动沉淀：4.5.3 / 24.03-lts-sp4
 
-Impala 4.5.3 构建仅需系统 python 启动 bootstrap_virtualenv.py；openEuler 24.03 的 dnf python3（3.11.6）配合 /usr/bin/python 软链即可，无需 Miniconda3-latest。libffi 3.0.13 在 aarch64 默认安装到 /usr/local/lib，必须显式 --libdir=/usr/local/lib64，否则 /usr/lib64/libffi.so.6 软链悬空。
+Impala 4.5.3 的 `4.5.3` tag 当前指向 commit `fe42f7f4f2c6718e96554895130046ab11c20b20`，可用 `git clone --depth 1 --branch 4.5.3` 后 `git checkout <sha>` 固定来源。为匹配 package label 改写 `/etc/os-release` 时，务必用 `trap 'cp /tmp/os-release.orig /etc/os-release' EXIT`（或等价方式）保证 `buildall.sh` 失败时也恢复，避免镜像残留 centos/8 标识。
 <!-- /oe-app-note:auto -->
