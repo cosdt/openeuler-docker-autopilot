@@ -1,8 +1,6 @@
 <!-- oe-app-note:auto:6.11.2/24.03-lts-sp4 -->
 ## 自动沉淀：6.11.2 / 24.03-lts-sp4
 
-- FDS 6.11.2 的版本入口是 `fds -v`（Source/main.f90 在 MPI 初始化前调用 VERSION_INFO），无参数 `fds` 也会打印版本横幅后退出，可作为镜像验证命令。
-- 移除 GIT_* 覆盖后，CMake 在 detached HEAD 下会生成形如 `FDS-6.11.2-0-g8e4c2c4-HEAD` 的真实修订串；`-HEAD` 是上游 CMake 拼接 GIT_BRANCH 的结果，不再包含伪造 hash/日期。
-- HYPRE 3.0.0 与 SUNDIALS 7.5.0 的 CMake 配置未发现 Python 构建依赖，移除 python3-pip 不影响 FDS 源码构建。
-- 仓库当前没有 tests/test.sh，且本次交付契约只允许 Dockerfile 与 doc/image-info.yml，无法在本产物中补充测试脚本；L1 证据缺失时以 FDS-6.11.2 tag 解引用的 commit 8e4c2c4 为准。
+- openEuler 24.03-LTS-SP4 的 OS/everything 仓库已提供 cmake 3.31.12（x86_64 与 aarch64 均是），满足 FDS 的 cmake_minimum_required(VERSION 3.24)，无需再通过 pip 安装 cmake。
+- FDS 通过 FetchContent 以 BUILD_SHARED_LIBS=ON 构建 SUNDIALS，`cmake --install` 会同时安装子项目的共享库；运行镜像应把安装前缀下的 lib/lib64（如 /opt/fds/lib、/opt/fds/lib64）加入 LD_LIBRARY_PATH，否则安装后的 fds 可能找不到 libsundials。
 <!-- /oe-app-note:auto -->
