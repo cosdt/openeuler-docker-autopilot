@@ -379,6 +379,39 @@ def build_entries(
     return entries, missing, ambiguous
 
 
+_DEFAULT_HEADER = (
+    "# 场景二（应用自动升级）的软件清单，人工维护。\n"
+    "# name: 软件名（与触发 Issue 的 software.name 对齐）\n"
+    "# docker: 在 openeuler-docker-images 的 {app, domain} 目录\n"
+    "# conda:  在 openeuler/conda-ecopkgs 的 {package} 目录\n"
+    "# create: 两库都没有，先用场景一新建镜像 {app, domain}\n"
+    "# docker/conda 两个字段都在 = 两个仓都有；只有一个 = 只升级该仓。\n"
+    "# 可选 version / tag / source_url / build_notes / allow_downgrade\n"
+    "# 正式入口由 【自动升级需求】Issue 提供版本和上游证据；"
+    "清单字段用于手动触发与兜底。\n"
+    "# 由脚本重新生成时按软件名保留。\n"
+)
+
+
+def _existing_header(text: str) -> str:
+    """取已有文件的注释头；没有注释头时返回空串。
+
+    清单是人工维护的，表头里的说明会随 Issue 格式演进；重写时必须原样保留，
+    否则每次自动回退都会把人工改动改回去。
+    """
+    lines: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("#") or not line.strip():
+            lines.append(line)
+            continue
+        break
+    return "".join(f"{line}\n" for line in lines)
+
+
+def _existing_newline(text: str) -> str:
+    return "\r\n" if "\r\n" in text else "\n"
+
+
 def write_yaml(entries: list[dict], out: Path, domain: str = "") -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     body = yaml.safe_dump(
@@ -389,19 +422,20 @@ def write_yaml(entries: list[dict], out: Path, domain: str = "") -> None:
         indent=2,
         width=200,
     )
-    header = (
-        "# 场景二（应用自动升级）的软件清单，人工维护。\n"
-        "# name: 看板软件名（传给 /api/v1/version/resolve）\n"
-        "# docker: 在 openeuler-docker-images 的 {app, domain} 目录\n"
-        "# conda:  在 openeuler/conda-ecopkgs 的 {package} 目录\n"
-        "# create: 两库都没有，先用场景一新建镜像 {app, domain}\n"
-        "# docker/conda 两个字段都在 = 两个仓都有；只有一个 = 只升级该仓。\n"
-        "# 可选 version / tag / source_url / build_notes / allow_downgrade\n"
-        "# 由脚本重新生成时按软件名保留。\n"
-        f"# 初始内容由 scripts/utils/scrape_upgrade_apps.py 生成"
-        f"{f'（看板 {domain} 域）' if domain else ''}。\n"
-    )
-    out.write_text(header + body, encoding="utf-8")
+    original = ""
+    if out.is_file():
+        original = out.read_text(encoding="utf-8", newline="")
+    header = _existing_header(original)
+    if not header:
+        header = _DEFAULT_HEADER + (
+            f"# 初始内容由 scripts/utils/scrape_upgrade_apps.py 生成"
+            f"{f'（看板 {domain} 域）' if domain else ''}。\n"
+        )
+    newline = _existing_newline(original)
+    content = header + body
+    if newline != "\n":
+        content = content.replace("\n", newline)
+    out.write_bytes(content.encode("utf-8"))
 
 
 def _load_existing(path: Path) -> list[dict]:

@@ -583,6 +583,11 @@ def _issue_evidence_for(
     return None
 
 
+def _new_image_branch(app: str, version: str, os_version: str) -> str:
+    """场景一交付分支；与 :class:`TaskSpec` 的 new-image 命名保持一致。"""
+    return f"auto/new-image/{app}/{version}-{_os_tag(os_version)}"
+
+
 def find_updates(
     *,
     repo_dir: Path,
@@ -912,6 +917,19 @@ def find_updates(
                 }
             )
             continue
+        # 镜像 PR 从交付到合入要经过目标仓 CI，期间目录还不存在；同一
+        # <app, version, os> 的交付分支已有 open PR 时不再重复触发场景一。
+        branch = _new_image_branch(target["app"], version, os_version)
+        if pr_exists is not None and token:
+            if pr_exists(target_repo, branch, token):
+                skipped.append(
+                    {
+                        "app": entry["name"],
+                        "target": "new-image",
+                        "reason": f"已有 open PR（{branch}）",
+                    }
+                )
+                continue
         entry_source = source_url or str(entry.get("source_url") or "").strip()
         if not entry_source:
             skipped.append(

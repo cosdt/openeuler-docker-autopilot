@@ -743,6 +743,44 @@ class NewImageTest(unittest.TestCase):
 
         self.assertEqual(result["new_images"], [])
 
+    def test_create_target_is_skipped_when_a_delivery_pr_is_open(self) -> None:
+        seen: list[str] = []
+
+        def pr_exists(repo: str, branch: str, token: str) -> dict | None:
+            seen.append(branch)
+            return {"number": 1} if branch.endswith("/1.85.4-oe2403sp4") else None
+
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="grpc-java",
+            forced_version="1.85.4",
+            forced_os="24.03-lts-sp4",
+            apps=self.apps,
+            pr_exists=pr_exists,
+            target_repo="openeuler/openeuler-docker-images",
+            token="token",
+        )
+
+        self.assertEqual(result["new_images"], [])
+        self.assertEqual(
+            seen, ["auto/new-image/grpc-java/1.85.4-oe2403sp4"]
+        )
+        self.assertIn("已有 open PR", result["skipped"][0]["reason"])
+
+    def test_create_target_is_dispatched_when_no_delivery_pr_exists(self) -> None:
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="grpc-java",
+            forced_version="1.85.4",
+            forced_os="24.03-lts-sp4",
+            apps=self.apps,
+            pr_exists=lambda repo, branch, token: None,
+            target_repo="openeuler/openeuler-docker-images",
+            token="token",
+        )
+
+        self.assertEqual(len(result["new_images"]), 1)
+
     def test_load_apps_accepts_a_create_only_entry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "apps.yml"

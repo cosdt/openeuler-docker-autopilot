@@ -346,8 +346,10 @@ def publish_manifest(
         "- 触发原因：conda 上游渠道缺少目标版本的 x86_64/aarch64 产物，版本无法登记；",
         f"- 本 PR 在 `{relative}` 对应条目补 `create: {{app, domain}}`，"
         "后续扫描会按场景一新建镜像；",
-        "- 本轮已直接触发 `create_new_images.yml`，走 x86_64/arm64 重放与"
-        "双架构原生验证。",
+        "- 本轮已触发 `create_new_images.yml`：镜像要先在 x86_64 与 arm64 容器里"
+        "重放、再通过双架构原生构建与功能测试才会交付 PR。该运行独立于本 PR，"
+        "故本 PR 以 **draft** 提交——**等对应运行交付成功后再转正式并合并**，"
+        "否则清单会先于镜像入库。",
     ]
     if run_url:
         body.append(f"- 来源运行：{run_url}")
@@ -358,6 +360,8 @@ def publish_manifest(
         base=base,
         title="chore(upgrade-apps): add conda fallback image targets",
         body="\n".join(body) + "\n",
+        # 清单要在对应镜像入库后才生效，因此先开 draft，等场景一交付后再转正式。
+        draft=True,
     )
 
 

@@ -82,6 +82,7 @@ def _open_pr(
     base: str,
     title: str,
     body: str,
+    draft: bool = False,
 ) -> str:
     owner = repo.split("/", 1)[0]
     query = (
@@ -96,7 +97,8 @@ def _open_pr(
         "POST",
         f"{_API_ROOT}/repos/{repo}/pulls",
         token,
-        {"title": title, "head": branch, "base": base, "body": body},
+        {"title": title, "head": branch, "base": base, "body": body,
+         "draft": draft},
     )
     if status in (200, 201) and isinstance(payload, dict):
         return str(payload.get("html_url") or "")

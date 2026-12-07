@@ -416,6 +416,7 @@ create_new_images.yml  (operation = scenario_one)
 - 手动触发时，软件清单来自 [`config/upgrade-apps.yml`](config/upgrade-apps.yml)（人工维护，**不遍历目标仓**）；清单项包含 `name`（软件名）、`app`（目标仓目录名）、`domain`（目标仓一级目录），以及手动维护的 `version`（目标版本）、`source_url`（上游仓库 HTTPS 地址）和可选的 `tag`；
 - 缺 `version` / `source_url` → 跳过并记录原因；`version` 为 `Undefined` / `latest` 等占位值、或纯数字版本低于仓库现有版本 → 跳过，避免降级 PR；
 - 清单里的软件在目标仓不存在 → 跳过并标记「尚未入库，待场景一新建镜像」；目标分支已有同名升级分支的 open PR → 跳过；
+- 清单项带 `create: {app, domain}`（两库都没有、需先用场景一新建镜像，也用于 conda 渠道缺产物时的回退）时产出新建矩阵；该 `{app, version, os_version}` 的交付分支 `auto/new-image/<app>/<version>-<os>` 已有 open PR 时跳过，避免镜像 PR 在途期间每轮重复派发场景一；
 - 目标版本目录已存在 → **不跳过**，产出 `audits` 条目交给 AI 审计；否则产出 `{app, domain, version, os_version, source_url, evidence}` 升级矩阵，`os_version` 优先用 Issue / 手动指定的目标版本，缺省时沿用该应用最新的 os 目录；Issue 驱动时 `evidence.source` 为 `gitcode-issue`，手动路径为 `manual`。
 
 ### 4.2 单应用升级链路

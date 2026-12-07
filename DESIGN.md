@@ -307,6 +307,8 @@ GitCode Issue 创建（标题 `【自动升级需求】add ...`）
           open-pr：两个架构都通过 → 跨仓 PR
       → 目标版本已存在：_audit_app.yml 审计 → 修复 Agent → 双架构复验 → 修复 PR
       → conda-ecopkgs：校验 anaconda.org 产物 → 登记 supported-versions.yml → PR
+         └─ 渠道缺目标架构产物 → 在 config/upgrade-apps.yml 补 create:{app,domain}
+              （draft PR）→ 触发场景一新建镜像；运行交付成功后再转正式合并
 ```
 
 **为什么 Dockerfile 不机械替换版本串：** 上游新版本的构建方式可能变化，AI 必须结合证据包与固定 tag 源码重新生成；生成内容缺目标版本号或 `FROM` 即失败交人工。

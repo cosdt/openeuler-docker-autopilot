@@ -177,6 +177,31 @@ class PlanDispatchesTest(unittest.TestCase):
         self.assertEqual(args[3]["inputs"]["domain"], "HPC")
 
 
+class PublishManifestTest(unittest.TestCase):
+    def test_draft_pr_keeps_the_manifest_held_until_the_image_is_delivered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apps = root / "upgrade-apps.yml"
+            _write_apps(apps)
+            with mock.patch.object(
+                conda_image_fallback, "_git"
+            ), mock.patch.object(
+                conda_image_fallback, "_open_pr", return_value="https://x/pull/1"
+            ) as open_pr:
+                conda_image_fallback.publish_manifest(
+                    workspace=root,
+                    apps_file=apps,
+                    repo="owner/repo",
+                    token="token",
+                    base="main",
+                    branch="auto/conda-fallback/1-1",
+                    run_url="",
+                )
+
+        self.assertTrue(open_pr.call_args.kwargs["draft"])
+        self.assertIn("draft", open_pr.call_args.kwargs["body"])
+
+
 class RunTest(unittest.TestCase):
     def test_writes_classified_dispatches_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
