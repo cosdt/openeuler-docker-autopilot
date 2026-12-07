@@ -1,5 +1,8 @@
 <!-- oe-app-note:auto:1.0.8/24.03-lts-sp4 -->
 ## 自动沉淀：1.0.8 / 24.03-lts-sp4
 
-Fluid 各组件均为 cobra 命令：dataset-controller、fluid-webhook、fluid-csi 的启动子命令都是 `start`（fluid-csi 还要求 `--nodeid` 与 `--endpoint`），只写二进制名只会打印 help；`version --short` 可用于校验版本。go1.23.7 官方包 sha256：amd64=4741525e69841f2e22f9992af25df0c1112b07501f61f741c12c6389fcb119f3，arm64=597acbd0505250d4d98c4c83adf201562a8c812cbcd7b341689a07087a87a541，golang.google.cn 与 go.dev 提供的是同一份包。注入 gitTag+gitCommit+gitTreeState=clean 后 version 才会输出干净的 v1.0.8。
+## 补充经验：1.0.8 版本自证与 usage
+
+- 版本变量位于仓库根包 `github.com/fluid-cloudnative/fluid`（package fluid），ldflags 必须写 `-X github.com/fluid-cloudnative/fluid.version/gitCommit/gitTag/gitTreeState`；仅按上游 Makefile 注入而不设 gitTag 时，`version --short` 仍会输出 `v1.0.8+<sha>`，需同时设 gitTag=v1.0.8、gitTreeState=clean 才输出干净的 `v1.0.8`。
+- fluid 各组件为 cobra 命令：`fluid-webhook`、`fluid-csi` 直接运行只打印帮助，必须带 `start` 子命令；`fluid-csi start` 还强制要求 `--nodeid` 与 `--endpoint`。四个二进制均支持 `version --short`。
 <!-- /oe-app-note:auto -->
