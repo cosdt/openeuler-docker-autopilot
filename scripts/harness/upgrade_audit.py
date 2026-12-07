@@ -1327,6 +1327,33 @@ def _app_note(payload: dict | None) -> str:
     return note.strip() if isinstance(note, str) and note.strip() else ""
 
 
+def _needs_agent_fix(findings: list[dict], audit_payload: dict) -> bool:
+    """只有 Dockerfile / image-info 有问题时才需要修复 Agent。"""
+    if any(
+        str(finding.get("component") or "") in {"dockerfile", "image-info"}
+        for finding in findings
+    ):
+        return True
+    if audit_payload.get("dockerfile_issues"):
+        return True
+    return str(audit_payload.get("verdict") or "").strip().lower() in {
+        "issues",
+        "critical",
+    }
+
+
+def _identity_fix_payload(repo_dir: Path, context: dict) -> dict:
+    """审计未发现 Dockerfile 问题时，push_fix 使用的空修复结果。"""
+    return {
+        "success": True,
+        "dockerfile": _read(repo_dir / str(context["dockerfile_path"])),
+        "image_info": context.get("image_info") or "",
+        "aarch64_patch": "",
+        "changes": [],
+        "summary": "审计未发现需要修改的 Dockerfile 或 image-info",
+    }
+
+
 def run(
     item: dict,
     *,
@@ -1350,7 +1377,14 @@ def run(
     pr_url = ""
     branch = ""
     if payload is not None and deliver:
-        fix_payload = run_agent_fix(context, findings, payload, repo_dir)
+        if _needs_agent_fix(findings, payload):
+            fix_payload = run_agent_fix(context, findings, payload, repo_dir)
+        else:
+            fix_payload = _identity_fix_payload(repo_dir, context)
+            log_stage(
+                "upgrade-audit",
+                f"{context['app']}: 审计未发现 Dockerfile 问题，跳过修复 Agent",
+            )
         test_paths = ensure_test_script(repo_dir, context)
         if test_paths:
             # 测试已补上，PR 文案与交接文件不再保留 test.missing。
@@ -1366,7 +1400,14 @@ def run(
         _record_upstream_arm_patch(repo_dir, context, payload)
     elif payload is not None and prepare:
         # 只推到修复分支，PR 留给双架构原生校验通过后的 deliver job
-        fix_payload = run_agent_fix(context, findings, payload, repo_dir)
+        if _needs_agent_fix(findings, payload):
+            fix_payload = run_agent_fix(context, findings, payload, repo_dir)
+        else:
+            fix_payload = _identity_fix_payload(repo_dir, context)
+            log_stage(
+                "upgrade-audit",
+                f"{context['app']}: 审计未发现 Dockerfile 问题，跳过修复 Agent",
+            )
         test_paths = ensure_test_script(repo_dir, context)
         if test_paths:
             findings = [f for f in findings if f["component"] != "tests"]
@@ -1375,6 +1416,14 @@ def run(
         )
         _record_upstream_arm_patch(repo_dir, context, payload)
         write_task_spec(out_dir, context, item)
+        dockerfile_rel = str(context["dockerfile_path"])
+        patch_rel = (
+            dockerfile_rel.rsplit("/", 1)[0] + f"/{_UPSTREAM_ARM_PATCH_NAME}"
+        )
+        dockerfile_changed = any(
+            str(path) in {dockerfile_rel, patch_rel} for path in changed
+        )
+        tests_changed = any("/tests/" in str(path) for path in changed)
         if changed:
             write_delivery(
                 out_dir,
@@ -1391,6 +1440,9 @@ def run(
             has_changes="true" if changed else "false",
             branch=branch,
             push_repo=push_repo,
+            dockerfile_changed="true" if dockerfile_changed else "false",
+            tests_changed="true" if tests_changed else "false",
+            has_tests="true" if context["test_scripts"] else "false",
         )
         log_stage(
             "upgrade-audit",

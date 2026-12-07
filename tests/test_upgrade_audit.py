@@ -604,6 +604,61 @@ class DryRunTest(unittest.TestCase):
             report = (out / "audit.md").read_text(encoding="utf-8")
             self.assertIn("通过双架构原生校验后开 PR", report)
 
+    def test_audit_without_dockerfile_issues_skips_fix_agent(self) -> None:
+        audit_payload = {
+            "success": True,
+            "verdict": "ok",
+            "dockerfile_issues": [],
+            "evidence_alignment": {},
+            "version_check": {},
+            "test_script": {},
+            "summary": "ok",
+        }
+        branch = "auto/image-audit/slurm/26.05.6.1"
+        changed = ["Others/slurm/tests/test.sh"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = _make_repo(root, tag="slurm-26-05-6-1")
+            out = root / "audit-out"
+            output_file = root / "github-output"
+            output_file.touch()
+            with (
+                mock.patch.object(
+                    upgrade_audit, "deterministic_findings", return_value=[]
+                ),
+                mock.patch.object(
+                    upgrade_audit, "run_agent_audit", return_value=audit_payload
+                ),
+                mock.patch.object(upgrade_audit, "run_agent_fix") as fixer,
+                mock.patch.object(
+                    upgrade_audit, "ensure_test_script", return_value=[]
+                ),
+                mock.patch.object(
+                    upgrade_audit,
+                    "push_fix",
+                    return_value=(branch, "fork/openeuler-docker-images", changed),
+                ) as push,
+                mock.patch.dict(
+                    "os.environ", {"GITHUB_OUTPUT": str(output_file)}
+                ),
+            ):
+                code = upgrade_audit.run(
+                    _ITEM,
+                    repo_dir=repo,
+                    out_dir=out,
+                    dry_run=False,
+                    prepare=True,
+                )
+
+            self.assertEqual(code, 0)
+            fixer.assert_not_called()
+            payload = push.call_args.args[2]
+            self.assertEqual(payload["changes"], [])
+            emitted = output_file.read_text(encoding="utf-8")
+            self.assertIn("dockerfile_changed=false", emitted)
+            self.assertIn("tests_changed=true", emitted)
+            self.assertIn("has_tests=true", emitted)
+
     def test_open_pr_from_delivery_creates_pr_for_pushed_branch(self) -> None:
         context = {
             "app": "slurm",

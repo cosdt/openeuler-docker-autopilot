@@ -190,10 +190,12 @@ def test_arch_neutral_jobs_use_the_shared_oe_any_label():
         '${{ fromJSON(inputs.arm64_runner_labels) }}'
 
     audit = _workflow(AUDIT)['jobs']
-    for name in ('fix', 'deliver'):
-        assert _squash(audit[name]['runs-on']) == \
-            '${{ fromJSON(inputs.runner_labels) }}'
-    assert "runner.arch == 'ARM64'" in _squash(audit['fix']['steps'])
+    # 审计/修复固定 x64：命令重放必须先落在 x86_64，不能跟随 oe-any 漂移
+    assert _squash(audit['fix']['runs-on']) == \
+        '${{ fromJSON(inputs.x64_runner_labels) }}'
+    assert "'arch': 'x86_64'" in _squash(audit['fix']['steps'])
+    assert _squash(audit['deliver']['runs-on']) == \
+        '${{ fromJSON(inputs.runner_labels) }}'
     assert _squash(audit['validate-x86_64']['runs-on']) == \
         '${{ fromJSON(inputs.x64_runner_labels) }}'
     assert _squash(audit['validate-aarch64']['runs-on']) == \
@@ -361,7 +363,8 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     data = _workflow(AUDIT)
     jobs = data['jobs']
     assert list(jobs) == [
-        'fix', 'validate-x86_64', 'validate-aarch64',
+        'fix', 'replay-x86_64', 'replay-aarch64', 'test-published-image',
+        'validate-x86_64', 'validate-aarch64',
         'release-x86_64-builder', 'release-aarch64-builder', 'deliver',
     ]
 
@@ -374,7 +377,8 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     assert '--depth' not in fix_text
     assert 'upload-artifact' in fix_text
     assert set(jobs['fix']['outputs']) >= {
-        'has_changes', 'branch', 'push_repo', 'upstream_unsupported',
+        'has_changes', 'branch', 'push_repo', 'dockerfile_changed',
+        'tests_changed', 'has_tests', 'upstream_unsupported',
     }
     assert 'Detect upstream ARM source patch' in fix_text
     assert 'with_name("aarch64.patch")' in fix_text
@@ -385,12 +389,31 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     assert jobs['fix']['timeout-minutes'] == \
         '${{ fromJSON(inputs.prepare_timeout_minutes) }}'
 
+    # 修复改动 Dockerfile 时：x86_64 命令重放 → arm64 重放 → 双架构校验
+    for name, arch in (
+        ('replay-x86_64', 'x86_64'), ('replay-aarch64', 'aarch64')
+    ):
+        text = _squash(jobs[name]['steps'])
+        assert f'--arch {arch}' in text
+        assert '--mode replay' in text
+        assert 'upgrade_repair.py' in text
+    assert jobs['replay-x86_64']['needs'] == 'fix'
+    assert jobs['replay-aarch64']['needs'] == ['fix', 'replay-x86_64']
+    assert 'dockerfile_changed' in _squash(jobs['replay-x86_64']['if'])
+    assert "needs.replay-x86_64.result == 'success'" in \
+        _squash(jobs['replay-aarch64']['if'])
+
     for name in ('validate-x86_64', 'validate-aarch64'):
-        assert jobs[name]['needs'] == 'fix'
+        assert jobs[name]['needs'] == ['fix', 'replay-x86_64', 'replay-aarch64']
         assert jobs[name]['timeout-minutes'] == \
             '${{ fromJSON(inputs.build_timeout_minutes) }}'
-        # 只要审计改动了 Dockerfile / image-info / 补了 test.sh，就必须跑双架构校验
-        assert "needs.fix.outputs.has_changes == 'true'" in _squash(jobs[name]['if'])
+        # 只有审计改动了 Dockerfile，且两轮重放都通过，才进入原生校验
+        assert "needs.fix.outputs.dockerfile_changed == 'true'" in \
+            _squash(jobs[name]['if'])
+        assert "needs.replay-x86_64.result == 'success'" in \
+            _squash(jobs[name]['if'])
+        assert "needs.replay-aarch64.result == 'success'" in \
+            _squash(jobs[name]['if'])
         text = _squash(jobs[name]['steps'])
         assert 'phase1-native-validate' in text
         assert 'task-spec' in text
@@ -399,15 +422,32 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
         # 校验步骤是 continue-on-error，必须有显式断言让 job 失败
         assert 'Assert native validation passed' in text
         assert 'always()' in _squash(jobs[name])
+
+    # Dockerfile 没问题：跳过重放/构建，直接拉已发布镜像跑测试
+    published = jobs['test-published-image']
+    assert published['needs'] == 'fix'
+    published_if = _squash(published['if'])
+    assert "needs.fix.outputs.dockerfile_changed != 'true'" in published_if
+    assert "needs.fix.outputs.has_tests == 'true'" in published_if
+    published_text = _squash(published['steps'])
+    assert 'validate_published_image.py' in published_text
+    assert '--architecture x86_64' in published_text
+
     arm64_labels = _trigger(data)['workflow_call']['inputs']['arm64_runner_labels']['default']
     assert 'ARM64' in arm64_labels
 
     deliver = jobs['deliver']
-    # 两个架构都成功、且确实有改动，才允许开 PR
-    assert deliver['needs'] == ['fix', 'validate-x86_64', 'validate-aarch64']
+    # Dockerfile 改动走双架构校验；仅补测试走已发布镜像测试
+    assert deliver['needs'] == [
+        'fix', 'validate-x86_64', 'validate-aarch64', 'test-published-image',
+    ]
     deliver_if = _squash(deliver['if'])
-    assert 'success()' in deliver_if
+    assert '!cancelled()' in deliver_if
     assert "needs.fix.outputs.has_changes == 'true'" in deliver_if
+    assert "needs.fix.outputs.dockerfile_changed == 'true'" in deliver_if
+    assert "needs.validate-x86_64.result == 'success'" in deliver_if
+    assert "needs.validate-aarch64.result == 'success'" in deliver_if
+    assert "needs.test-published-image.result == 'success'" in deliver_if
     assert '--open-pr' in _squash(deliver['steps'])
     assert '--delivery' in _squash(deliver['steps'])
     assert '--issue-number' in _squash(deliver['steps'])
