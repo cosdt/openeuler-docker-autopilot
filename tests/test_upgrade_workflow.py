@@ -12,6 +12,7 @@ UPGRADE = ROOT / '.github' / 'workflows' / 'upgrade_upstream_versions.yml'
 APP = ROOT / '.github' / 'workflows' / '_upgrade_app.yml'
 AUDIT = ROOT / '.github' / 'workflows' / '_audit_app.yml'
 REPAIR = ROOT / '.github' / 'workflows' / 'repair_upgrade.yml'
+CONDA = ROOT / '.github' / 'workflows' / 'conda_ecopkgs_pr.yml'
 
 
 def _workflow(path: Path):
@@ -307,6 +308,40 @@ def test_repair_reuses_the_pipeline_without_regenerating_the_branch():
     assert repair['uses'] == './.github/workflows/_upgrade_app.yml'
     assert repair['with']['repair_run_id'] == '${{ inputs.source_run_id }}'
     assert repair['with']['repair_instructions'] == '${{ inputs.instructions }}'
+
+
+def test_conda_channel_gaps_fall_back_to_new_image_creation():
+    data = _workflow(CONDA)
+    trigger = _trigger(data)
+    assert 'fallbacks' in trigger['workflow_call']['outputs']
+    assert trigger['workflow_call']['outputs']['fallbacks']['value'] == \
+        '${{ jobs.open-pr.outputs.fallbacks }}'
+
+    jobs = data['jobs']
+    assert 'create-fallback-images' in jobs
+    fallback = jobs['create-fallback-images']
+    assert fallback['needs'] == 'open-pr'
+    condition = _squash(fallback['if'])
+    assert 'always()' in condition
+    assert "needs.open-pr.outputs.fallbacks != ''" in condition
+    assert "needs.open-pr.outputs.fallbacks != '[]'" in condition
+
+    # 渠道缺产物要写回退 JSON，并暴露为 reusable workflow 输出
+    open_pr_text = _squash(jobs['open-pr']['steps'])
+    assert '--fallback-out' in open_pr_text
+    assert 'Export conda fallbacks' in open_pr_text
+
+    fallback_text = _squash(fallback['steps'])
+    assert 'conda_image_fallback.py' in fallback_text
+    assert '--dispatch' in fallback_text
+    assert '--publish' in fallback_text
+    assert 'config/upgrade-apps.yml' in fallback_text
+
+    script = (ROOT / 'scripts' / 'harness' / 'conda_image_fallback.py').read_text(
+        encoding='utf-8'
+    )
+    assert 'create_new_images.yml' in script
+    assert 'scenario_one' in script
 
     prepare = _workflow(APP)['jobs']['prepare']
     text = _squash(prepare['steps'])

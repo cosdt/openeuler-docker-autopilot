@@ -353,6 +353,15 @@ def build_entries(
             # 看板里同名重复记录，目标已被前一条占用。
             continue
         entry.update(_metadata(metadata_source))
+        # conda 渠道缺产物时会补 create 目标用于新建镜像；重新生成清单时保留。
+        if "docker" not in entry and "create" not in entry:
+            create = metadata_source.get("create")
+            if (
+                isinstance(create, dict)
+                and create.get("app")
+                and create.get("domain")
+            ):
+                entry["create"] = dict(create)
 
     entries = [
         entry

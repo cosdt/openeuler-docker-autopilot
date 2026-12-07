@@ -95,6 +95,7 @@ _VISIBLE_ACTION_TOOLS = {
     "write",
 }
 _WRITE_ROLES = {
+    "app_classifier",
     "image_creator",
     "testcase_creator",
     "testgen_creator",

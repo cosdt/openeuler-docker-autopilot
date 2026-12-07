@@ -335,6 +335,7 @@ def find_conda_updates(
     entries: list[dict],
     forced_version: str = "",
     forced_os: str = "",
+    forced_source_url: str = "",
     skipped: list[dict],
 ) -> list[dict]:
     """对比 conda-ecopkgs 的 supported-versions.yml，产出需登记的版本。"""
@@ -432,6 +433,13 @@ def find_conda_updates(
                 "version": version,
                 "os_version": write_os,
                 "arches": _conda_arches(versions, os_key),
+                # 渠道缺产物时上游会回退到 docker 仓新建镜像：带上清单里的
+                # 上游地址判断是否已有 docker 目标。
+                "source_url": (
+                    str(entry.get("source_url") or "").strip()
+                    or forced_source_url.strip()
+                ),
+                "docker": dict(entry.get("docker") or {}),
             }
         )
     return updates
@@ -848,6 +856,7 @@ def find_updates(
             entries=entries,
             forced_version=forced_version,
             forced_os=forced_os,
+            forced_source_url=source_url,
             skipped=skipped,
         )
         conda_case_backfills = find_conda_case_backfills(
@@ -858,10 +867,20 @@ def find_updates(
 
     new_images: list[dict] = []
     for entry in entries:
-        if entry.get("docker") or entry.get("conda"):
+        # 只有 create、没有 docker 目标的条目才新建镜像。conda 目标可以和
+        # create 并存：conda 渠道缺产物时会回退到 docker 仓新建。
+        if entry.get("docker"):
             continue
         target = entry.get("create")
         if not target:
+            continue
+        # docker 仓已经有这个目录说明镜像已建好，不要重复触发。
+        target_dir = (
+            repo_dir
+            / str(target.get("domain") or "")
+            / str(target.get("app") or "")
+        )
+        if target_dir.is_dir():
             continue
         version = (forced_version or str(entry.get("version") or "")).strip()
         if not version:

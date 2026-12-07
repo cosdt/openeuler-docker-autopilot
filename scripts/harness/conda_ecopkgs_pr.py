@@ -430,6 +430,7 @@ def _write_pr(
     token: str,
     dry_run: bool,
     cases_only: bool = False,
+    fallbacks: list[dict] | None = None,
 ) -> str:
     package = item["package"]
     version = str(item.get("version") or "")
@@ -477,6 +478,22 @@ def _write_pr(
                 f"{package} {version}@{os_version}: {channel} 渠道缺 {detail} 产物，"
                 "跳过版本登记",
             )
+            if fallbacks is not None:
+                # 渠道缺产物时版本无法登记，交给上层回退到 docker 仓新建镜像。
+                fallbacks.append(
+                    {
+                        "name": str(item.get("name") or package),
+                        "package": package,
+                        "version": version,
+                        "os_version": os_version,
+                        "arches": arches,
+                        "channel": channel,
+                        "missing": missing,
+                        "reason": f"{channel} 渠道缺 {detail} 产物",
+                        "source_url": str(item.get("source_url") or "").strip(),
+                        "docker": dict(item.get("docker") or {}),
+                    }
+                )
             changed = False
             register_skipped = f"`{channel}` 渠道缺 {detail} 产物"
             if not write_cases:
@@ -593,11 +610,13 @@ def run(
     token: str,
     dry_run: bool = False,
     cases_only: bool = False,
+    fallback_out: Path | None = None,
 ) -> int:
     if not dry_run and not token:
         raise SystemExit("GITCODE_TOKEN is required to push and open PRs")
     push_url = f"https://oauth2:{token}@gitcode.com/{fork_repo}.git"
     failed = 0
+    fallbacks: list[dict] = []
     for item in items:
         required = ("package",)
         if not cases_only:
@@ -616,10 +635,21 @@ def run(
                 token=token,
                 dry_run=dry_run,
                 cases_only=cases_only,
+                fallbacks=fallbacks,
             )
         except Exception as error:
             failed += 1
             log_stage("conda-pr", f"{item.get('package')}: 失败 {error}")
+    if fallback_out is not None:
+        fallback_out.parent.mkdir(parents=True, exist_ok=True)
+        fallback_out.write_text(
+            json.dumps(fallbacks, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        log_stage(
+            "conda-pr",
+            f"渠道缺产物回退项 {len(fallbacks)} 个 -> {fallback_out}",
+        )
     return 1 if failed else 0
 
 
@@ -636,6 +666,11 @@ def main() -> int:
         "--cases-only",
         action="store_true",
         help="只补 tests/cases.yml，不修改 supported-versions.yml",
+    )
+    parser.add_argument(
+        "--fallback-out",
+        type=Path,
+        help="渠道缺产物、无法登记版本的包写到这个 JSON，供回退新建 docker 镜像",
     )
     args = parser.parse_args()
 
@@ -656,6 +691,7 @@ def main() -> int:
         token=_env("GITCODE_TOKEN"),
         dry_run=args.dry_run,
         cases_only=args.cases_only,
+        fallback_out=args.fallback_out,
     )
 
 

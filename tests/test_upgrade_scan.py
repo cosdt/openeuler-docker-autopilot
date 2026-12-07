@@ -460,6 +460,8 @@ class CondaScanTest(unittest.TestCase):
                     "version": "1.11.0",
                     "os_version": "24.03-LTS-SP4",
                     "arches": ["noarch"],
+                    "source_url": "https://github.com/google/benchmark",
+                    "docker": {"app": "benchmark", "domain": "AI"},
                 }
             ],
         )
@@ -696,6 +698,50 @@ class NewImageTest(unittest.TestCase):
 
         self.assertEqual(result["new_images"], [])
         self.assertIn("--os-version", result["skipped"][0]["reason"])
+
+    def test_conda_entry_with_create_becomes_a_new_image_item(self) -> None:
+        self.apps = [
+            {
+                "name": "apptainer",
+                "conda": {"package": "apptainer"},
+                "create": {"app": "apptainer", "domain": "HPC"},
+                "source_url": "https://github.com/apptainer/apptainer",
+            }
+        ]
+
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="apptainer",
+            forced_version="1.5.6",
+            forced_os="24.03-lts-sp4",
+            apps=self.apps,
+        )
+
+        self.assertEqual(
+            result["new_images"],
+            [
+                {
+                    "name": "apptainer",
+                    "app": "apptainer",
+                    "domain": "HPC",
+                    "version": "1.5.6",
+                    "os_version": "24.03-lts-sp4",
+                    "source_url": "https://github.com/apptainer/apptainer",
+                }
+            ],
+        )
+
+    def test_create_target_is_skipped_when_the_docker_image_exists(self) -> None:
+        (self.repo / "Others" / "grpc-java").mkdir(parents=True)
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="grpc-java",
+            forced_version="1.85.4",
+            forced_os="24.03-lts-sp4",
+            apps=self.apps,
+        )
+
+        self.assertEqual(result["new_images"], [])
 
     def test_load_apps_accepts_a_create_only_entry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import sys
 import tempfile
@@ -237,6 +238,7 @@ class WritePrTest(unittest.TestCase):
         cases_only: bool = False,
         item: dict | None = None,
         agent=None,
+        fallbacks: list[dict] | None = None,
     ) -> str:
         with contextlib.ExitStack() as stack:
             git = stack.enter_context(
@@ -291,6 +293,7 @@ class WritePrTest(unittest.TestCase):
                 token="token",
                 dry_run=False,
                 cases_only=cases_only,
+                fallbacks=fallbacks,
             )
         self.git = git
         self.verify = verify
@@ -365,6 +368,39 @@ class WritePrTest(unittest.TestCase):
         self.assertIn("本次未登记版本", body)
         self.assertIn("aarch64", body)
 
+    def test_missing_channel_artifact_records_docker_fallback(self) -> None:
+        # 已有手工用例时不会建 cases PR，但缺产物仍要记录为 docker 回退项。
+        self.cases_path.parent.mkdir(parents=True)
+        self.cases_path.write_text(
+            "cases:\n- name: manual\n  description: x\n"
+            "  category: functional\n  cmd: echo hi\n  timeout: 60\n",
+            encoding="utf-8",
+        )
+        fallbacks: list[dict] = []
+        url = self._write(
+            verify_result=["aarch64"],
+            fallbacks=fallbacks,
+            item={
+                **self.item,
+                "name": "Demo",
+                "source_url": "https://github.com/example/demo",
+            },
+        )
+
+        self.assertEqual(url, "")
+        self.assertEqual(len(fallbacks), 1)
+        fallback = fallbacks[0]
+        self.assertEqual(fallback["name"], "Demo")
+        self.assertEqual(fallback["package"], "demo")
+        self.assertEqual(fallback["version"], "1.5.4")
+        self.assertEqual(fallback["os_version"], "24.03-LTS-SP4")
+        self.assertEqual(fallback["missing"], ["aarch64"])
+        self.assertEqual(fallback["channel"], "conda-forge")
+        self.assertEqual(
+            fallback["source_url"], "https://github.com/example/demo"
+        )
+        self.assertEqual(fallback["docker"], {})
+
     def test_adds_tests_only_when_version_already_registered(self) -> None:
         self.yml_path.write_text(
             "24.03-LTS-SP4:\n    1.5.4:\n        - x86_64\n        - aarch64\n",
@@ -432,6 +468,54 @@ class RunCasesOnlyTest(unittest.TestCase):
     def test_upgrade_items_still_require_version(self) -> None:
         with self.assertRaises(SystemExit):
             self._run([{"package": "demo", "os_version": "24.03-LTS-SP4"}], cases_only=False)
+
+
+class RunFallbackOutputTest(unittest.TestCase):
+    def test_writes_collected_fallbacks_to_json(self) -> None:
+        def _write(**kwargs):
+            kwargs["fallbacks"].append(
+                {
+                    "name": "Demo",
+                    "package": "demo",
+                    "version": "1.5.4",
+                    "os_version": "24.03-LTS-SP4",
+                }
+            )
+            return ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "fallbacks.json"
+            with mock.patch.object(
+                conda_ecopkgs_pr, "_write_pr", side_effect=_write
+            ):
+                code = conda_ecopkgs_pr.run(
+                    repo_dir=Path("repo"),
+                    items=[
+                        {
+                            "package": "demo",
+                            "version": "1.5.4",
+                            "os_version": "24.03-LTS-SP4",
+                            "arches": ["x86_64", "aarch64"],
+                        }
+                    ],
+                    target_repo="openeuler/conda-ecopkgs",
+                    base_branch="master",
+                    fork_repo="fork/conda-ecopkgs",
+                    token="token",
+                    fallback_out=output,
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                json.loads(output.read_text(encoding="utf-8")),
+                [
+                    {
+                        "name": "Demo",
+                        "package": "demo",
+                        "version": "1.5.4",
+                        "os_version": "24.03-LTS-SP4",
+                    }
+                ],
+            )
 
 
 if __name__ == "__main__":

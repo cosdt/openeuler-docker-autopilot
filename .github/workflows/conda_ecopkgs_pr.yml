@@ -33,6 +33,12 @@ on:
         required: false
         type: string
         default: 'false'
+    outputs:
+      fallbacks:
+        description: >-
+          上游渠道缺产物、无法登记版本的包（JSON 数组）；调用方据此回退到
+          docker 仓新建镜像。
+        value: ${{ jobs.open-pr.outputs.fallbacks }}
   workflow_dispatch:
     inputs:
       items:
@@ -62,7 +68,11 @@ on:
         default: 'false'
 
 permissions:
-  contents: read
+  # 渠道缺产物时需要：更新本仓清单并开 PR（contents/pull-requests）、
+  # 触发场景一新建镜像（actions）。
+  contents: write
+  pull-requests: write
+  actions: write
 
 env:
   TARGET_REPO: openeuler/conda-ecopkgs
@@ -86,6 +96,8 @@ jobs:
               && '["self-hosted","Linux","X64","oe-upgrade-x64"]'
               || '["self-hosted","Linux","oe-any"]')) }}
     timeout-minutes: 60
+    outputs:
+      fallbacks: ${{ steps.fallbacks.outputs.items }}
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,7 +138,8 @@ jobs:
           OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
         run: |
           ARGS=(--repo conda-repo --items "${ITEMS}" --target-repo "${TARGET_REPO}"
-                --base "${TARGET_BRANCH}" --fork-repo "${FORK}")
+                --base "${TARGET_BRANCH}" --fork-repo "${FORK}"
+                --fallback-out "${RUNNER_TEMP}/conda-fallbacks.json")
           if [ "${DRY_RUN}" = "true" ]; then
             ARGS+=(--dry-run)
           fi
@@ -135,3 +148,76 @@ jobs:
           fi
           "${RUNNER_TEMP}/phase1-venv/bin/python" \
             scripts/harness/conda_ecopkgs_pr.py "${ARGS[@]}"
+
+      - name: Export conda fallbacks
+        id: fallbacks
+        if: ${{ always() }}
+        run: |
+          file="${RUNNER_TEMP}/conda-fallbacks.json"
+          if [ -s "${file}" ]; then
+            "${RUNNER_TEMP}/phase1-venv/bin/python" -c \
+              'import json,sys; print("items=" + json.dumps(json.load(open(sys.argv[1], encoding="utf-8")), ensure_ascii=False, separators=(",", ":")))' \
+              "${file}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "items=[]" >> "${GITHUB_OUTPUT}"
+          fi
+
+  # ── conda 渠道缺产物：回退到 docker 仓新建镜像 ─────────────────────
+  # AI 判断软件所属领域 → 在本仓清单补 create: {app, domain} 并开 PR →
+  # 触发 create_new_images.yml（x86_64/arm64 重放 + 双架构原生验证）。
+  create-fallback-images:
+    name: Create images for conda fallbacks
+    needs: open-pr
+    if: >-
+      ${{ always() &&
+          needs.open-pr.outputs.fallbacks != '' &&
+          needs.open-pr.outputs.fallbacks != '[]' }}
+    runs-on: [self-hosted, Linux, oe-any]
+    timeout-minutes: 90
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Classify domains, register targets and dispatch images
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FALLBACKS_JSON: ${{ needs.open-pr.outputs.fallbacks }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" \
+            scripts/harness/conda_image_fallback.py \
+            --fallbacks-json "${FALLBACKS_JSON}" \
+            --apps-file config/upgrade-apps.yml \
+            --classified-out "${RUNNER_TEMP}/conda-image-dispatches.json" \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --base "${GITHUB_REF_NAME}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --dispatch \
+            --publish
+
+      - name: Upload fallback evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conda-image-fallbacks-${{ github.run_id }}
+          path: ${{ runner.temp }}/conda-image-dispatches.json
+          if-no-files-found: ignore
+          retention-days: 14
