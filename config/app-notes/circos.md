@@ -1,7 +1,7 @@
 <!-- oe-app-note:auto:0.52/24.03-lts-sp4 -->
 ## 自动沉淀：0.52 / 24.03-lts-sp4
 
-## Circos 0.52 修复补充
-- openEuler 24.03-LTS-SP4 everything 仓库（x86_64/aarch64）同时提供 `perl-GD` 2.78 与 `perl-ExtUtils-MakeMaker` 7.70，cpanm 只承担仓库没有的纯 Perl 模块。
-- 用 `cpanm --local-lib=/opt/perl5` 安装 CPAN 模块，再通过多阶段 `COPY` 与 `PERL5LIB=/opt/perl5/lib/perl5` 暴露，可避免把编译工具链和系统 Perl 目录混入运行镜像。
+- cpanm 可直接按发布 tag 固定：`https://raw.githubusercontent.com/miyagawa/cpanminus/1.7047/cpanm`，无需使用 master。
+- 运行镜像通过 dnf 安装 `perl-GD` 后，就不再需要 gcc/gd-devel/libpng-devel；将其留在 builder 阶段并 COPY `/opt/perl5` 可保持最终镜像精简。
+- 本次环境无法联网获取 GitHub tag 归档，未能计算并写入 tarball sha256 校验。
 <!-- /oe-app-note:auto -->
