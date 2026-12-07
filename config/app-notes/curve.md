@@ -1,11 +1,9 @@
 <!-- oe-app-note:auto:2.6.0/24.03-lts-sp4 -->
 ## 自动沉淀：2.6.0 / 24.03-lts-sp4
 
-## 自动沉淀：2.6.0 / 24.03-lts-sp4 补充
+## curve 2.6.0 修复补充
 
-- openEuler 24.03-LTS-SP4 的 git 2.54 在 detached HEAD 时执行 `git status` 只输出 `Not currently on any branch.`，不再包含 `HEAD detached at`；curve 的 `util/build.sh` 版本解析会回落。应改用 `git describe --tags --exact-match --match "v<VERSION>" HEAD`。
-- `mk-tar.sh` / `make build only=src/*` 不会构建 `//tools:curvefsTool`，但 `make install stor=bs only=*` 需要它；安装前需单独 `bazel build --config=gcc7-later //tools:curvefsTool`。
-- brpc 的 GCC 11+ 修复只存在于 arm64 分支 commit b71f944 的 `thirdparties/brpc/fix-gcc11.patch`，但作用于与 v2.6.0 相同的 brpc commit 1b9e006，可直接下载后加入 WORKSPACE patches。
-- 在 v2.6.0-latest 的 commit 上本地创建 `v2.6.0` tag 再检出，可使上游按 tag 解析的版本号输出为 2.6.0（v2.6.0-latest 只是该版本的别名）。
-- openEuler 24.03-LTS-SP4 仓库提供 etcd 3.4.14、golang 1.21.4、protobuf-compiler 25.1、musl-gcc/musl-libc-static；bazel 仅 5.3.0，需下载 4.2.2 对应架构二进制。
+- v2.6.0-latest 源码本身未合入 ARM 支持，aarch64 需沿用上游 arm64 分支的 brpc/braft 编译兼容补丁，并在 `copts.bzl` 去掉 `-DHAVE_SSE42`/`-msse4.2`；这些只改构建兼容，主源码仍固定为 `v2.6.0-latest`(0897e58)。
+- v2.6.0 的 `mk-tar.sh` 已过时：`only=src/*` 不会构建 `//tools:curvefsTool`，且版本从 tag 解析容易回落。改用 `util/build.sh` 限定 `src/tools/nebd/nbd` 目标后 `make install`，避免 9.9.9 版本问题。
+- openEuler 24.03 默认 gcc12，需保留上游 GCC11+ 的 `fix-gcc11.patch` 并移除 `-Werror`；`thirdparties/etcdclient/Makefile` 的 `go1.12.8.linux-amd64` 需按 `uname -m` 替换。
 <!-- /oe-app-note:auto -->
