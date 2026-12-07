@@ -44,3 +44,9 @@ ClickHouse 官方 release 的 .rpm 在 openEuler 24.03-lts-sp4 基础镜像里�
 - tgz 安装依赖基础镜像缺失的 `findutils`（doinst.sh 用 `find`），缺它会静默不移动二进制并导致 `clickhouse: command not found`；还需 `shadow`（useradd）。
 - 官方 tgz 同时提供 server/client/common-static 两架构产物，二进制安装约 50-70s。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:26.11.12.3/24.03-lts-sp4 -->
+## 自动沉淀：26.11.12.3 / 24.03-lts-sp4
+
+26.11.12.3 属补丁版本，官方 clickhouse-common-static-<ver>-{amd64,arm64}.tgz 与 client tgz 仍全部可用，26.11.9.22 的 tgz + RCPC 补丁安装路径无需改动。重放时注意 Dockerfile 末尾的 `rm -rf ... /tmp/patch_rcpc.py` 由 `;` 连接会在前面 && 链失败时仍执行，调试重跑需先重建 patch 脚本；RUN 内依赖 ARG VERSION，逐条重放须手动 export VERSION，否则会拼出 v-stable/...-amd64.tgz 的 404。本机 yum 装 sudo/shadow/wget 约 2 分钟，245MB 制品下载约 7s，完整 docker build 自检约 2m31s。
+<!-- /oe-app-note:auto -->
