@@ -601,21 +601,36 @@ def run(
     push_repo = normalize_repo(_env("GITCODE_FORK_REPO")) or target_repo
     push_url = f"https://oauth2:{token}@gitcode.com/{push_repo}.git"
 
-    branch = branch_override.strip() or (
-        f"auto/version-update/{task.app}/{task.version}-{_os_tag(task.os_version)}"
-    )
-    fetched = _git(
-        repo_dir,
-        "fetch",
-        push_url,
-        f"+refs/heads/{branch}:refs/remotes/upgrade/{branch}",
-        check=False,
-    )
-    if fetched.returncode != 0:
-        detail = _redact((fetched.stderr or fetched.stdout or "").strip())
+    if branch_override.strip():
+        candidates = [branch_override.strip()]
+    else:
+        # 升级链路与审计链路的分支命名不同，两条链路都可能触发自动修复：
+        # 先试升级分支，再试审计分支（审计 task-spec 的 scenario 同样是
+        # version-update，单靠 task.branch 推导只会得到升级分支）。
+        candidates = [
+            f"auto/version-update/{task.app}/{task.version}-{_os_tag(task.os_version)}",
+            f"auto/image-audit/{task.app}/{task.version}",
+        ]
+    branch = ""
+    failure_detail = ""
+    for candidate in candidates:
+        fetched = _git(
+            repo_dir,
+            "fetch",
+            push_url,
+            f"+refs/heads/{candidate}:refs/remotes/upgrade/{candidate}",
+            check=False,
+        )
+        if fetched.returncode == 0:
+            branch = candidate
+            break
+        failure_detail = _redact(
+            (fetched.stderr or fetched.stdout or "").strip()
+        )
+    if not branch:
         raise SystemExit(
-            f"{task.app}: 拉取已有升级分支 {branch} 失败（repair 不重新生成分支）："
-            f"{detail[:1000]}"
+            f"{task.app}: 拉取已有分支失败（repair 不重新生成分支）："
+            f"{', '.join(candidates)}：{failure_detail[:1000]}"
         )
     _git(repo_dir, "checkout", "-B", branch, f"refs/remotes/upgrade/{branch}")
 

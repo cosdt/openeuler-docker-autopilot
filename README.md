@@ -448,11 +448,12 @@ plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支
 
 ### 4.3 验证失败后的自动修复
 
-`upgrade` 有任何应用验证失败时，同一轮里的 `plan-repairs` 会查 Actions jobs 列表，挑出 `Upgrade <app> / Validate *` 失败的 app（prepare 失败不修，因为分支还没推上去），再用 `repair_run_id=<本次 run id>` 自动调用 `_upgrade_app.yml` 的 repair 模式：
+`upgrade` 或 `audit` 有任何应用在**重放/验证阶段**失败时，同一轮里的 `plan-repairs` 会查 Actions jobs 列表，挑出 `Upgrade <app> / Replay|Validate *` 与 `Audit and fix <app> / Replay|Validate *` 失败的 app（prepare / 审计修复本身失败不修，因为分支还没推上去），再用 `repair_run_id=<本次 run id>` 自动调用 `_upgrade_app.yml` 的 repair 模式：
 
 - 只修**一轮**：`plan-repairs` 不依赖 `repair`，修复后的验证再失败不会继续自动重试；
 - 修复说明取自 Variable `UPGRADE_REPAIR_INSTRUCTIONS`（可留空，AI 按失败证据自行判断）；
 - 分支不重建，修完直接重新走双架构验证与 open-pr；
+- 两条链路的分支命名不同（`auto/version-update/...` 与 `auto/image-audit/...`），repair 会依次尝试，artifact 也按通配取回；
 - 设 `AUTO_REPAIR_UPGRADES=false` 可关闭自动修复。
 
 人工兜底入口是 [`repair_upgrade.yml`](.github/workflows/repair_upgrade.yml)（手动触发，可指定具体修复说明，也可对自动修复失败的结果再修一轮）：

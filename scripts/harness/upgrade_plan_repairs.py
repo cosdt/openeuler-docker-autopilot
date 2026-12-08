@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """为一次失败的升级运行生成自动 repair 矩阵（场景二）。
 
-只挑「双架构原生验证」失败的应用：``_upgrade_app.yml`` 的 job 名形如
-``Upgrade <app> / Validate x86_64``；prepare 失败（分支没推上去）不自动
-repair，避免在没有分支时白跑一轮。
+只挑「分支已推上去、失败发生在重放/验证阶段」的应用：``_upgrade_app.yml``
+的 job 名形如 ``Upgrade <app> / Validate x86_64``，``_audit_app.yml`` 的 job 名
+形如 ``Audit and fix <app> / Replay x86_64``。两条链路都会把分支推到
+``GITCODE_FORK_REPO``，因此都能就地修复；prepare / 审计修复本身失败时分支还
+不存在，不自动 repair，避免白跑一轮。
 
 jobs 来源二选一：
 
@@ -28,21 +30,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.lib import app_notes  # noqa: E402
 
-_JOB_NAME = re.compile(r"^Upgrade (?P<app>[^/]+?) / (?P<step>.+)$")
+# 两条链路都会产出可修复的分支：升级链路 ``Upgrade <app> / ...``，审计链路
+# ``Audit and fix <app> / ...``。只认升级链路会让审计失败的应用永远进不了
+# 自动修复（2026-12-07 的 binder / gluten / dealii / ambertools / impala /
+# 3dslicer 全部因此被跳过）。
+_JOB_NAME = re.compile(
+    r"^(?:Upgrade|Audit and fix) (?P<app>[^/]+?) / (?P<step>.+)$"
+)
 # 目标仓目录名：不允许空格与斜杠，避免拼进 artifact 名称/路径时产生歧义。
 _APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_VALIDATION_JOB_PREFIX = "Validate "
+# 分支已经推上去、可以就地修的阶段：容器重放与双架构原生验证。
+# Prepare / 审计修复本身失败时分支还不存在，没有可修复的对象。
+_REPAIRABLE_JOB_PREFIXES = ("Replay ", "Validate ")
 _API = "https://api.github.com"
 
 
 def select_failed_apps(jobs: Iterable[Mapping[str, object]]) -> list[str]:
-    """返回 validation job 失败的 app（去重排序）。"""
+    """返回重放/验证 job 失败的 app（去重排序）。"""
     apps: set[str] = set()
     for job in jobs:
         match = _JOB_NAME.match(str(job.get("name") or ""))
         if match is None:
             continue
-        if not match.group("step").startswith(_VALIDATION_JOB_PREFIX):
+        if not match.group("step").startswith(_REPAIRABLE_JOB_PREFIXES):
             continue
         if job.get("conclusion") != "failure":
             continue
@@ -53,10 +63,10 @@ def select_failed_apps(jobs: Iterable[Mapping[str, object]]) -> list[str]:
 
 
 def select_failed_job_apps(jobs: Iterable[Mapping[str, object]]) -> list[str]:
-    """返回 upgrade 矩阵里任意 job 失败/取消的 app（去重排序）。
+    """返回升级/审计矩阵里任意 job 失败/取消的 app（去重排序）。
 
-    与 :func:`select_failed_apps` 不同，这里包含 prepare、replay、open-pr 等
-    非验证阶段：这些失败没有可自动 repair 的分支或产物，是「不可修复」的。
+    与 :func:`select_failed_apps` 不同，这里包含 prepare、审计修复、open-pr 等
+    非重放/验证阶段：这些失败没有可自动 repair 的分支或产物，是「不可修复」的。
     """
 
     apps: set[str] = set()

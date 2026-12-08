@@ -285,12 +285,13 @@ jobs:
             -f domain="${DOMAIN}" \
             -f source_url="${SOURCE_URL}"
 
-  # ── 自动修复：只挑验证失败的应用，在原分支上修一轮 ─────────────────
+  # ── 自动修复：只挑重放/验证失败的应用，在原分支上修一轮 ─────────────
   plan-repairs:
     name: Plan automatic repairs
-    needs: [discover, upgrade]
+    needs: [discover, upgrade, audit]
     if: >-
-      ${{ always() && needs.upgrade.result == 'failure' &&
+      ${{ always() &&
+          (needs.upgrade.result == 'failure' || needs.audit.result == 'failure') &&
           vars.AUTO_REPAIR_UPGRADES != 'false' }}
     runs-on: >-
       ${{ fromJSON(inputs.runner_labels || vars.UPGRADE_NEUTRAL_RUNNER_LABELS ||
@@ -323,7 +324,7 @@ jobs:
 
   repair:
     name: "Auto repair ${{ matrix.app }}"
-    needs: [upgrade, plan-repairs]
+    needs: [upgrade, audit, plan-repairs]
     if: >-
       ${{ always() && needs.plan-repairs.outputs.count != '0' &&
           needs.plan-repairs.outputs.count != '' }}
@@ -460,22 +461,23 @@ jobs:
             "${CONDA_RESULT}" \
             "${CONDA_CASES_RESULT}" \
             "${CREATE_RESULT}" \
-            "${REPAIR_RESULT}" \
-            "${AUDIT_RESULT}"; do
+            "${REPAIR_RESULT}"; do
             case "${result}" in
               failure|cancelled) outcome=failure ;;
             esac
           done
-          # upgrade 矩阵失败时，只有「所有失败应用都被自动修复成功」才算整体成功；
-          # prepare / replay / open-pr 等不可修复阶段的失败仍保持 failure。
-          case "${UPGRADE_RESULT}" in
-            failure|cancelled)
-              if [ "${REPAIR_RESULT}" != "success" ] ||
-                 [ "${PLAN_UNREPAIRABLE:-0}" != "0" ]; then
-                outcome=failure
-              fi
-              ;;
-          esac
+          # upgrade / audit 矩阵失败时，只有「所有失败应用都被自动修复成功」才算
+          # 整体成功；prepare、审计修复、open-pr 等不可修复阶段的失败仍保持 failure。
+          for result in "${UPGRADE_RESULT}" "${AUDIT_RESULT}"; do
+            case "${result}" in
+              failure|cancelled)
+                if [ "${REPAIR_RESULT}" != "success" ] ||
+                   [ "${PLAN_UNREPAIRABLE:-0}" != "0" ]; then
+                  outcome=failure
+                fi
+                ;;
+            esac
+          done
           echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
 
       # 失败时把各失败 job 的关键日志行摘出来，回写评论时一并附上。
@@ -506,10 +508,15 @@ jobs:
           PLAN_UNREPAIRABLE: ${{ needs.plan-repairs.outputs.unrepairable }}
         run: |
           upgrade_label="${UPGRADE_RESULT:-skipped}"
-          if [ "${UPGRADE_RESULT}" = "failure" ] &&
-             [ "${REPAIR_RESULT}" = "success" ] &&
+          audit_label="${AUDIT_RESULT:-skipped}"
+          if [ "${REPAIR_RESULT}" = "success" ] &&
              [ "${PLAN_UNREPAIRABLE:-0}" = "0" ]; then
-            upgrade_label="failure（已由自动修复补齐并提 PR）"
+            if [ "${UPGRADE_RESULT}" = "failure" ]; then
+              upgrade_label="failure（已由自动修复补齐并提 PR）"
+            fi
+            if [ "${AUDIT_RESULT}" = "failure" ]; then
+              audit_label="failure（已由自动修复补齐并提 PR）"
+            fi
           fi
           summary="$(printf '%s\n' \
             "- 升级任务：\`${upgrade_label}\`" \
@@ -517,7 +524,7 @@ jobs:
             "- conda 用例：\`${CONDA_CASES_RESULT:-skipped}\`" \
             "- 新建镜像：\`${CREATE_RESULT:-skipped}\`" \
             "- 自动修复：\`${REPAIR_RESULT:-skipped}\`" \
-            "- 审计/修复：\`${AUDIT_RESULT:-skipped}\`" \
+            "- 审计/修复：\`${audit_label}\`" \
             "- 跳过 / 待登记明细见运行摘要：${RUN_URL}")"
           failure_summary=""
           if [ -s "${FAILURE_LOG}" ]; then

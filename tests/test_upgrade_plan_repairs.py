@@ -37,6 +37,32 @@ class SelectFailedAppsTest(unittest.TestCase):
 
         self.assertEqual(apps, ["kvrocks", "open-webui"])
 
+    def test_replay_failures_are_repairable(self) -> None:
+        # 重放阶段失败时分支已经推上去，可以就地修
+        jobs = [
+            {"name": "Upgrade binder / Replay x86_64", "conclusion": "failure"},
+            {"name": "Upgrade gluten / Replay aarch64", "conclusion": "failure"},
+        ]
+
+        apps = upgrade_plan_repairs.select_failed_apps(jobs)
+
+        self.assertEqual(apps, ["binder", "gluten"])
+
+    def test_audit_path_failures_are_repairable(self) -> None:
+        # 审计链路（_audit_app.yml）的 job 名是 "Audit and fix <app> / ..."，
+        # 同样会推 auto/image-audit 分支，必须能被自动修复选中。
+        jobs = [
+            {"name": "Audit and fix dealii / Replay x86_64", "conclusion": "failure"},
+            {"name": "Audit and fix ambertools / Validate aarch64", "conclusion": "failure"},
+            {"name": "Audit and fix impala / Validate x86_64", "conclusion": "success"},
+            # 审计修复本身失败时分支还没推上去，不可修复
+            {"name": "Audit and fix 3dslicer / Audit and fix 3dslicer", "conclusion": "failure"},
+        ]
+
+        apps = upgrade_plan_repairs.select_failed_apps(jobs)
+
+        self.assertEqual(apps, ["ambertools", "dealii"])
+
     def test_invalid_app_names_are_dropped(self) -> None:
         jobs = [
             {"name": "Upgrade bad app / Validate x86_64", "conclusion": "failure"},

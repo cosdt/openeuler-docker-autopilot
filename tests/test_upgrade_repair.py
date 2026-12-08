@@ -253,6 +253,106 @@ class ReplayUnavailableTest(unittest.TestCase):
         self.assertEqual(ctx.exception.app_note, "note")
 
 
+class BranchFallbackTest(unittest.TestCase):
+    def test_repair_falls_back_to_the_audit_branch(self) -> None:
+        """审计链路的分支是 auto/image-audit/<app>/<version>，也要能修。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            dockerfile = (
+                "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                "ARG VERSION=1.2.3\n"
+            )
+            version_dir = repo / "Database" / "demo" / "1.2.3" / "24.03-lts-sp4"
+            version_dir.mkdir(parents=True)
+            (version_dir / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+            task_spec_in = root / "in" / "task-spec.json"
+            task_spec_in.parent.mkdir()
+            task_spec_in.write_text(
+                json.dumps(
+                    {
+                        "app": "demo",
+                        "version": "1.2.3",
+                        "os_version": "24.03-lts-sp4",
+                        "domain": "Database",
+                        "source_url": "https://github.com/acme/demo",
+                        "scenario": "version-update",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            fetched: list[str] = []
+            checked_out: list[str] = []
+
+            def fake_git(_repo, *args, check=True):
+                if args and args[0] == "fetch":
+                    refspec = args[-1]
+                    fetched.append(refspec)
+                    # 只有审计分支存在
+                    return SimpleNamespace(
+                        returncode=0 if "image-audit" in refspec else 128,
+                        stdout="",
+                        stderr="fatal: couldn't find remote ref",
+                    )
+                if args and args[0] == "checkout":
+                    checked_out.append(args[2])
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with (
+                mock.patch.object(
+                    upgrade_repair,
+                    "_repair_files",
+                    return_value=(dockerfile, None, {}, "", "binary"),
+                ),
+                mock.patch.object(upgrade_repair, "_git", side_effect=fake_git),
+                mock.patch.object(
+                    upgrade_repair, "session_dir", return_value=root / "session"
+                ),
+                mock.patch.object(
+                    upgrade_repair.build_runner,
+                    "activate_docker_shim",
+                    return_value="",
+                ),
+                mock.patch.object(upgrade_repair.build_runner, "docker_rm"),
+                mock.patch.object(
+                    upgrade_repair.build_runner, "docker_rm_by_label"
+                ),
+                mock.patch.object(
+                    upgrade_repair.build_runner, "docker_rm_images_by_label"
+                ),
+                mock.patch.object(upgrade_repair, "_emit_output") as emit,
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "GITCODE_TOKEN": "token",
+                        "SOURCE_REPO_DIR": str(repo),
+                        "OPENCODE_BIN": sys.executable,
+                    },
+                ),
+            ):
+                with self.assertRaises(SystemExit):
+                    upgrade_repair.run(
+                        task_spec_path=task_spec_in,
+                        evidence_dirs=[],
+                        instructions="",
+                        task_spec_out=root / "out" / "task-spec.json",
+                        mode="repair",
+                    )
+
+            self.assertEqual(
+                fetched,
+                [
+                    "+refs/heads/auto/version-update/demo/1.2.3-oe2403sp4:"
+                    "refs/remotes/upgrade/auto/version-update/demo/1.2.3-oe2403sp4",
+                    "+refs/heads/auto/image-audit/demo/1.2.3:"
+                    "refs/remotes/upgrade/auto/image-audit/demo/1.2.3",
+                ],
+            )
+            self.assertEqual(
+                checked_out, ["auto/image-audit/demo/1.2.3"]
+            )
+
+
 class NoChangeTaskSpecTest(unittest.TestCase):
     def test_no_change_exit_still_writes_task_spec(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

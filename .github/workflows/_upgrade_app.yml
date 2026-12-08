@@ -179,7 +179,10 @@ jobs:
         if: ${{ inputs.repair_run_id != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: upgrade-task-${{ inputs.app }}-${{ inputs.repair_run_id }}
+          # 升级链路产出 upgrade-task-*，审计链路产出 upgrade-audit-*；
+          # 两条链路都可能触发自动修复，用通配一次取回（都含 task-spec.json）。
+          pattern: '*-${{ inputs.app }}-${{ inputs.repair_run_id }}'
+          merge-multiple: true
           path: ${{ runner.temp }}/repair-source/task
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
@@ -190,7 +193,9 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: upgrade-evidence-${{ inputs.app }}-x86_64
+          # upgrade-evidence-* / audit-evidence-* 两种命名都要能取到。
+          pattern: '*-evidence-${{ inputs.app }}-x86_64'
+          merge-multiple: true
           path: ${{ runner.temp }}/repair-source/evidence/x86_64
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
@@ -201,7 +206,8 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: upgrade-evidence-${{ inputs.app }}-aarch64
+          pattern: '*-evidence-${{ inputs.app }}-aarch64'
+          merge-multiple: true
           path: ${{ runner.temp }}/repair-source/evidence/aarch64
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}

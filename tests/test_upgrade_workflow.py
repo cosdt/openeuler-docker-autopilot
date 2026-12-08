@@ -349,10 +349,11 @@ def test_conda_channel_gaps_fall_back_to_new_image_creation():
     assert 'upgrade_repair.py' in text
     assert 'upgrade_apply.py' in text
     assert "inputs.repair_run_id == ''" in text
-    # 失败运行的 task spec 与双架构 evidence 是 repair 的输入
-    assert 'upgrade-task-${{ inputs.app }}-${{ inputs.repair_run_id }}' in text
-    assert 'upgrade-evidence-${{ inputs.app }}-x86_64' in text
-    assert 'upgrade-evidence-${{ inputs.app }}-aarch64' in text
+    # 失败运行的 task spec 与双架构 evidence 是 repair 的输入；升级链路与审计
+    # 链路的 artifact 前缀不同，用通配一次取回
+    assert "'pattern': '*-${{ inputs.app }}-${{ inputs.repair_run_id }}'" in text
+    assert "'pattern': '*-evidence-${{ inputs.app }}-x86_64'" in text
+    assert "'pattern': '*-evidence-${{ inputs.app }}-aarch64'" in text
     assert "'run-id': '${{ inputs.repair_run_id }}'" in text
 
 
@@ -360,9 +361,11 @@ def test_validation_failure_triggers_one_automatic_repair_round():
     jobs = _workflow(UPGRADE)['jobs']
 
     plan = jobs['plan-repairs']
-    assert plan['needs'] == ['discover', 'upgrade']
+    # 升级链路与审计链路都会推分支，两条链路的失败都要能被自动修复
+    assert plan['needs'] == ['discover', 'upgrade', 'audit']
     assert 'always()' in _squash(plan['if'])
     assert "needs.upgrade.result == 'failure'" in _squash(plan['if'])
+    assert "needs.audit.result == 'failure'" in _squash(plan['if'])
     assert set(plan['outputs']) >= {'count', 'matrix', 'unrepairable'}
     assert plan['outputs']['unrepairable'] == (
         '${{ steps.plan.outputs.unrepairable_count }}'
@@ -372,7 +375,7 @@ def test_validation_failure_triggers_one_automatic_repair_round():
     assert 'actions: write' in UPGRADE.read_text(encoding='utf-8')
 
     repair = jobs['repair']
-    assert repair['needs'] == ['upgrade', 'plan-repairs']
+    assert repair['needs'] == ['upgrade', 'audit', 'plan-repairs']
     assert repair['uses'] == './.github/workflows/_upgrade_app.yml'
     assert 'always()' in _squash(repair['if'])
     # 修复复用失败运行的分支与 evidence，不再生成新分支
