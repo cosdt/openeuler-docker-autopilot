@@ -81,5 +81,11 @@ Python 2 / pygtk-2.0，必须 `--disable-python`；`autogen.sh` 会通过
 <!-- oe-app-note:auto:0.2.0/24.03-lts-sp4 -->
 ## 自动沉淀：0.2.0 / 24.03-lts-sp4
 
-openEuler 的 `binder` 镜像实际是 keybinder。keybinder-3.0 系列只有 v0.3.0/v0.3.1/v0.3.2，不存在 keybinder-3.0-v0.2.0（归档 404）；真正的 0.2.0 是旧 GTK2 分支 tag `v0.2.0`（configure.ac: AC_INIT(keybinder, 0.2.0)，依赖 gtk+-2.0）。SP4 仓库仅提供 keybinder3-0.3.2，无 0.2.0 包，故 0.2.0 只能源码构建；构建需 gtk2-devel、libX11/Xext/Xrender-devel、autotools，并用 `--disable-python` 跳过过时的 pygtk/python2 绑定。0.2.0 目录下的 Fix-gtk-doc-build-failure.patch 仅适用于 3.0 系列的 gtk-doc 文档，不能套用到 v0.2.0。
+本次确认 v0.2.0 为带注释 tag（tag 对象 7575f361ce10823303d441dc84f9a27fc2652f81）指向 commit 95a7f18821c68bf0c872ec6ee147e4b2b10f0e77；按 commit 归档解压目录是 `keybinder-<commit>`（按 tag v0.2.0 归档则是 `keybinder-0.2.0`，GitHub 会去掉前导 v），固定 commit+sha256 时注意目录名。openEuler 需装 `pkgconf-pkg-config`（仅 `pkgconf` 不一定提供 `/usr/bin/pkg-config`），configure 才能通过 AC_CHECK_PROG。`autogen.sh` 会经 gnome-autogen 自动执行 configure，必须 `NOCONFIGURE=1 ./autogen.sh` 后再手动 `./configure --disable-python`，否则默认启用 Python2/pygtk 绑定而失败。另：meta.yml 仍有重复的 `0.3.2-oe2403sp4` 键且缺 `0.2.0-oe2403sp4`，需按 0.2.0/24.03-lts-sp4/Dockerfile 登记。
+<!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:3.0/24.03-lts-sp4 -->
+## 自动沉淀：3.0 / 24.03-lts-sp4
+
+binder 的 tag/契约版本 `3.0` 是 keybinder-3.0（GTK3）API 线，而不是发行版本号；openEuler 仓库 `keybinder3` 实际包版本为 `0.3.2`，`pkg-config --modversion keybinder-3.0` 返回 `0.3.2`。因此功能测试不能把 `EXPECTED_VERSION` 直接与 pkg-config 版本做等值比较，应把 `3.0` 识别为该线并接受 `0.3.x` 发行系列（具体版本仍精确比较）。另外本镜像走 dnf 安装（/usr、/usr/lib64），不再使用源码构建的 /usr/local 路径。
 <!-- /oe-app-note:auto -->
