@@ -1,9 +1,9 @@
 <!-- oe-app-note:auto:1.7.0/24.03-lts-sp4 -->
 ## 自动沉淀：1.7.0 / 24.03-lts-sp4
 
-## Gluten 1.7.0 镜像构建补充
+## Gluten 1.7.0 repair 补充
 
-- 用 `./dev/builddeps-veloxbe.sh`（无参，内部完成 get_velox + setup 依赖 + Arrow/Velox/Gluten CPP）后再显式执行 `./build/mvn -Pbackends-velox -Pspark-3.5 -DskipTests clean install`；`buildbundle-veloxbe.sh` 的 maven 步骤同样是这两条 profile，漏掉 `-Pbackends-velox` 不会产出 Velox bundle。
-- openEuler 24.03 基础镜像已内置 `EPOL` 与 `everything` 仓库，安装依赖时用 `--enablerepo=EPOL,everything` 即可（`libgsasl-devel` 只在 EPOL）。
-- 动态链接构建时 `backends-velox` 会把 `cpp/build/releases` 下的 `.so` 资源打进 bundle JAR 的 `linux/<arch>/` 目录，但运行期仍需系统库以及 `/usr/local/lib{,64}` 里 glog/gflags 等共享库，多阶段 runtime 必须一并带上。
+- `ep/build-velox/src/get-velox.sh` 的 `apply_compilation_fixes` 在 Linux 上无条件执行 `sudo cp ... modify_arrow.patch`，`setup-openeuler24.sh` 的 Boost 安装也用 `${SUDO} ./b2`；openEuler 基础镜像默认没有 sudo，构建阶段必须显式 `dnf install sudo`（上游 `dev/docker/Dockerfile.centos8-dynamic-build` 也装了 sudo），否则 `builddeps-veloxbe.sh` 会在取 Velox 源码阶段直接失败。
+- runtime 只复制 `dist` 时，功能测试不能再去源码树的 `gluten-core/target/generated-resources/` 读 build-info；构建期应把 `gluten-build-info.properties` 一并放进 `dist/`（或同时保留其源码路径），测试从 `dist/` 读取。
+- `-Pbackends-velox` 才让 `backend_type=velox` 生效并产出非空的 `gluten-velox-bundle-*.jar`；只加 `-Pspark-3.5` 会得到字面量 `${backend_type}` 命名的空 bundle。
 <!-- /oe-app-note:auto -->
