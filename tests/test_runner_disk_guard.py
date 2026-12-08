@@ -37,6 +37,14 @@ def test_matrix_covers_each_primary_runner_once():
     assert job["strategy"]["max-parallel"] == 5
     assert job["timeout-minutes"] == 20
     matrix = job["strategy"]["matrix"]["include"]
+    names = [item["name"] for item in matrix]
+    assert names == [
+        "oe-issue-poll",
+        "oe-fix-amd64",
+        "oe-image-x86",
+        "oe-fix-arm64",
+        "oe-image-arm64",
+    ]
     labels = " ".join(item["labels"] for item in matrix)
     for runner in (
         "oe-issue-poll",
@@ -47,6 +55,33 @@ def test_matrix_covers_each_primary_runner_once():
     ):
         assert runner in labels
     assert job["runs-on"] == "${{ fromJSON(matrix.labels) }}"
+
+
+def test_poll_entry_follows_the_poll_runner_variable():
+    # 轮询机从 hwyx86 迁到 hwy2 后，硬编码的 X64 标签会让 Job 永远排在离线的
+    # X64 轮询机上；必须与轮询 / 回写 Job 共用同一个 Variable。
+    data = _load(WORKFLOW)
+    matrix = data["jobs"]["guard"]["strategy"]["matrix"]["include"]
+    poll = next(item for item in matrix if item["name"] == "oe-issue-poll")
+
+    assert "vars.ISSUE_POLL_RUNNER_LABELS" in poll["labels"]
+    assert '"oe-issue-poll"' in poll["labels"]
+    # 取值必须是单行：矩阵值要再经 fromJSON，表达式里不能留换行。
+    assert "\n" not in poll["labels"]
+    for item in matrix:
+        if item["name"] == "oe-issue-poll":
+            continue
+        assert "vars." not in item["labels"]
+
+
+def test_concurrency_is_isolated_per_runner():
+    # 单一 workflow 级并发组会让一台离线机器的排队 Job 拖住全部机器的巡检。
+    data = _load(WORKFLOW)
+
+    assert "concurrency" not in data
+    concurrency = data["jobs"]["guard"]["concurrency"]
+    assert concurrency["group"] == "runner-disk-guard-${{ matrix.name }}"
+    assert concurrency["cancel-in-progress"] is False
 
 
 def test_below_threshold_cleans_cache_images_and_workdirs():

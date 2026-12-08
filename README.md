@@ -233,7 +233,7 @@ Issue 轮询的主调度在 hwy2 上，跑在专用 `oe-issue-poll` Runner 上�
 
 GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，可能长期延迟或丢跑；需要换机器时设置 Variable `ISSUE_POLL_RUNNER_LABELS`。
 
-**Runner 磁盘巡检。** [`runner_disk_guard.yml`](.github/workflows/runner_disk_guard.yml) 给每台主 Runner 各派一个 Job，在本机取 `/`、`/var/lib/docker`、Runner 工作目录三者中最小的剩余空间；低于 70 GiB 时就地清理 BuildKit/buildx 缓存、停止的容器、未使用镜像和 7 天前的 runner 临时文件。同机另一个实例正在构建时（检测到运行中容器），只做安全清理，跳过 buildx/builder 全量清理。主调度由 hwy2 上的 `runner-disk-guard.timer` 每 30 分钟触发（派发脚本复用 `/etc/oe-issue-poll/token`），安装脚本见 [`deploy/runner-disk-guard/install.sh`](deploy/runner-disk-guard/install.sh)；阈值可用 Variable `RUNNER_DISK_MIN_FREE_GIB` 或手动输入覆盖。
+**Runner 磁盘巡检。** [`runner_disk_guard.yml`](.github/workflows/runner_disk_guard.yml) 给每台主 Runner 各派一个 Job，在本机取 `/`、`/var/lib/docker`、Runner 工作目录三者中最小的剩余空间；低于 70 GiB 时就地清理 BuildKit/buildx 缓存、停止的容器、未使用镜像和 7 天前的 runner 临时文件。同机另一个实例正在构建时（检测到运行中容器），只做安全清理，跳过 buildx/builder 全量清理。主调度由 hwy2 上的 `runner-disk-guard.timer` 每 30 分钟触发（派发脚本复用 `/etc/oe-issue-poll/token`），安装脚本见 [`deploy/runner-disk-guard/install.sh`](deploy/runner-disk-guard/install.sh)；阈值可用 Variable `RUNNER_DISK_MIN_FREE_GIB` 或手动输入覆盖。轮询机那一路跟随 Variable `ISSUE_POLL_RUNNER_LABELS`，与轮询 / 回写 Job 取同一台机器；并发组按机器隔离（`runner-disk-guard-<机器名>`），单台机器离线排队不会拖住其余机器的巡检。
 
 场景二的发现 / 交付 Job 只需要 Python、git 与网络；双架构验证 Job 额外需要 Docker（由 preflight 把关）。AI Agent 统一使用锁定工具链中的 opencode，**Runner 无需安装 Node.js**；只有把 `AI_RUNNER` 切到 `claude-code` / `claude-code-account` 时才需要 Node 与 Claude Code CLI。
 
@@ -299,7 +299,7 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 | `CI_FIX_BUILD_CACHE_DIR` | arm64 复验的持久 BuildKit 层缓存目录（自托管机器上的路径，跨 run 复用；留空则退化为不缓存的 `docker build`） | `<runner.workspace>/ci-fix-buildkit-cache` |
 | `CI_FIX_BUILDKIT_BUILDER` | 缓存用的 buildx builder 名（不存在则自动创建 docker-container builder） | `oe-ci-fix` |
 | `TESTGEN_RUNNER_LABELS` | 场景四 generate Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-image-x86"]` |
-| `ISSUE_POLL_RUNNER_LABELS` | Issue 轮询 Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-issue-poll"]` |
+| `ISSUE_POLL_RUNNER_LABELS` | Issue 轮询 / 回写 / 磁盘巡检轮询机 Job 的 runner 标签，JSON 数组；未设置时回退到下述默认值，线上实际取值见 hwy2 轮询机（ARM64） | `["self-hosted","Linux","X64","oe-issue-poll"]` |
 | `RUNNER_DISK_MIN_FREE_GIB` | Runner 磁盘巡检的清理阈值（GiB） | `70` |
 
 场景四复用场景一的 Agent 栈（`gateway/deepseek-v4-pro` + 网关 provider 注入），跨仓 PR 与场景二共用 `GITCODE_FORK_REPO`。

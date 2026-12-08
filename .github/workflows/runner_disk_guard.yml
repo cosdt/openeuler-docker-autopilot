@@ -4,10 +4,15 @@ name: Runner Disk Guard
 #
 # 每台 Runner 各跑一个 Job，不依赖 SSH。4 台构建机各有 2 个 runner 实例并共享
 # 同一块磁盘，因此只扫每台机器的主实例（oe-fix-* / oe-image-*）即可。
+# 轮询机的标签跟随 Variable ISSUE_POLL_RUNNER_LABELS，与轮询 / 回写 Job 取同一台
+# 机器；轮询机从 hwyx86 迁到 hwy2 后这里不再硬编码架构。
 #
 # 主调度：hwy2 上的 runner-disk-guard.timer 每 30 分钟通过
 # deploy/runner-disk-guard/runner-disk-guard.sh 调用 dispatch API；
 # GitHub cron 只作低频兜底，手动触发始终可用。
+#
+# 并发按机器隔离（group 带 matrix.name）：某台机器离线、Job 一直排队时，只会
+# 阻塞它自己的下一次巡检，不会连带拖住其余机器的清理。
 #
 # 清理范围：BuildKit/buildx 缓存、停止的容器、未使用镜像、7 天前的 runner 临时文件。
 # 如果同机另一个实例正在构建（检测到运行中容器），则跳过 buildx/builder 全量清理，
@@ -32,10 +37,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: runner-disk-guard
-  cancel-in-progress: false
-
 env:
   MIN_FREE_GIB: ${{ inputs.min_free_gib || vars.RUNNER_DISK_MIN_FREE_GIB || '70' }}
   DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
@@ -45,13 +46,18 @@ jobs:
     name: "Disk guard (${{ matrix.name }})"
     runs-on: ${{ fromJSON(matrix.labels) }}
     timeout-minutes: 20
+    # 按机器隔离：某台机器的 Job 排队时只阻塞它自己，不影响其余机器的巡检。
+    concurrency:
+      group: runner-disk-guard-${{ matrix.name }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       max-parallel: 5
       matrix:
         include:
           - name: oe-issue-poll
-            labels: '["self-hosted","Linux","X64","oe-issue-poll"]'
+            # 单行取值：矩阵值要再经 fromJSON，避免折叠标量在表达式里留下换行。
+            labels: '${{ vars.ISSUE_POLL_RUNNER_LABELS || ''["self-hosted","Linux","X64","oe-issue-poll"]'' }}'
           - name: oe-fix-amd64
             labels: '["self-hosted","Linux","X64","oe-fix-amd64"]'
           - name: oe-image-x86

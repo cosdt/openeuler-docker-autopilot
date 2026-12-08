@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在轮询机（hwyx86）上安装统一 Issue 监控的 5 分钟定时器。
+# 在轮询机（hwy2）上安装统一 Issue 监控的 5 分钟定时器。
 #
 # 用法（root）：
 #   ./install.sh
