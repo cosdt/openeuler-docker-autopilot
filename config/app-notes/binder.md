@@ -87,9 +87,5 @@ Python 2 / pygtk-2.0，必须 `--disable-python`；`autogen.sh` 会通过
 <!-- oe-app-note:auto:3.0/24.03-lts-sp4 -->
 ## 自动沉淀：3.0 / 24.03-lts-sp4
 
-## binder（keybinder）
-
-- 上游 keybinder 没有 `v3.0` / `keybinder-3.0-v3.0` tag；`keybinder-3.0` 是 GTK3 产品线，最新 release 为 `keybinder-3.0-v0.3.2`（commit `04ae06724d914c7d4fec6a2723edf9c6320ec502`，即 master HEAD），任何按 `keybinder-3.0-v3.0` 拼出的下载地址都会 404。
-- openEuler 24.03-SP4 仓库已提供该 GTK3 线：`keybinder3` / `keybinder3-devel` / `keybinder3-help`（0.3.2-11.oe2403sp4，x86_64 与 aarch64 同版本）。按运行期依赖策略可直接 dnf 安装，头文件在 `/usr/include/keybinder-3.0/keybinder.h`、库在 `/usr/lib64/libkeybinder-3.0.so`，pkg-config 模块名 `keybinder-3.0`，无需源码编译，也不再需要 gtk-doc 及 `Fix-gtk-doc-build-failure.patch`。
-- 如需保持镜像可直接编译示例，保留 `gcc-c++`、`make` 依赖，用户用 `pkg-config --cflags --libs keybinder-3.0` 即可编译 `#include <keybinder.h>` 的消费者程序。
+binder 的 tag/契约版本 `3.0` 是 keybinder-3.0（GTK3）API 线，而不是发行版本号；openEuler 仓库 `keybinder3` 实际包版本为 `0.3.2`，`pkg-config --modversion keybinder-3.0` 返回 `0.3.2`。因此功能测试不能把 `EXPECTED_VERSION` 直接与 pkg-config 版本做等值比较，应把 `3.0` 识别为该线并接受 `0.3.x` 发行系列（具体版本仍精确比较）。另外本镜像走 dnf 安装（/usr、/usr/lib64），不再使用源码构建的 /usr/local 路径。
 <!-- /oe-app-note:auto -->
