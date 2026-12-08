@@ -35,6 +35,7 @@ from scripts.harness.upgrade_apply import (  # noqa: E402
 )
 from scripts.lib import supporting_files, version_upgrade  # noqa: E402
 from scripts.lib.agent_policy import build_policy  # noqa: E402
+from scripts.lib.agent_runtime import SCRATCH_DIR  # noqa: E402
 from scripts.lib.container_replay import (  # noqa: E402
     CandidateReview,
     ContainerReplayError,
@@ -71,13 +72,49 @@ _MODE_LEADS = {
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(
+    completed = subprocess.run(
         ["git", *args],
         cwd=repo,
-        check=check,
+        check=False,
         capture_output=True,
         text=True,
     )
+    if check and completed.returncode != 0:
+        # capture_output 会吞掉 git 自己的报错；调用方只能看到 "returned non-zero
+        # exit status"，线上完全无法定位。把 stderr 带进异常消息里。
+        detail = (
+            completed.stderr or completed.stdout or ""
+        ).strip().replace("\n", " | ")
+        raise subprocess.CalledProcessError(
+            completed.returncode,
+            completed.args,
+            output=completed.stdout,
+            stderr=f"git {' '.join(args[:2])} failed: {detail[:1500]}",
+        )
+    return completed
+
+
+def _stage_worktree(repo: Path) -> None:
+    """把工作树改动加入索引，但不碰 Agent 的 scratch 目录。
+
+    ``git add --all -- . ':(exclude).oe-scratch'`` 依赖 pathspec 魔法，一旦
+    scratch 已被跟踪又删掉，或其中出现嵌套仓库，命令会直接失败并让整个
+    prepare 挂掉。改成「把 scratch 写进本仓库的 .git/info/exclude，再全量
+    add」：exclude 只作用于本机工作树、不会被提交，也不会像 pathspec 那样在
+    目录不存在时报错。历史遗留在索引里的 scratch 条目再单独摘掉。
+    """
+    exclude = Path(repo) / ".git" / "info" / "exclude"
+    try:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        text = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+        if f"{SCRATCH_DIR}/" not in text:
+            with exclude.open("a", encoding="utf-8") as handle:
+                handle.write(f"\n{SCRATCH_DIR}/\n")
+    except OSError:
+        # 只读 .git 也不该阻断交付：退化成下面的 rm --cached 兜底。
+        pass
+    _git(repo, "add", "--all", "--", ".")
+    _git(repo, "rm", "--cached", "-r", "--ignore-unmatch", "--", SCRATCH_DIR)
 
 
 def _dockerfile_rel(task: TaskSpec) -> str:
@@ -242,7 +279,7 @@ def run(
 
     _git(repo, "checkout", "-B", branch)
     if _git(repo, "status", "--porcelain").stdout.strip():
-        _git(repo, "add", "--all", "--", ".", ":(exclude).oe-scratch")
+        _stage_worktree(repo)
         _git(
             repo,
             "-c",

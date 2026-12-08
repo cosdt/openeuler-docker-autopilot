@@ -231,3 +231,64 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", *args], cwd=repo, check=True, capture_output=True, text=True
     )
+
+def _init_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "target"
+    image = repo / "Database" / "demo" / "1.2.3" / "24.03-lts-sp4"
+    image.mkdir(parents=True)
+    (image / "Dockerfile").write_text(
+        "FROM openeuler/openeuler:24.03-lts-sp4\n", encoding="utf-8"
+    )
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    return repo
+
+
+def test_stage_worktree_keeps_scratch_out_of_the_commit(tmp_path):
+    repo = _init_repo(tmp_path)
+    scratch = repo / ".oe-scratch" / "phonopy-4.14.0"
+    scratch.mkdir(parents=True)
+    (scratch / "setup.py").write_text("x\n", encoding="utf-8")
+    (repo / "Database" / "demo" / "1.2.3" / "24.03-lts-sp4" / "Dockerfile").write_text(
+        "FROM openeuler/openeuler:24.03-lts-sp4\nARG V=1\n", encoding="utf-8"
+    )
+
+    phase1_replay._stage_worktree(repo)
+
+    staged = _git(repo, "diff", "--cached", "--name-only").stdout.splitlines()
+    assert not [path for path in staged if path.startswith(".oe-scratch")]
+    assert any(path.endswith("Dockerfile") for path in staged)
+
+
+def test_stage_worktree_survives_a_scratch_dir_that_no_longer_exists(tmp_path):
+    repo = _init_repo(tmp_path)
+    scratch = repo / ".oe-scratch"
+    scratch.mkdir()
+    (scratch / "tracked.txt").write_text("x\n", encoding="utf-8")
+    _git(repo, "add", "-f", "--", ".oe-scratch")
+    _git(repo, "commit", "-m", "tracked scratch")
+    # Agent 在重放结束时清掉 scratch：已跟踪目录整体消失。
+    (scratch / "tracked.txt").unlink()
+    scratch.rmdir()
+
+    # 旧写法在这里会因 pathspec 不匹配直接抛 CalledProcessError。
+    phase1_replay._stage_worktree(repo)
+    _git(repo, "commit", "-m", "stage")
+
+    tracked = _git(repo, "ls-tree", "-r", "--name-only", "HEAD").stdout.splitlines()
+    assert not [path for path in tracked if path.startswith(".oe-scratch")]
+
+
+def test_git_failure_surfaces_the_real_error_instead_of_swallowing_it(tmp_path):
+    repo = _init_repo(tmp_path)
+
+    with pytest.raises(subprocess.CalledProcessError) as excinfo:
+        phase1_replay._git(repo, "rev-parse", "--verify", "no-such-ref")
+
+    message = str(excinfo.value.stderr)
+    assert "git rev-parse" in message
+    assert "failed:" in message
+    assert message.strip().endswith("Needed a single revision")

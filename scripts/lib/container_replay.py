@@ -119,13 +119,24 @@ def validate_test_script(script: str) -> list[str]:
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(
+    completed = subprocess.run(
         ["git", *args],
         cwd=repo,
-        check=check,
+        check=False,
         capture_output=True,
         text=True,
     )
+    if check and completed.returncode != 0:
+        detail = (
+            completed.stderr or completed.stdout or ""
+        ).strip().replace("\n", " | ")
+        raise subprocess.CalledProcessError(
+            completed.returncode,
+            completed.args,
+            output=completed.stdout,
+            stderr=f"git {' '.join(args[:2])} failed: {detail[:1500]}",
+        )
+    return completed
 
 
 def run_container_rounds(
@@ -229,6 +240,30 @@ def run_container_rounds(
     raise ContainerReplayError(findings or ["容器重放未产生可用候选"])
 
 
+_SCRATCH_DIR = ".oe-scratch"
+
+
+def stage_worktree(repo: Path) -> None:
+    """把工作树改动加入索引，但不碰 Agent 的 scratch 目录。
+
+    pathspec 魔法（``:(exclude).oe-scratch``）在 scratch 不存在或已被跟踪后
+    又删除时会直接失败，把整条交付链路拖死。改用本仓库的
+    ``.git/info/exclude``：只影响本机工作树、不会被提交，也不依赖路径是否存在。
+    """
+    exclude = Path(repo) / ".git" / "info" / "exclude"
+    try:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        text = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+        if f"{_SCRATCH_DIR}/" not in text:
+            with exclude.open("a", encoding="utf-8") as handle:
+                handle.write(f"\n{_SCRATCH_DIR}/\n")
+    except OSError:
+        # 只读 .git 不阻断交付：下面的 rm --cached 仍能兜底。
+        pass
+    _git(repo, "add", "--all", "--", ".")
+    _git(repo, "rm", "--cached", "-r", "--ignore-unmatch", "--", _SCRATCH_DIR)
+
+
 def commit_and_push_branch(
     *,
     repo_dir: Path,
@@ -253,7 +288,7 @@ def commit_and_push_branch(
             "GIT_COMMIT_EMAIL",
             "github-actions[bot]@users.noreply.github.com",
         )
-        _git(repo, "add", "--all", "--", ".", ":(exclude).oe-scratch")
+        stage_worktree(repo)
         _git(
             repo,
             "-c",
