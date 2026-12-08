@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -48,6 +49,33 @@ class WriteYamlTest(unittest.TestCase):
             self.assertIn("# 场景二（应用自动升级）的软件清单", written)
             self.assertIn("# create: 两库都没有", written)
             self.assertIn("（看板 kunpeng 域）", written)
+            self.assertIn("- name: demo", written)
+
+    def test_existing_file_is_read_without_newline_kwarg(self) -> None:
+        """Runner 上是 CPython 3.11，``read_text`` 不接受 ``newline`` 参数。
+
+        2026-12-07 的 conda 回退 job 就是在这里 TypeError 失败的；本地
+        Python 3.13+ 支持该参数，掩盖了问题，所以显式断言不再使用它。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "upgrade-apps.yml"
+            out.write_bytes(
+                "# 人工表头\r\napps:\r\n- name: old\r\n".encode("utf-8")
+            )
+
+            def reject_newline_kwarg(*args, **kwargs):
+                if "newline" in kwargs:
+                    raise TypeError(
+                        "Path.read_text() got an unexpected keyword "
+                        "argument 'newline'"
+                    )
+                return Path.read_text(*args, **kwargs)
+
+            with mock.patch.object(Path, "read_text", reject_newline_kwarg):
+                scrape_upgrade_apps.write_yaml(_ENTRIES, out)
+
+            written = out.read_bytes().decode("utf-8")
+            self.assertTrue(written.startswith("# 人工表头\r\n"))
             self.assertIn("- name: demo", written)
 
 

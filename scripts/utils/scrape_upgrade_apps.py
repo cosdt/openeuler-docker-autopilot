@@ -424,7 +424,9 @@ def write_yaml(entries: list[dict], out: Path, domain: str = "") -> None:
     )
     original = ""
     if out.is_file():
-        original = out.read_text(encoding="utf-8", newline="")
+        # 不能用 read_text(newline="")：那是 Python 3.13 才支持的参数，Runner
+        # 上是 3.11，会直接 TypeError。按字节读再解码，换行符同样原样保留。
+        original = out.read_bytes().decode("utf-8", errors="replace")
     header = _existing_header(original)
     if not header:
         header = _DEFAULT_HEADER + (
