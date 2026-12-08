@@ -502,6 +502,11 @@ apps:
 - name: STAR
   conda:
     package: star
+  create:
+    app: star
+    domain: Others
+  version: 2.7.11
+  source_url: https://github.com/alexdobin/STAR
 - name: featureCounts
   conda:
     package: subread
@@ -870,8 +875,8 @@ apps:
   docker:
     app: o3de
     domain: Cloud
-  version: 2610.0
-  tag: 2610.0
+  version: '2610.0'
+  tag: '2610.0'
   source_url: https://github.com/o3de/o3de
 - name: OpenCloudOS
   docker:
