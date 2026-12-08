@@ -16,3 +16,11 @@ app: maven
 
 ## 验证
 - `mvn -version` 的输出必须与目录版本一致；tests/test.sh 存在时以其为准。
+
+<!-- oe-app-note:auto:3.10.3/24.03-lts-sp4 -->
+## 自动沉淀：3.10.3 / 24.03-lts-sp4
+
+- Maven 3.10.3 只有 GitHub tag，archive.apache.org / dlcdn 尚无对应二进制，必须从源码构建，并用上一已发布版本（3.10.2）作为 bootstrap。
+- 源码构建命令 `-DdistributionTargetDir=/opt/apache-maven-${VERSION} -DskipTests -Dmaven.javadoc.skip=true clean package` 在 openEuler 24.03-lts-sp4 + JDK8 下约 1 分钟完成，无需额外依赖。
+- 无需 ARM 源码补丁（纯 Java，架构无关）；bootstrap 只需能下载到的已发布版本即可。
+<!-- /oe-app-note:auto -->
