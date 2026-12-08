@@ -50,3 +50,9 @@ ClickHouse 官方 release 的 .rpm 在 openEuler 24.03-lts-sp4 基础镜像里�
 
 26.11.12.3 属补丁版本，官方 clickhouse-common-static-<ver>-{amd64,arm64}.tgz 与 client tgz 仍全部可用，26.11.9.22 的 tgz + RCPC 补丁安装路径无需改动。重放时注意 Dockerfile 末尾的 `rm -rf ... /tmp/patch_rcpc.py` 由 `;` 连接会在前面 && 链失败时仍执行，调试重跑需先重建 patch 脚本；RUN 内依赖 ARG VERSION，逐条重放须手动 export VERSION，否则会拼出 v-stable/...-amd64.tgz 的 404。本机 yum 装 sudo/shadow/wget 约 2 分钟，245MB 制品下载约 7s，完整 docker build 自检约 2m31s。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:26.11.13.2/24.03-lts-sp4 -->
+## 自动沉淀：26.11.13.2 / 24.03-lts-sp4
+
+Upstream `docker/server/` at a stable tag uses `Dockerfile.ubuntu` (not `Dockerfile`) and installs via single-binary/deb; it adds no build-time preheat step beyond the single-binary `clickhouse install` path already used here. `docker/server/entrypoint.sh` at the tag is byte-identical to this repo's entrypoint.sh, so no entrypoint change is needed on patch bumps. Helper scripts config.xml/entrypoint.sh carry no version/tag/URL constants. On openEuler 24.03-lts-sp4, `clickhouse install` from the common-static tgz creates the `clickhouse` user (uid/gid 999 on this base) and all dirs; the inline RCPC ldapr patch and the amd64/arm64 tgz URL pattern both remain valid across 26.11.x patch releases.
+<!-- /oe-app-note:auto -->
