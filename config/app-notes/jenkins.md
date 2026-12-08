@@ -31,3 +31,11 @@ aarch64 上 `mvn clean install -Dmaven.test.skip=true` 全量构建约 13 分钟
 - x86_64（16 核/31GB）`mvn spotless:apply` + `mvn clean install -Dmaven.test.skip=true` 总计约 11 分钟，war 约 51MB；华为云 maven 3.9.6 地址有效可用。
 - 容器重放时 docker 不支持容器间 `docker cp`，`COPY --from=builder` 需经宿主机中转；运行阶段 `dnf install java-21-openjdk` 若被中途打断会残留残缺缓存，重跑前需 `dnf clean packages`。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:2.594/24.03-lts-sp4 -->
+## 自动沉淀：2.594 / 24.03-lts-sp4
+
+- 2.594 上游仓库仍无根目录 Dockerfile，构建命令与产物 `/jenkins/war/target/jenkins.war` 保持稳定；x86_64 全量 `docker build` 自检通过。
+- 实测 `mvn spotless:apply` + `mvn clean install -Dmaven.test.skip=true` 约 10 分钟（x86_64），war 约 51MB。
+- tests/test.sh 以非 503 状态判定服务就绪；Jenkins 首次启动未初始化时返回 HTTP 403 即算通过，无需等待完整初始化。
+<!-- /oe-app-note:auto -->
