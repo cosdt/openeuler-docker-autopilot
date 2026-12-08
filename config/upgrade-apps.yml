@@ -2186,7 +2186,7 @@ apps:
   docker:
     app: lizardfs
     domain: Storage
-- name: Lustre
+- name: lustre-release
   docker:
     app: lustre
     domain: Storage
