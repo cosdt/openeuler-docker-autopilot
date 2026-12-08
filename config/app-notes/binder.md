@@ -83,3 +83,13 @@ Python 2 / pygtk-2.0，必须 `--disable-python`；`autogen.sh` 会通过
 
 本次确认 v0.2.0 为带注释 tag（tag 对象 7575f361ce10823303d441dc84f9a27fc2652f81）指向 commit 95a7f18821c68bf0c872ec6ee147e4b2b10f0e77；按 commit 归档解压目录是 `keybinder-<commit>`（按 tag v0.2.0 归档则是 `keybinder-0.2.0`，GitHub 会去掉前导 v），固定 commit+sha256 时注意目录名。openEuler 需装 `pkgconf-pkg-config`（仅 `pkgconf` 不一定提供 `/usr/bin/pkg-config`），configure 才能通过 AC_CHECK_PROG。`autogen.sh` 会经 gnome-autogen 自动执行 configure，必须 `NOCONFIGURE=1 ./autogen.sh` 后再手动 `./configure --disable-python`，否则默认启用 Python2/pygtk 绑定而失败。另：meta.yml 仍有重复的 `0.3.2-oe2403sp4` 键且缺 `0.2.0-oe2403sp4`，需按 0.2.0/24.03-lts-sp4/Dockerfile 登记。
 <!-- /oe-app-note:auto -->
+
+<!-- oe-app-note:auto:3.0/24.03-lts-sp4 -->
+## 自动沉淀：3.0 / 24.03-lts-sp4
+
+## binder（keybinder）
+
+- 上游 keybinder 没有 `v3.0` / `keybinder-3.0-v3.0` tag；`keybinder-3.0` 是 GTK3 产品线，最新 release 为 `keybinder-3.0-v0.3.2`（commit `04ae06724d914c7d4fec6a2723edf9c6320ec502`，即 master HEAD），任何按 `keybinder-3.0-v3.0` 拼出的下载地址都会 404。
+- openEuler 24.03-SP4 仓库已提供该 GTK3 线：`keybinder3` / `keybinder3-devel` / `keybinder3-help`（0.3.2-11.oe2403sp4，x86_64 与 aarch64 同版本）。按运行期依赖策略可直接 dnf 安装，头文件在 `/usr/include/keybinder-3.0/keybinder.h`、库在 `/usr/lib64/libkeybinder-3.0.so`，pkg-config 模块名 `keybinder-3.0`，无需源码编译，也不再需要 gtk-doc 及 `Fix-gtk-doc-build-failure.patch`。
+- 如需保持镜像可直接编译示例，保留 `gcc-c++`、`make` 依赖，用户用 `pkg-config --cflags --libs keybinder-3.0` 即可编译 `#include <keybinder.h>` 的消费者程序。
+<!-- /oe-app-note:auto -->
