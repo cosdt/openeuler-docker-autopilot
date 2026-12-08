@@ -94,6 +94,11 @@ apps:
 - name: monocle
   conda:
     package: bioconductor-monocle
+  create:
+    app: monocle
+    domain: Others
+  version: 2.42.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/monocle.html
 - name: bismark
   conda:
     package: bismark
@@ -870,8 +875,8 @@ apps:
   docker:
     app: o3de
     domain: Cloud
-  version: 2610.0
-  tag: 2610.0
+  version: '2610.0'
+  tag: '2610.0'
   source_url: https://github.com/o3de/o3de
 - name: OpenCloudOS
   docker:
