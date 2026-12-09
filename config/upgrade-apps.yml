@@ -91,6 +91,11 @@ apps:
 - name: methylkit
   conda:
     package: bioconductor-methylkit
+  create:
+    app: methylkit
+    domain: Others
+  version: 1.40.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/methylkit.html
 - name: monocle
   conda:
     package: bioconductor-monocle
