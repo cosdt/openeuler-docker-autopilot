@@ -94,6 +94,11 @@ apps:
 - name: genomation
   conda:
     package: bioconductor-genomation
+  create:
+    app: genomation
+    domain: HPC
+  version: 1.46.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/genomation.html
 - name: kebabs
   conda:
     package: bioconductor-kebabs
