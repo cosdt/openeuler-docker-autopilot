@@ -399,15 +399,44 @@ def apply_upgrade(
             path = app_dir / rel
             if not path.is_file():
                 continue
+            text = path.read_text(encoding="utf-8")
             updated, appended = _append_version_row(
-                path.read_text(encoding="utf-8"),
+                text,
                 plan.old_version,
                 new_version,
                 old_os=plan.src_dir.name,
                 new_os=plan.os_version,
             )
+            if not appended:
+                # 复制源的目录名不一定出现在版本表里：scann 这类应用的目录是
+                # 短哈希（78dddb1/cf993d2），plan 却按「最高纯数字目录」选到
+                # 1.4.2，版本表里根本没有 1.4.2 这一行，逐字替换自然无处可改。
+                # 退回到版本表里真实存在、且与目标最接近的版本行做模板。
+                for anchor, anchor_os in _version_row_anchors(app_dir, plan):
+                    updated, appended = _append_version_row(
+                        text,
+                        anchor,
+                        new_version,
+                        old_os=anchor_os,
+                        new_os=plan.os_version,
+                    )
+                    if appended:
+                        break
             if appended:
                 _rewrite(path, updated)
+
+        # doc/image-info.yml 存在就必须把新 tag 写进版本表：它是镜像的公开登记，
+        # 漏掉会出现「PR 正文声称已登记、实际没有」的静默缺陷。找不到可复制的
+        # 模板行时 fail closed，让分支不推送而不是产出缺登记的 PR。
+        info_path = app_dir / "doc" / "image-info.yml"
+        if info_path.is_file() and not _has_version_row(
+            info_path.read_text(encoding="utf-8"), new_version
+        ):
+            raise UpgradeError(
+                f"{app_dir.name}: doc/image-info.yml 存在但版本表里没有 "
+                f"{new_version} 这一行，找不到可复制的模板行"
+            )
+
         entry = _meta_entry_text(
             meta.read_text(encoding="utf-8"), new_version, plan.os_version
         )
@@ -437,6 +466,44 @@ def _has_version_row(text: str, version: str) -> bool:
     return any(
         line.lstrip().startswith("|") and pattern.search(line)
         for line in text.splitlines()
+    )
+
+
+def _version_row_anchors(
+    app_dir: Path, plan: UpgradePlan
+) -> list[tuple[str, str]]:
+    """版本表里真实存在的版本行，按「与目标版本接近程度」排序。
+
+    ``plan.old_version`` 取自目录名，但目录名未必出现在 README / image-info
+    的版本表里（例如 scann 的目录是提交短哈希，plan 却选到了纯数字的
+    ``1.4.2``）。此时需要拿表里实际存在的行当模板：优先同一 OS、数字版本、
+    版本号最高的目录，最后才回退到任意目录。
+    """
+    version_dirs = [
+        name for name in existing_version_dirs(app_dir) if name != plan.old_version
+    ]
+    same_os: list[tuple[str, str]] = []
+    other_os: list[tuple[str, str]] = []
+    for name in version_dirs:
+        for os_dir in sorted((app_dir / name).glob("*/Dockerfile")):
+            os_name = os_dir.parent.name
+            entry = (name, os_name)
+            if os_name.casefold() == plan.os_version.casefold():
+                same_os.append(entry)
+            else:
+                other_os.append(entry)
+
+    def _rank(item: tuple[str, str]) -> tuple:
+        version, os_name = item
+        numeric = _numeric_parts(version)
+        return (
+            1 if numeric is not None else 0,
+            _version_key(version),
+            _version_key(os_name),
+        )
+
+    return sorted(same_os, key=_rank, reverse=True) + sorted(
+        other_os, key=_rank, reverse=True
     )
 
 

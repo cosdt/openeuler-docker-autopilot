@@ -253,7 +253,13 @@ class ApplyUpgradeTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (app / "doc").mkdir()
-            (app / "doc" / "image-info.yml").write_text("tags: |\n", encoding="utf-8")
+            (app / "doc" / "image-info.yml").write_text(
+                "tags: |\n"
+                "  | Tag | Currently | Architectures |\n"
+                "  |---|---|---|\n"
+                "  |[28_25-oe2403sp4](https://example.com/openjdk/28.25/24.03-lts-sp4/Dockerfile)| OpenJDK 28.25 on openEuler 24.03-LTS-SP4 | amd64, arm64 |\n",
+                encoding="utf-8",
+            )
             (app / "meta.yml").write_text(
                 "28.25-oe2403sp4:\n  path: 28.25/24.03-lts-sp4/Dockerfile\n",
                 encoding="utf-8",
@@ -271,15 +277,81 @@ class ApplyUpgradeTest(unittest.TestCase):
             self.assertIn("[28_25-oe2403sp4]", readme)
             self.assertIn("openjdk/28.25/24.03-lts-sp4/Dockerfile", readme)
 
+            info = (app / "doc" / "image-info.yml").read_text(encoding="utf-8")
+            self.assertIn("[28_26-oe2403sp4]", info)
+            self.assertIn("[28_25-oe2403sp4]", info)
+
+    def test_hash_directories_still_append_a_version_row(self) -> None:
+        """目录名是提交短哈希时，版本表也要追加上新行。
+
+        scann 的 plan 按「最高纯数字目录」选到了 1.4.2，可 README / image-info
+        的版本表里只有 cf993d2/03ac4dc 这类短哈希行，没有 1.4.2。以前逐字替换
+        这条路径直接空转，PR 里就只剩 Dockerfile 和 meta.yml，image-info 没变。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Others" / "scann"
+            for name in ("cf993d2", "1.4.2"):
+                image = app / name / "24.03-lts-sp4"
+                image.mkdir(parents=True)
+                (image / "Dockerfile").write_text(
+                    "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                    f"ARG VERSION={name}\n",
+                    encoding="utf-8",
+                )
+            row = (
+                "|[cf993d2-oe2403sp4](https://example.com/scann/cf993d2/"
+                "24.03-lts-sp4/Dockerfile)| scann cf993d2 on openEuler "
+                "24.03-LTS-SP4 | amd64, arm64 |"
+            )
+            (app / "README.md").write_text(
+                "| Tag | Currently | Architectures |\n"
+                "|---|---|---|\n"
+                f"{row}\n",
+                encoding="utf-8",
+            )
+            (app / "doc").mkdir()
+            (app / "doc" / "image-info.yml").write_text(
+                "tags: |\n"
+                "  | Tag | Currently | Architectures |\n"
+                "  |---|---|---|\n"
+                f"  {row}\n",
+                encoding="utf-8",
+            )
+            (app / "meta.yml").write_text(
+                "cf993d2-oe2403sp4:\n  path: cf993d2/24.03-lts-sp4/Dockerfile\n",
+                encoding="utf-8",
+            )
+
+            plan = version_upgrade.plan_upgrade(
+                app, target_version="78dddb1", target_os="24.03-LTS-SP4"
+            )
+            # plan 会选到纯数字目录，而版本表里没有它
+            self.assertEqual(plan.old_version, "1.4.2")
+
+            changed = version_upgrade.apply_upgrade(
+                app, plan, "78dddb1", _new_dockerfile("78dddb1")
+            )
+
+            relative = {path.relative_to(app).as_posix() for path in changed}
+            self.assertIn("README.md", relative)
+            self.assertIn("doc/image-info.yml", relative)
+
+            readme = (app / "README.md").read_text(encoding="utf-8")
+            self.assertIn("scann 78dddb1 on openEuler 24.03-LTS-SP4", readme)
+            self.assertIn("scann cf993d2 on openEuler 24.03-LTS-SP4", readme)
+            info = (app / "doc" / "image-info.yml").read_text(encoding="utf-8")
+            self.assertIn("scann 78dddb1 on openEuler 24.03-LTS-SP4", info)
+            self.assertIn("scann cf993d2 on openEuler 24.03-LTS-SP4", info)
+
     def test_tableless_readme_is_left_untouched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app = _build_app(Path(tmp))
             (app / "README.md").write_text(
                 "```\ndocker run myapp:2.1.0\n```\n", encoding="utf-8"
             )
-            (app / "doc" / "image-info.yml").write_text(
-                "version: 2.1.0\n", encoding="utf-8"
-            )
+            # 没有 doc/image-info.yml 时只需处理 README；存在但无版本表由
+            # test_image_info_without_a_version_row_fails_closed 覆盖。
+            (app / "doc" / "image-info.yml").unlink()
             plan = version_upgrade.plan_upgrade(app)
 
             version_upgrade.apply_upgrade(
@@ -290,6 +362,51 @@ class ApplyUpgradeTest(unittest.TestCase):
                 (app / "README.md").read_text(encoding="utf-8"),
                 "```\ndocker run myapp:2.1.0\n```\n",
             )
+
+    def test_image_info_without_a_version_row_fails_closed(self) -> None:
+        """doc/image-info.yml 存在却没有版本表时必须失败，不能静默漏登记。
+
+        升级 PR 的正文承诺「doc/image-info.yml 追加新版本条目」；如果拿不到
+        可复制的模板行却仍然推送分支，就会产出一个「声称已登记、实际没有」
+        的 PR。此时应清理半成品目录并报错。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _build_app(Path(tmp))
+            (app / "doc" / "image-info.yml").write_text(
+                "version: 2.1.0\n", encoding="utf-8"
+            )
+            plan = version_upgrade.plan_upgrade(app)
+
+            with self.assertRaises(version_upgrade.UpgradeError) as caught:
+                version_upgrade.apply_upgrade(
+                    app, plan, "2.2.0", _new_dockerfile("2.2.0")
+                )
+
+            self.assertIn("doc/image-info.yml", str(caught.exception))
+            # fail closed：半成品版本目录与元数据改动都要回滚
+            self.assertFalse(
+                (app / "2.2.0" / "22.03-lts-sp3" / "Dockerfile").exists()
+            )
+            self.assertNotIn(
+                "2.2.0-oe2203sp3",
+                (app / "meta.yml").read_text(encoding="utf-8"),
+            )
+
+    def test_missing_image_info_is_skipped(self) -> None:
+        """没有 doc/image-info.yml 的应用照常升级，不因为没有该文件而失败。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _build_app(Path(tmp))
+            (app / "doc" / "image-info.yml").unlink()
+            plan = version_upgrade.plan_upgrade(app)
+
+            changed = version_upgrade.apply_upgrade(
+                app, plan, "2.2.0", _new_dockerfile("2.2.0")
+            )
+
+            relative = {path.relative_to(app).as_posix() for path in changed}
+            self.assertIn("2.2.0/22.03-lts-sp3/Dockerfile", relative)
+            self.assertIn("meta.yml", relative)
+            self.assertNotIn("doc/image-info.yml", relative)
 
     def test_generated_dockerfile_is_not_mechanically_replaced(self) -> None:
         """AI 产出的构建方式必须原样落盘，不能被旧文件的版本替换覆盖。"""

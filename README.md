@@ -441,6 +441,8 @@ plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支
 - **PR 元数据**：升级 PR 标题为 `【自动升级】[kunpeng-install:<source|binary>] <app> <version>`，标记取 Agent 根据最终 Dockerfile 返回的 `install_mode`；commit message 为 `feat: upgrade <app> to <version>`，含软件与版本。审计修复 PR 使用同一标题格式。
 - **双架构容器重放**：首次升级时，生成阶段先在 x86_64 容器里把候选 Dockerfile 逐条跑通，随后在 arm64 Runner 上用同一份文件再做一次完整重放（[`upgrade_repair.py --mode replay`](scripts/harness/upgrade_repair.py)）；只修架构相关问题，没有差异时不产生空提交。repair 模式只修一轮，修复本身已在 x64 prepare 里做过容器重放，不再重复 arm64 重放。
 - **确定性落盘**（[`version_upgrade.py`](scripts/lib/version_upgrade.py)）：把该应用最新的 `{old_version}/{os}/` 复制为 `{new_version}/{os}/`，写入 AI 生成的 Dockerfile，更新应用根目录 `README.md` / `doc/image-info.yml` 的版本号，并向 `meta.yml` 追加 `{new_version}-{oe_tag}` 条目。失败时清理半成品目录。
+
+  `doc/image-info.yml` 遵循「**有则必写，无则跳过**」：文件存在时，新版本行必须先复制一条已有版本表行再替换版本串；如果该应用目录名不是版本表里的形态（例如 scann 的目录是提交短哈希、还混有一个纯数字目录），就改用版本表里真实存在且与目标最接近的行当模板。连模板都找不到时**直接失败并回滚**，绝不产出「PR 正文声称已登记、实际没写」的分支。文件不存在则跳过，不影响升级。
 - **补测试**（复用场景四）：应用没有 `tests/test.sh` 时调用 `testgen_generate.generate_test_script`，把上游证据作为额外上下文；生成失败**不阻断**升级，PR 正文标注「测试脚本待补」。
 - **双架构原生验证**：x86_64 / aarch64 各自真实构建并跑功能测试，不使用 QEMU；任一架构失败则不开 PR，证据留在 artifact，分支保留供自动/人工修复继续处理。
 - **App note 自动沉淀**：升级、修复、审计 Agent 都会在 JSON 里返回 `app_note`；流水线把本次经验写入 [`config/app-notes/<app>.md`](config/app-notes) 的「自动沉淀」章节。同一 `version/os_version` 原地替换，人工正文与 YAML front matter（构建预算等）保持不变；note 推到 `auto/app-note/<app>` 分支并开独立 notes PR，不阻塞升级 PR。仓库需允许 GitHub Actions 创建 PR（`Settings → Actions → General`），发布步骤失败只记日志、不影响升级结果。
