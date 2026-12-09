@@ -64,6 +64,11 @@ apps:
 - name: batchelor
   conda:
     package: bioconductor-batchelor
+  create:
+    app: batchelor
+    domain: Others
+  version: 1.30.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/batchelor.html
 - name: biovizbase
   conda:
     package: bioconductor-biovizbase
