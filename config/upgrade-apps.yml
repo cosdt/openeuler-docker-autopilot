@@ -359,6 +359,11 @@ apps:
 - name: MongoDB
   conda:
     package: mongodb
+  create:
+    app: mongodb
+    domain: Database
+  version: 9.0.9
+  source_url: https://github.com/mongodb/mongo
 - name: MOPAC
   conda:
     package: mopac
