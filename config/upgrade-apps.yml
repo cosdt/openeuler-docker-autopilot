@@ -165,6 +165,11 @@ apps:
 - name: curl
   conda:
     package: curl
+  create:
+    app: curl
+    domain: Others
+  version: 8.24.0
+  source_url: https://github.com/curl/curl
 - name: Cutadapt
   conda:
     package: cutadapt
