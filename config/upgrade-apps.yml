@@ -87,6 +87,11 @@ apps:
 - name: kebabs
   conda:
     package: bioconductor-kebabs
+  create:
+    app: kebabs
+    domain: Others
+  version: 1.48.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/kebabs.html
 - name: maigespack
   conda:
     package: bioconductor-maigespack
