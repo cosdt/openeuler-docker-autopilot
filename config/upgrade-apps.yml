@@ -67,6 +67,11 @@ apps:
 - name: biovizbase
   conda:
     package: bioconductor-biovizbase
+  create:
+    app: biovizbase
+    domain: Others
+  version: 1.62.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/biovizbase.html
 - name: dnacopy
   conda:
     package: bioconductor-dnacopy
