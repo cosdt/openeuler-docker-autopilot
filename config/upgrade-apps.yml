@@ -76,6 +76,11 @@ apps:
 - name: geneselectmmd
   conda:
     package: bioconductor-geneselectmmd
+  create:
+    app: geneselectmmd
+    domain: Others
+  version: 2.58.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/geneselectmmd.html
 - name: genomation
   conda:
     package: bioconductor-genomation
