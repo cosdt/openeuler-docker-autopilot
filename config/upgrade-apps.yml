@@ -244,6 +244,11 @@ apps:
 - name: gnuplot
   conda:
     package: gnuplot
+  create:
+    app: gnuplot
+    domain: Others
+  version: 6.0.6
+  source_url: https://sourceforge.net/projects/gnuplot/
 - name: gperftools
   conda:
     package: gperftools
