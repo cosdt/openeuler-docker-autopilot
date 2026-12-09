@@ -424,6 +424,19 @@ def apply_upgrade(
                         break
             if appended:
                 _rewrite(path, updated)
+
+        # doc/image-info.yml 存在就必须把新 tag 写进版本表：它是镜像的公开登记，
+        # 漏掉会出现「PR 正文声称已登记、实际没有」的静默缺陷。找不到可复制的
+        # 模板行时 fail closed，让分支不推送而不是产出缺登记的 PR。
+        info_path = app_dir / "doc" / "image-info.yml"
+        if info_path.is_file() and not _has_version_row(
+            info_path.read_text(encoding="utf-8"), new_version
+        ):
+            raise UpgradeError(
+                f"{app_dir.name}: doc/image-info.yml 存在但版本表里没有 "
+                f"{new_version} 这一行，找不到可复制的模板行"
+            )
+
         entry = _meta_entry_text(
             meta.read_text(encoding="utf-8"), new_version, plan.os_version
         )
