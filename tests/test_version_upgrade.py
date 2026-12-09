@@ -271,6 +271,68 @@ class ApplyUpgradeTest(unittest.TestCase):
             self.assertIn("[28_25-oe2403sp4]", readme)
             self.assertIn("openjdk/28.25/24.03-lts-sp4/Dockerfile", readme)
 
+    def test_hash_directories_still_append_a_version_row(self) -> None:
+        """目录名是提交短哈希时，版本表也要追加上新行。
+
+        scann 的 plan 按「最高纯数字目录」选到了 1.4.2，可 README / image-info
+        的版本表里只有 cf993d2/03ac4dc 这类短哈希行，没有 1.4.2。以前逐字替换
+        这条路径直接空转，PR 里就只剩 Dockerfile 和 meta.yml，image-info 没变。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Others" / "scann"
+            for name in ("cf993d2", "1.4.2"):
+                image = app / name / "24.03-lts-sp4"
+                image.mkdir(parents=True)
+                (image / "Dockerfile").write_text(
+                    "FROM openeuler/openeuler:24.03-lts-sp4\n"
+                    f"ARG VERSION={name}\n",
+                    encoding="utf-8",
+                )
+            row = (
+                "|[cf993d2-oe2403sp4](https://example.com/scann/cf993d2/"
+                "24.03-lts-sp4/Dockerfile)| scann cf993d2 on openEuler "
+                "24.03-LTS-SP4 | amd64, arm64 |"
+            )
+            (app / "README.md").write_text(
+                "| Tag | Currently | Architectures |\n"
+                "|---|---|---|\n"
+                f"{row}\n",
+                encoding="utf-8",
+            )
+            (app / "doc").mkdir()
+            (app / "doc" / "image-info.yml").write_text(
+                "tags: |\n"
+                "  | Tag | Currently | Architectures |\n"
+                "  |---|---|---|\n"
+                f"  {row}\n",
+                encoding="utf-8",
+            )
+            (app / "meta.yml").write_text(
+                "cf993d2-oe2403sp4:\n  path: cf993d2/24.03-lts-sp4/Dockerfile\n",
+                encoding="utf-8",
+            )
+
+            plan = version_upgrade.plan_upgrade(
+                app, target_version="78dddb1", target_os="24.03-LTS-SP4"
+            )
+            # plan 会选到纯数字目录，而版本表里没有它
+            self.assertEqual(plan.old_version, "1.4.2")
+
+            changed = version_upgrade.apply_upgrade(
+                app, plan, "78dddb1", _new_dockerfile("78dddb1")
+            )
+
+            relative = {path.relative_to(app).as_posix() for path in changed}
+            self.assertIn("README.md", relative)
+            self.assertIn("doc/image-info.yml", relative)
+
+            readme = (app / "README.md").read_text(encoding="utf-8")
+            self.assertIn("scann 78dddb1 on openEuler 24.03-LTS-SP4", readme)
+            self.assertIn("scann cf993d2 on openEuler 24.03-LTS-SP4", readme)
+            info = (app / "doc" / "image-info.yml").read_text(encoding="utf-8")
+            self.assertIn("scann 78dddb1 on openEuler 24.03-LTS-SP4", info)
+            self.assertIn("scann cf993d2 on openEuler 24.03-LTS-SP4", info)
+
     def test_tableless_readme_is_left_untouched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app = _build_app(Path(tmp))
