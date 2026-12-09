@@ -70,6 +70,11 @@ apps:
 - name: dnacopy
   conda:
     package: bioconductor-dnacopy
+  create:
+    app: dnacopy
+    domain: Others
+  version: 1.88.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/dnacopy.html
 - name: fastseg
   conda:
     package: bioconductor-fastseg
@@ -870,8 +875,8 @@ apps:
   docker:
     app: o3de
     domain: Cloud
-  version: 2610.0
-  tag: 2610.0
+  version: '2610.0'
+  tag: '2610.0'
   source_url: https://github.com/o3de/o3de
 - name: OpenCloudOS
   docker:
