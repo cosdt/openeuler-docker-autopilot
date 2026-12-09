@@ -104,6 +104,11 @@ apps:
 - name: monocle
   conda:
     package: bioconductor-monocle
+  create:
+    app: monocle
+    domain: Others
+  version: 2.42.0
+  source_url: https://bioconductor.org/packages/release/bioc/html/monocle.html
 - name: bismark
   conda:
     package: bismark
