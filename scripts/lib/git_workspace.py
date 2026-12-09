@@ -21,7 +21,7 @@ class TransientGitWorkspaceError(GitWorkspaceError):
 
 
 BOT_NAME = "openEuler Docker Autopilot Bot"
-BOT_EMAIL = "jcccx.cmh@gmail.com"
+BOT_EMAIL = "fdecad@outlook.com"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _CLONE_ATTEMPTS = 2
 _TRANSIENT_CLONE_MARKERS = (
@@ -212,7 +212,7 @@ class TargetWorkspace:
         if not _run(self.path, "status", "--porcelain").stdout.strip():
             raise GitWorkspaceError("candidate workspace has no changes to commit")
 
-        self.configure_bot_identity()
+        self.configure_bot_identity()    #设置bot的user.name/user.email
         _run(self.path, "checkout", "-b", branch)
         _run(self.path, "add", "--all", "--", ".")
         if not _run(self.path, "diff", "--cached", "--name-only").stdout.strip():
