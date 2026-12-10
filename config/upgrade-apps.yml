@@ -544,6 +544,11 @@ apps:
 - name: sqlite
   conda:
     package: sqlite
+  create:
+    app: sqlite
+    domain: Database
+  version: 3.55.0
+  source_url: https://github.com/sqlite/sqlite
 - name: STAR
   conda:
     package: star
