@@ -162,6 +162,11 @@ apps:
 - name: chromium
   conda:
     package: chromium
+  create:
+    app: chromium
+    domain: Others
+  version: 161.0.8212.1
+  source_url: https://github.com/chromium/chromium
 - name: ClipKIT
   conda:
     package: clipkit
