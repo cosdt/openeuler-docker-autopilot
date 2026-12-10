@@ -114,6 +114,24 @@ def _api(method: str, url: str, token: str, payload: dict | None = None) -> tupl
         raise SystemExit(f"GitHub API request failed: {error}") from error
 
 
+def _push_url(repo: str, token: str) -> str:
+    """带凭据的 push URL。
+
+    知识库仓是公开的，克隆走匿名 URL；写回仍需要 token，所以 push 时单独
+    拼一个带凭据的地址，而不是复用 ``origin``（它没有凭据）。
+    没有 token 时退回匿名地址，让 git 自己给出可读的错误。
+
+    ``KB_PUSH_URL`` 可整体覆盖（本地用 bare 仓库做端到端测试时使用）。
+    """
+    override = os.environ.get("KB_PUSH_URL", "").strip()
+    if override:
+        return override
+    token = (token or "").strip()
+    if not token:
+        return f"https://github.com/{repo}.git"
+    return f"https://x-access-token:{token}@github.com/{repo}.git"
+
+
 def _open_pr(
     *,
     repo: str,
@@ -224,10 +242,19 @@ def publish(
         f"docs(app-notes): update {app} for {version}",
     )
     # 直推模式：知识库仓没有分支保护，用 PAT 直接推到 base，省掉 PR 往返。
+    #
+    # 注意不能 `git push origin`：clone 走的是公开的匿名 URL（KB 仓已公开，
+    # 读取不需要凭据），push 必须自己带 token，否则 git 会提示
+    # "could not read Username"。
     if direct:
-        _git(workspace, "push", "origin", f"+HEAD:refs/heads/{base}")
+        _git(workspace, "push", _push_url(repo, token), f"+HEAD:refs/heads/{base}")
         return ""
-    _git(workspace, "push", "origin", f"+refs/heads/{branch}:refs/heads/{branch}")
+    _git(
+        workspace,
+        "push",
+        _push_url(repo, token),
+        f"+refs/heads/{branch}:refs/heads/{branch}",
+    )
 
     run_url = os.environ.get("RUN_URL", "")
     body_lines = [

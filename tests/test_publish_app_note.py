@@ -173,7 +173,10 @@ class PublishAppNoteGitTest(unittest.TestCase):
                 return "https://github.com/example/repo/pull/9"
 
             def publish(note: str) -> str:
-                with mock.patch.object(publish_app_note, "_open_pr", fake_open_pr):
+                # push 目标指向本地 bare 仓库（生产环境是带 token 的 GitHub URL）。
+                with mock.patch.object(publish_app_note, "_open_pr", fake_open_pr), mock.patch.dict(
+                    "os.environ", {"KB_PUSH_URL": f"file://{origin}"}
+                ):
                     return publish_app_note.publish(
                         app="demo",
                         version="2.17.0",
@@ -205,6 +208,25 @@ class PublishAppNoteGitTest(unittest.TestCase):
             self.assertIn("构建约 45 分钟；保留 boost。", content)
             self.assertNotIn("构建约 40 分钟。", content)
             self.assertEqual(content.count("## 自动沉淀"), 1)
+
+
+class PushUrlTest(unittest.TestCase):
+    """clone 走匿名 URL，push 必须自己带 token，不能复用 origin。"""
+
+    def test_push_url_embeds_the_token(self) -> None:
+        url = publish_app_note._push_url("owner/kb", "ghp_x")
+        self.assertEqual(url, "https://x-access-token:ghp_x@github.com/owner/kb.git")
+
+    def test_push_url_falls_back_to_anonymous_without_a_token(self) -> None:
+        url = publish_app_note._push_url("owner/kb", "")
+        self.assertEqual(url, "https://github.com/owner/kb.git")
+
+    def test_override_wins_for_local_bare_repositories(self) -> None:
+        with mock.patch.dict("os.environ", {"KB_PUSH_URL": "file:///tmp/origin.git"}):
+            self.assertEqual(
+                publish_app_note._push_url("owner/kb", "ghp_x"),
+                "file:///tmp/origin.git",
+            )
 
 
 if __name__ == "__main__":
