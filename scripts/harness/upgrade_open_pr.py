@@ -40,7 +40,7 @@ def build_title(item: dict) -> str:
     return f"【自动升级】[kunpeng-install:{mode}] {item['app']} {item['version']}"
 
 
-def build_body(item: dict, test_status: str) -> str:
+def build_body(item: dict, test_status: str, run_url: str = "") -> str:
     app = item["app"]
     version = item["version"]
     domain = item["domain"]
@@ -59,11 +59,14 @@ def build_body(item: dict, test_status: str) -> str:
         "",
         f"- {_TEST_STATUS_TEXT.get(test_status, test_status or 'unknown')}",
         "",
-        upstream_evidence.render_markdown(item.get("evidence")),
-        "",
         "> 本 PR 由场景二（应用自动升级）生成；双架构原生构建 + 功能测试已在自托管 Runner 上通过。",
-        "",
     ]
+    if run_url:
+        lines += [
+            "",
+            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
+        ]
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -81,6 +84,11 @@ def main() -> int:
     )
     parser.add_argument("--target-repo", default=os.environ.get("TARGET_REPO", DEFAULT_TARGET_REPO))
     parser.add_argument("--base", default=os.environ.get("TARGET_BRANCH", DEFAULT_TARGET_BRANCH))
+    parser.add_argument(
+        "--run-url",
+        default=os.environ.get("RUN_URL", ""),
+        help="本次 GitHub Actions 运行链接，写入 PR 正文",
+    )
     args = parser.parse_args()
 
     import json
@@ -103,7 +111,7 @@ def main() -> int:
         head,
         args.base,
         build_title(item),
-        build_body(item, args.test_status),
+        build_body(item, args.test_status, args.run_url),
         token,
         issue_number=args.issue_number or None,
     )

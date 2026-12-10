@@ -139,7 +139,8 @@ jobs:
         run: |
           ARGS=(--repo conda-repo --items "${ITEMS}" --target-repo "${TARGET_REPO}"
                 --base "${TARGET_BRANCH}" --fork-repo "${FORK}"
-                --fallback-out "${RUNNER_TEMP}/conda-fallbacks.json")
+                --fallback-out "${RUNNER_TEMP}/conda-fallbacks.json"
+                --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")
           if [ "${DRY_RUN}" = "true" ]; then
             ARGS+=(--dry-run)
           fi

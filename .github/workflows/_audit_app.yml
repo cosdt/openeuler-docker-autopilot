@@ -605,6 +605,7 @@ jobs:
       - name: Create fix PR
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_audit.py \
             --open-pr \
