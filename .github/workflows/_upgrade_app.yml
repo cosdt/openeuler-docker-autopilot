@@ -92,6 +92,11 @@ on:
         required: false
       DEEPSEEK_API_KEY:
         required: false
+      # 知识库写入：KB_TOKEN 专用；未配置时回退 DISPATCH_TOKEN。
+      KB_TOKEN:
+        required: false
+      DISPATCH_TOKEN:
+        required: false
 
 permissions:
   # repair 模式要从失败运行下载 task-spec / evidence artifact；
@@ -278,7 +283,7 @@ jobs:
         if: ${{ always() }}
         continue-on-error: true
         env:
-          KB_TOKEN: ${{ secrets.KB_TOKEN || github.token }}
+          KB_TOKEN: ${{ secrets.KB_TOKEN || secrets.DISPATCH_TOKEN || github.token }}
           KB_DIRECT_PUSH: "true"
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

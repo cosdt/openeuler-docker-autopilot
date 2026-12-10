@@ -290,10 +290,10 @@ def test_workflow_clones_retry_transient_network_failures():
 
 
 def test_knowledge_base_clone_is_optional_and_tolerates_a_missing_repo():
-    """KB 仓是 private：没配 KB_TOKEN 时 github.token 会报 Repository not found。
+    """知识库只是提示输入，拿不到不能把整轮升级判失败。
 
-    知识库只是提示输入，拿不到不能把整轮升级判失败，所以每个检出点都必须
-    带 optional: "true"，由 action 降级为告警。
+    KB 仓已公开，克隆走匿名 URL；这里锁定两件事：读取不需要凭据，
+    且每个检出点都带 optional: "true"，失败时由 action 降级为告警。
     """
     import yaml
 
@@ -311,6 +311,9 @@ def test_knowledge_base_clone_is_optional_and_tolerates_a_missing_repo():
                 with_ = step.get('with') or {}
                 assert with_.get('optional') == 'true', path
                 assert with_.get('destination') == 'knowledge-base'
+                # 公开仓：读取不能带凭据，否则无权限的 token 会让 git 报
+                # "Repository not found"（run 48510429886）。
+                assert 'x-access-token' not in with_.get('url', ''), path
 
     assert seen >= 3
 
@@ -318,7 +321,27 @@ def test_knowledge_base_clone_is_optional_and_tolerates_a_missing_repo():
     assert 'optional' in action['inputs']
     script = action['runs']['steps'][0]['run']
     assert 'Repository not found' in script
-    assert 'CLONE_OPTIONAL' in script
+
+
+def test_knowledge_write_token_falls_back_through_dispatch_token():
+    """写知识库需要凭据：KB_TOKEN → DISPATCH_TOKEN → github.token。
+
+    组织里 fine-grained PAT 要 owner 审批，成员往往只有 DISPATCH_TOKEN，
+    所以两级回退都要显式声明（workflow_call 未声明的 secret 传不进来）。
+    """
+    import yaml
+
+    for path in (APP, AUDIT):
+        document = yaml.safe_load(path.read_text(encoding='utf-8'))
+        declared = document[True]['workflow_call']['secrets']
+        assert 'KB_TOKEN' in declared, path
+        assert 'DISPATCH_TOKEN' in declared, path
+        assert declared['KB_TOKEN']['required'] is False, path
+
+        text = path.read_text(encoding='utf-8')
+        assert (
+            'secrets.KB_TOKEN || secrets.DISPATCH_TOKEN || github.token' in text
+        ), path
 
 
 def test_no_legacy_runner_or_legacy_scripts_are_referenced():
