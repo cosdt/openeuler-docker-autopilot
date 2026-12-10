@@ -7,7 +7,7 @@
 set -euo pipefail
 
 TOKEN_FILE="${TOKEN_FILE:-/etc/oe-issue-poll/token}"
-REPO="${REPO:-opensourceways/openeuler-docker-autopilot}"
+REPO="${REPO:-cosdt/openeuler-docker-autopilot}"
 WORKFLOW="${WORKFLOW:-monitor_auto_upgrade_issues.yml}"
 REF="${REF:-main}"
 
@@ -17,7 +17,9 @@ if [ -z "${TOKEN}" ]; then
   exit 1
 fi
 
-curl -fsS --max-time 30 -X POST \
+# -L 必须保留：仓库迁移 / 改名后 GitHub 会 301 到新 id，而 `curl -f` 对 3xx 不报错，
+# 缺了 -L 会静默空转（systemd 仍显示 SUCCESS）。
+curl -fsSL --max-time 30 -X POST \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Accept: application/vnd.github+json" \
   -H "X-GitHub-Api-Version: 2022-11-28" \

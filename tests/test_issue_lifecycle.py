@@ -6,7 +6,7 @@ import pytest
 
 TARGET_REPO = "openeuler/openeuler-docker-images"
 GITHUB_RUN_URL = (
-    "https://github.com/opensourceways/openeuler-docker-autopilot/"
+    "https://github.com/cosdt/openeuler-docker-autopilot/"
     "actions/runs/123456"
 )
 

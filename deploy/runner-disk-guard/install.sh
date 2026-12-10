@@ -8,13 +8,13 @@
 #
 # 可用环境变量覆盖：
 #   TOKEN_FILE    默认 /etc/oe-issue-poll/token
-#   REPO          默认 opensourceways/openeuler-docker-autopilot
+#   REPO          默认 cosdt/openeuler-docker-autopilot
 #   WORKFLOW      默认 runner_disk_guard.yml
 #   REF           默认 main
 set -euo pipefail
 
 TOKEN_FILE="${TOKEN_FILE:-/etc/oe-issue-poll/token}"
-REPO="${REPO:-opensourceways/openeuler-docker-autopilot}"
+REPO="${REPO:-cosdt/openeuler-docker-autopilot}"
 WORKFLOW="${WORKFLOW:-runner_disk_guard.yml}"
 REF="${REF:-main}"
 

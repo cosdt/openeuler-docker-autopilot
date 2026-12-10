@@ -55,7 +55,7 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
             task_spec=_task_file(tmp_path),
             github_run_id="123456",
             github_run_url=(
-                "https://github.com/opensourceways/"
+                "https://github.com/cosdt/"
                 "openeuler-docker-autopilot/actions/runs/123456"
             ),
             failure_stage="aarch64-build",
@@ -70,7 +70,7 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
     assert probe["operation"] == "failure_issue_contract_test"
     assert probe["github_run_id"] == "123456"
     assert probe["github_run_url"] == (
-        "https://github.com/opensourceways/"
+        "https://github.com/cosdt/"
         "openeuler-docker-autopilot/actions/runs/123456"
     )
     assert json.loads(capsys.readouterr().out) == {
@@ -238,7 +238,7 @@ def test_issue_dispatch_number_filter_is_optional_for_production_selection():
             "--target-repo",
             "openeuler/openeuler-docker-images",
             "--github-repository",
-            "opensourceways/openeuler-docker-autopilot",
+            "cosdt/openeuler-docker-autopilot",
             "--github-ref",
             "main",
         ]

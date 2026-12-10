@@ -1,6 +1,6 @@
 # openeuler-docker-autopilot 仓库介绍
 
-> 仓库：`opensourceways/openeuler-docker-autopilot`
+> 仓库：`cosdt/openeuler-docker-autopilot`
 
 ---
 

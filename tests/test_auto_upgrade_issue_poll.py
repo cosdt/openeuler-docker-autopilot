@@ -8,6 +8,9 @@ TIMER = DEPLOY / "auto-upgrade-issue-poll.timer"
 INSTALL = DEPLOY / "install.sh"
 DISPATCH = DEPLOY / "auto-upgrade-issue-poll.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "monitor_auto_upgrade_issues.yml"
+DISK_GUARD_DIR = ROOT / "deploy" / "runner-disk-guard"
+DISK_GUARD = DISK_GUARD_DIR / "runner-disk-guard.sh"
+DISK_GUARD_INSTALL = DISK_GUARD_DIR / "install.sh"
 
 
 def test_dispatch_script_targets_unified_monitor():
@@ -46,3 +49,19 @@ def test_units_and_installer_are_present():
     assert "ExecStart=/usr/local/bin/auto-upgrade-issue-poll.sh" in service
     assert "systemctl enable --now auto-upgrade-issue-poll.timer" in installer
     assert "/etc/oe-issue-poll/token" in installer
+
+
+def test_dispatchers_follow_moved_repository():
+    # 仓库迁移 / 改名后 GitHub 用 301 指向新 id；`curl -f` 对 3xx 不报错，
+    # 缺 -L 会静默空转（systemd 仍显示 SUCCESS），必须在 curl 上带 -L。
+    for path in (DISPATCH, DISK_GUARD):
+        text = path.read_text(encoding="utf-8")
+        assert "curl -fsSL" in text, path
+
+
+def test_dispatchers_default_to_the_current_repository():
+    # 仓库已迁到 cosdt/；默认 REPO 必须跟着走，否则派发到旧 owner 会 404。
+    for path in (DISPATCH, INSTALL, DISK_GUARD, DISK_GUARD_INSTALL):
+        text = path.read_text(encoding="utf-8")
+        assert 'REPO="${REPO:-cosdt/openeuler-docker-autopilot}"' in text
+        assert "opensourceways/" not in text

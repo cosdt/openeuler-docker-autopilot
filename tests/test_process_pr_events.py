@@ -193,7 +193,7 @@ class TestCiFixRunStats:
         ]
         with patch('scripts.watch.process_pr_events.requests.get',
                    return_value=_runs_response(runs)):
-            counts, active = _ci_fix_run_stats('FdeCad/openeuler-docker-autopilot-main', 'tok')
+            counts, active = _ci_fix_run_stats('cosdt/openeuler-docker-autopilot', 'tok')
         assert counts == {5164: 2, 5071: 1, 5054: 1, 3234: 1}
         assert active == {5071, 5054}
 

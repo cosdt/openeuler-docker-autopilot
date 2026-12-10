@@ -321,6 +321,6 @@ def test_runner_label_input_is_validated_before_scheduling(monkeypatch):
 def test_platform_detection_prefers_the_repo_url():
     assert _resolve_platform('github', 'https://gitcode.com/openeuler/openeuler-docker-images') == \
         'gitcode'
-    assert _resolve_platform('gitcode', 'https://github.com/FdeCad/openeuler-docker-autopilot-main') == \
+    assert _resolve_platform('gitcode', 'https://github.com/cosdt/openeuler-docker-autopilot') == \
         'github'
     assert _resolve_platform('gitcode', 'openeuler/openeuler-docker-images') == 'gitcode'

@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 import requests
 
 _HEADERS = {
-    "User-Agent": "openeuler-autopilot/1.0 (+https://github.com/opensourceways)",
+    "User-Agent": "openeuler-autopilot/1.0 (+https://github.com/cosdt)",
     "Accept": "application/vnd.github+json",
 }
 _PROBE_TIMEOUT_SECONDS = 10

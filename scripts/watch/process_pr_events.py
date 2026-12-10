@@ -246,7 +246,7 @@ def process_all():
 
     watch_token = os.getenv('DISPATCH_TOKEN', '')
     dispatch_token = watch_token
-    target_repo = os.getenv('GITHUB_REPOSITORY', 'FdeCad/openeuler-docker-autopilot-main')
+    target_repo = os.getenv('GITHUB_REPOSITORY', 'cosdt/openeuler-docker-autopilot')
 
     if not watch_token:
         log("❌ DISPATCH_TOKEN not set")

@@ -40,7 +40,7 @@ prepare → ci-log-analysis → round-1 → [round-2] → [round-3] → code-fix
 
 ## 4. 目标仓库
 
-本工作流本身运行在 **`opensourceways/openeuler-docker-autopilot`**（即本仓库）的 Actions 上，但它操作的「目标仓库」是另一个仓库，由输入 `source_repo` 指定：
+本工作流本身运行在 **`cosdt/openeuler-docker-autopilot`**（即本仓库）的 Actions 上，但它操作的「目标仓库」是另一个仓库，由输入 `source_repo` 指定：
 
 | 项 | 值 |
 |---|---|
