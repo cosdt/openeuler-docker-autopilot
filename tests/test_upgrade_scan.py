@@ -149,6 +149,44 @@ class FindUpdatesTest(unittest.TestCase):
         )
         self.assertEqual(len(result["updates"]), 1)
 
+    def test_alias_selects_the_entry_for_its_repo_dir(self) -> None:
+        _make_app(self.repo, "Others", "python", versions=("3.15.0",))
+        apps = [
+            {
+                "name": "Python",
+                "aliases": ["cpython"],
+                "docker": {"app": "python", "domain": "Others"},
+                "version": "3.15.3",
+                "source_url": "https://github.com/python/cpython",
+            }
+        ]
+        result = self._scan(app_filter="cpython", apps=apps)
+
+        self.assertEqual(len(result["updates"]), 1)
+        item = result["updates"][0]
+        self.assertEqual(item["app"], "python")
+        self.assertEqual(item["version"], "3.15.3")
+        self.assertEqual(item["evidence"]["source"], "manual")
+
+    def test_alias_keeps_the_issue_evidence(self) -> None:
+        _make_app(self.repo, "Others", "python", versions=("3.15.0",))
+        apps = [
+            {
+                "name": "Python",
+                "aliases": ["cpython"],
+                "docker": {"app": "python", "domain": "Others"},
+                "version": "3.15.3",
+                "source_url": "https://github.com/python/cpython",
+            }
+        ]
+        result = self._scan(
+            app_filter="cpython",
+            apps=apps,
+            issue_evidence={"source": "gitcode-issue", "name": "cpython"},
+        )
+
+        self.assertEqual(result["updates"][0]["evidence"]["source"], "gitcode-issue")
+
     def test_comma_separated_filter_selects_multiple_apps(self) -> None:
         _make_app(self.repo, "Database", "redis", versions=("2.16.0",))
         apps = [
@@ -803,6 +841,24 @@ class NewImageTest(unittest.TestCase):
                 "source_url": "https://github.com/grpc/grpc-java",
             },
         )
+
+    def test_load_apps_keeps_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "apps.yml"
+            path.write_text(
+                "apps:\n"
+                "- name: Python\n"
+                "  aliases:\n"
+                "    - cpython\n"
+                "  docker:\n"
+                "    app: python\n"
+                "    domain: Others\n",
+                encoding="utf-8",
+            )
+            apps = upgrade_scan.load_apps(path)
+
+        self.assertEqual(apps[0]["aliases"], ["cpython"])
+        self.assertEqual(apps[0]["docker"], {"app": "python", "domain": "Others"})
 
 
 class LoadAppsTest(unittest.TestCase):

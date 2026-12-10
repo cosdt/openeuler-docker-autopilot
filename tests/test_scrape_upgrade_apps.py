@@ -79,5 +79,31 @@ class WriteYamlTest(unittest.TestCase):
             self.assertIn("- name: demo", written)
 
 
+class AliasTest(unittest.TestCase):
+    def test_metadata_carries_aliases(self) -> None:
+        metadata = scrape_upgrade_apps._metadata(
+            {"aliases": ["cpython", " ", "CPython"], "version": "3.15.3"}
+        )
+        self.assertEqual(metadata["aliases"], ["cpython", "CPython"])
+        self.assertEqual(metadata["version"], "3.15.3")
+
+    def test_metadata_accepts_a_single_alias_string(self) -> None:
+        metadata = scrape_upgrade_apps._metadata({"aliases": "cpython"})
+        self.assertEqual(metadata["aliases"], ["cpython"])
+
+    def test_existing_indexes_match_by_alias(self) -> None:
+        entries = [
+            {
+                "name": "Python",
+                "aliases": ["cpython"],
+                "docker": {"app": "python", "domain": "Others"},
+                "conda": {"package": "python"},
+            }
+        ]
+        by_name, _, _ = scrape_upgrade_apps._existing_indexes(entries)
+        self.assertIs(by_name["cpython"], entries[0])
+        self.assertIs(by_name["python"], entries[0])
+
+
 if __name__ == "__main__":
     unittest.main()

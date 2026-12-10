@@ -130,6 +130,18 @@ def _normalize_entry(entry: dict) -> dict:
         create_app = ""
         create_domain = ""
 
+    # 别名：看板 / Issue 里的软件名与清单名、目录名都不一致时（如 cpython → python），
+    # 用别名让 app_filter 和 Issue 证据都能命中同一条清单项。
+    raw_aliases = entry.get("aliases")
+    if isinstance(raw_aliases, str):
+        raw_aliases = [raw_aliases]
+    aliases: list[str] = []
+    if isinstance(raw_aliases, list):
+        for raw_alias in raw_aliases:
+            value = str(raw_alias or "").strip()
+            if value and value not in aliases:
+                aliases.append(value)
+
     if not docker_app and not conda_package and not create_app:
         raise SystemExit(f"需要 docker、conda 或 create 目标（{entry!r}）")
     if docker_app and not docker_domain:
@@ -138,6 +150,8 @@ def _normalize_entry(entry: dict) -> dict:
         raise SystemExit(f"create.domain 不能为空（{entry!r}）")
 
     record = {"name": name or docker_app or conda_package or create_app}
+    if aliases:
+        record["aliases"] = aliases
     if docker_app:
         record["docker"] = {"app": docker_app, "domain": docker_domain}
     if conda_package:
@@ -158,6 +172,7 @@ def load_apps(path: str | Path | None = None) -> list[dict]:
 
     新结构用 ``docker`` / ``conda`` 子对象标明目标仓；旧的 ``app`` /
     ``domain`` 顶层字段仍然兼容。至少要有其中一个目标。
+    ``aliases`` 是可选的名字别名列表，用于 Issue / 看板名与清单名不一致的应用。
     """
     apps_file = Path(path or DEFAULT_APPS_FILE)
     if not apps_file.is_file():
@@ -212,6 +227,8 @@ def _select_apps(apps: list[dict], app_filter: str) -> list[dict]:
                 (entry.get("create") or {}).get("app", "")
             ),
         }
+        for alias in entry.get("aliases") or ():
+            names.add(testgen_scan.normalize_name(alias))
         names.discard("")
         if keys & names:
             selected.append(entry)
@@ -569,7 +586,8 @@ def _issue_evidence_for(
     """只把触发 Issue 的证据交给它自己的应用，其它条目仍用 manual 证据。
 
     清单里的 ``name`` 与目标仓目录名可能不同（如 ``grpc-java`` →
-    ``grpc-server``），两者任意命中都算同一个应用。
+    ``grpc-server``），两者任意命中都算同一个应用；``aliases`` 里的
+    别名（如 ``cpython`` → ``Python``）同样算命中。
     """
     if not issue_evidence:
         return None
@@ -764,7 +782,12 @@ def find_updates(
             )
             continue
 
-        evidence = _issue_evidence_for(issue_evidence, entry["name"], app)
+        evidence = _issue_evidence_for(
+            issue_evidence,
+            entry["name"],
+            app,
+            *entry.get("aliases", ()),
+        )
         if evidence is None:
             evidence = _manual_evidence(
                 name=entry["name"],

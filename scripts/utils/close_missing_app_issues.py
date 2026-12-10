@@ -73,7 +73,7 @@ def parse_upgrade_app(title: str) -> str | None:
 
 
 def manifest_names(path: str | Path = DEFAULT_APPS_FILE) -> set[str]:
-    """清单里出现过的全部名字（name / docker.app / conda.package / create.app）。"""
+    """清单里出现过的全部名字（name / aliases / docker.app / conda.package / create.app）。"""
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     entries = data.get("apps") if isinstance(data, dict) else data
     names: set[str] = set()
@@ -81,6 +81,11 @@ def manifest_names(path: str | Path = DEFAULT_APPS_FILE) -> set[str]:
         if not isinstance(entry, dict):
             continue
         values = [entry.get("name")]
+        aliases = entry.get("aliases")
+        if isinstance(aliases, str):
+            values.append(aliases)
+        elif isinstance(aliases, list):
+            values.extend(aliases)
         for key, field in (
             ("docker", "app"),
             ("conda", "package"),

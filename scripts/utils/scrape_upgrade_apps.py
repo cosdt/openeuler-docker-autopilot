@@ -62,6 +62,8 @@ DOCKER_ALIASES = {
     "wavewatch-iii": "wavewatch",
     "node-js": "node",
     "autodock-vina": "autodock",
+    # 看板叫 cpython，docker 仓目录是 Others/python。
+    "cpython": "python",
 }
 
 # conda-ecopkgs 的目录名与看板软件名不一致时的映射（键为 conda 包名）。
@@ -77,6 +79,8 @@ CONDA_ALIASES = {
     "openmpi": "ompi",
     "pcre2": "pcre",
     "plink2": "plink",
+    # conda 包名是 python，看板叫 cpython。
+    "python": "cpython",
     "psi4": "psi",
     "r-base": "r",
     "rabbitmq-server": "rabbitmq",
@@ -216,6 +220,11 @@ def _metadata(entry: dict) -> dict:
         for field in _METADATA_FIELDS
         if entry.get(field) not in (None, "")
     }
+    aliases = entry.get("aliases")
+    if isinstance(aliases, list) and aliases:
+        metadata["aliases"] = [str(alias) for alias in aliases if str(alias).strip()]
+    elif isinstance(aliases, str) and aliases.strip():
+        metadata["aliases"] = [aliases.strip()]
     if entry.get("allow_downgrade") is True:
         metadata["allow_downgrade"] = True
     return metadata
@@ -263,6 +272,10 @@ def _existing_indexes(
         name = normalize(str(entry.get("name") or ""))
         if name and name not in by_name:
             by_name[name] = entry
+        for alias in entry.get("aliases") or ():
+            alias_key = normalize(str(alias))
+            if alias_key and alias_key not in by_name:
+                by_name[alias_key] = entry
         docker = entry.get("docker") or {}
         if docker:
             by_docker.setdefault(
@@ -298,6 +311,10 @@ def build_entries(
         raw_name = str(record.get("name") or "")
         name = raw_name
         metadata_source = by_name.get(normalize(raw_name), {})
+        # 通过别名命中的条目沿用人工维护的清单名（看板 cpython → 清单 Python），
+        # 避免重新生成清单时把显示名改掉。
+        if metadata_source.get("name"):
+            name = str(metadata_source["name"])
         docker_matches = _lookup(record, docker_index)
         conda_matches = _lookup(record, conda_index)
         if not docker_matches and not conda_matches:

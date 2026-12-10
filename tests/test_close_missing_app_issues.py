@@ -54,3 +54,22 @@ apps:
     assert "diskann" in names
     assert "numpy" in names
     assert "neo4j" in names
+
+
+def test_manifest_names_includes_aliases(tmp_path):
+    apps = tmp_path / "upgrade-apps.yml"
+    apps.write_text(
+        """
+apps:
+  - name: Python
+    aliases:
+      - cpython
+    docker:
+      app: python
+      domain: Others
+""",
+        encoding="utf-8",
+    )
+    names = closer.manifest_names(apps)
+    assert "cpython" in names
+    assert "python" in names
