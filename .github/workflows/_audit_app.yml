@@ -140,7 +140,8 @@ jobs:
       - name: Clone knowledge base
         uses: ./.github/actions/clone-retry
         with:
-          url: "https://x-access-token:${{ secrets.KB_TOKEN || github.token }}@github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          # 知识库仓是公开的，读取不需要凭据；写入见 publish 步骤的 KB_TOKEN。
+          url: "https://github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
           destination: knowledge-base
           depth: "1"
           optional: "true"
