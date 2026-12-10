@@ -292,3 +292,55 @@ def test_git_failure_surfaces_the_real_error_instead_of_swallowing_it(tmp_path):
     assert "git rev-parse" in message
     assert "failed:" in message
     assert message.strip().endswith("Needed a single revision")
+
+_COMPLIANT_SCRIPT = """#!/bin/bash
+set -uo pipefail
+
+: "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
+
+test_version() {
+    local out
+    if ! out="$(printf '%s' "${EXPECTED_VERSION}")"; then
+        printf 'FAIL: cannot read version\\n' >&2
+        return 1
+    fi
+    if [ "${out}" != "${EXPECTED_VERSION}" ]; then
+        printf 'FAIL: version mismatch\\n' >&2
+        return 1
+    fi
+    printf 'PASS: version %s\\n' "${out}"
+}
+
+main() {
+    local failures=0
+    test_version || failures=$((failures + 1))
+    if (( failures > 0 )); then
+        printf 'TESTS_FAILED: %s\\n' "${failures}" >&2
+        return 1
+    fi
+}
+
+main "$@"
+"""
+
+
+def _kunpeng_findings(script: str) -> list[str]:
+    return [
+        finding
+        for finding in container_replay.validate_test_script(script)
+        if finding.startswith("kunpeng.")
+    ]
+
+
+def test_kunpeng_contract_accepts_a_compliant_script():
+    assert _kunpeng_findings(_COMPLIANT_SCRIPT) == []
+
+
+def test_kunpeng_contract_rejects_set_e_before_delivery():
+    # The target CI rejects `set -euo pipefail`, which is exactly what a
+    # delivered mongodb test.sh had; catching it here keeps the PR CI green.
+    broken = _COMPLIANT_SCRIPT.replace("set -uo pipefail", "set -euo pipefail")
+
+    findings = _kunpeng_findings(broken)
+
+    assert any("kunpeng.set_e" in finding for finding in findings), findings

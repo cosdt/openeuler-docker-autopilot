@@ -13,6 +13,7 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping
@@ -92,7 +93,14 @@ def reset_workspace(repo_dir: Path) -> None:
 
 
 def validate_test_script(script: str) -> list[str]:
-    """Validate the shared test entrypoint without running it."""
+    """Validate the shared test entrypoint without running it.
+
+    Scenario one delivers ``tests/test.sh`` into the target repository, where
+    the CI runs it through KunpengTest. Only checking the shebang and
+    ``bash -n`` lets a script pass here and then fail the target CI (a
+    ``set -euo pipefail`` first line is enough to be rejected), so the same
+    static contract the CI enforces is applied before delivery.
+    """
 
     findings: list[str] = []
     stripped = script.strip()
@@ -115,7 +123,32 @@ def validate_test_script(script: str) -> list[str]:
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "").strip()
             findings.append(f"test_script 不是合法 Bash：{detail[:500]}")
+    findings.extend(_kunpeng_contract_findings(script))
     return findings
+
+
+def _kunpeng_contract_findings(script: str) -> list[str]:
+    """Static KunpengTest findings for an in-memory script.
+
+    ``check_test_script`` reads a real path (and, on Linux, the executable
+    bit), so the script is written to a temporary ``test.sh`` that already
+    carries the mode it will have after delivery.
+    """
+
+    from scripts.lib.kunpeng_test_contract import check_test_script
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="kunpeng-contract-") as tmp:
+            path = Path(tmp) / "test.sh"
+            path.write_text(script, encoding="utf-8", newline="\n")
+            path.chmod(0o755)
+            return [
+                f"{finding.get('code', 'kunpeng')}: {finding.get('message', '')}"
+                for finding in check_test_script(path)
+                if finding.get("code")
+            ]
+    except Exception as error:  # noqa: BLE001 - 契约检查失败不能吞掉交付
+        return [f"kunpeng.contract_check_failed: {error}"]
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
