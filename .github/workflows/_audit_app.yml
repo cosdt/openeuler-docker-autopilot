@@ -68,7 +68,8 @@ on:
         required: false
       DEEPSEEK_API_KEY:
         required: false
-      # 知识库写入：KB_TOKEN 专用；未配置时回退 DISPATCH_TOKEN。
+      # 知识库写入：KB_TOKEN 专用。DISPATCH_TOKEN 只是预留回退
+      # （当前未配置），两者都缺时落到 github.token（只对本仓有效）。
       KB_TOKEN:
         required: false
       DISPATCH_TOKEN:

@@ -326,8 +326,9 @@ def test_knowledge_base_clone_is_optional_and_tolerates_a_missing_repo():
 def test_knowledge_write_token_falls_back_through_dispatch_token():
     """写知识库需要凭据：KB_TOKEN → DISPATCH_TOKEN → github.token。
 
-    组织里 fine-grained PAT 要 owner 审批，成员往往只有 DISPATCH_TOKEN，
-    所以两级回退都要显式声明（workflow_call 未声明的 secret 传不进来）。
+    组织里 fine-grained PAT 要 owner 审批才能选中组织仓库，所以实际能用的是
+    classic PAT + repo scope；DISPATCH_TOKEN 只是预留回退，当前并未配置。
+    两级回退都要显式声明（workflow_call 未声明的 secret 传不进来）。
     """
     import yaml
 

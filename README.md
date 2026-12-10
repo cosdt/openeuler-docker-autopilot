@@ -284,8 +284,9 @@ url: "https://github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-Konw
 读取照常工作，写入降级为告警，不影响流水线结果。检出失败也会降级
 （`clone-retry` 的 `optional: "true"`），应用按默认预算继续跑。
 
-写入 token 的取值顺序是 `KB_TOKEN` → `DISPATCH_TOKEN` → `github.token`，
-两个 `workflow_call` 都显式声明了前两者（未声明的 secret 即使调用方写了
+写入 token 的取值顺序是 `KB_TOKEN` → `DISPATCH_TOKEN` → `github.token`。
+`KB_TOKEN` 是你要配的那个；`DISPATCH_TOKEN` 只是预留回退（当前仓库并未配置），
+两个 `workflow_call` 都显式声明了它们（未声明的 secret 即使调用方写了
 `secrets: inherit` 也传不进来）。
 
 **为什么建议 classic PAT**：KB 仓属于 `cosdt` 组织，fine-grained PAT 要选中
@@ -459,6 +460,7 @@ create_new_images.yml  (operation = scenario_one)
 
 - Issue 驱动时，版本来自 Issue 标题、证据来自 Issue 正文（`--evidence`），扫描阶段只负责定位两个目标仓里的目录、判断目标版本是否已存在；证据只作用于同名应用；
 - 手动触发时，软件清单来自 [`config/upgrade-apps.yml`](config/upgrade-apps.yml)（人工维护，**不遍历目标仓**）；清单项包含 `name`（软件名）、`app`（目标仓目录名）、`domain`（目标仓一级目录），以及手动维护的 `version`（目标版本）、`source_url`（上游仓库 HTTPS 地址）和可选的 `tag`；
+- 清单项的 `aliases`（可选，名字列表）用于 Issue / 看板的软件名与清单名不一致的情况：`app_filter`、单应用 Issue 与证据匹配都会命中别名，例如 `cpython` 命中 `name: Python`（`docker.app: python`）；
 - 缺 `version` / `source_url` → 跳过并记录原因；`version` 为 `Undefined` / `latest` 等占位值、或纯数字版本低于仓库现有版本 → 跳过，避免降级 PR；
 - 清单里的软件在目标仓不存在 → 跳过并标记「尚未入库，待场景一新建镜像」；目标分支已有同名升级分支的 open PR → 跳过；
 - 清单项带 `create: {app, domain}`（两库都没有、需先用场景一新建镜像，也用于 conda 渠道缺产物时的回退）时产出新建矩阵；该 `{app, version, os_version}` 的交付分支 `auto/new-image/<app>/<version>-<os>` 已有 open PR 时跳过，避免镜像 PR 在途期间每轮重复派发场景一；
