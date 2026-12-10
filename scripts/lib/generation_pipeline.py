@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -39,9 +40,20 @@ class GenerationPipelineError(RuntimeError):
 
 
 _PROMPT_DIR = Path(__file__).resolve().parents[2] / ".github" / "agents"
-_KNOWLEDGE_PATH = (
-    Path(__file__).resolve().parents[2] / "docs" / "failure-patterns.yml"
-)
+
+
+def _knowledge_path() -> Path:
+    """结构化故障知识库（位于独立知识库仓的检出目录）。
+
+    ``KB_DIR`` 由 workflow 注入；未设置时回退本仓旧位置，
+    保证单测与离线脚本可用。
+    """
+    base = os.environ.get("KB_DIR", "").strip()
+    if base:
+        return Path(base) / "failure-patterns" / "failure-patterns.yml"
+    return Path(__file__).resolve().parents[2] / "docs" / "failure-patterns.yml"
+
+
 _PROMPT_FILES = {
     "image_creator": "image-creator.md",
     "testcase_creator": "testcase-creator.md",
@@ -340,7 +352,7 @@ def _failure_knowledge_section(review: Mapping[str, object]) -> str:
     to no section rather than failing the repair round.
     """
     try:
-        document = _KNOWLEDGE_PATH.read_text()
+        document = _knowledge_path().read_text()
     except (OSError, UnicodeError):
         return ""
     try:

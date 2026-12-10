@@ -469,7 +469,7 @@ Testcase QA 不认可不代表阻塞——复核的任务是尽可能提高测�
 第 2 次本地验证失败 → Fixer 分析 + 修复 → 重新验证
 第 3 次本地验证失败 → 标记 needs-human-review，附完整诊断记录
 ```
-- Fixer 只接收 `docs/failure-patterns.yml` 中与本轮证据匹配的 verified 通用模式
+- Fixer 只接收知识库仓 `failure-patterns/failure-patterns.yml` 中与本轮证据匹配的 verified 通用模式
 - 日志不足时标注 "insufficient evidence"，不得猜测
 
 ### 4.3.1 证据所有权与生成期门禁
@@ -935,9 +935,9 @@ openeuler-docker-images-workflow/
 │       └── scoring.py                 # 置信度计算
 ├── docs/
 │   ├── issue-guide.md                 # 三个场景的 Issue 提交指南（标题 + 正文 + 示例）
-│   ├── failure-patterns.yml           # verified 结构化故障模式
-│   ├── failure-patterns.md            # 知识库维护策略
-│   └── ci-failure-patterns.md         # CI 修复组件：失败模式知识库（自动维护）
+│   └── issue-guide.md                 # Issue 提交指南
+│   # 知识库已移出本仓 → KB 仓 failure-patterns/
+│   #   failure-patterns.yml / failure-patterns.md / ci-failure-patterns.md
 ├── templates/
 │   └── pr.md                          # PR 模板
 ├── tests/                             # 本仓单元测试

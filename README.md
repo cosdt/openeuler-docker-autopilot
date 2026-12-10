@@ -39,16 +39,13 @@
 
 ### 背景
 
-openEuler 社区维护着一批应用容器镜像。系统覆盖四个场景，对应四类高度重复的变更动作：
+openEuler 社区维护着一批应用容器镜像。系统覆盖三个场景，对应三类高度重复的变更动作：
 
 1. **社区希望新增一个应用镜像**（场景一）——需要研究上游构建方式，按仓库规范写 Dockerfile、`meta.yml`、README、`doc/image-info.yml`，还要补一套能证明镜像真的可用的功能测试。
-2. **openEuler 发布新版本**（场景三）——所有存量应用都要补齐新 openEuler 版本的镜像，批量且机械。
-3. **应用上游发布了新版本**（场景二）——需要为存量应用补一个新版本镜像目录与测试，还要判断已有最新版本的 Dockerfile 是否可信，量大且需要理解上游构建方式。
-4. **存量镜像缺功能测试脚本**（场景四）——目标仓把功能测试与 CI 构建绑定（Dockerfile 变更即构建 + 按 `tests/test.sh` 功能测试），但多数应用没有测试脚本，需要按 [KunpengTest 规范](https://github.com/opensourceways/upstream-dashboard/blob/KunpengTest/README.md)逐个补齐。
+2. **应用上游发布了新版本**（场景二）——需要为存量应用补一个新版本镜像目录与测试，还要判断已有最新版本的 Dockerfile 是否可信，量大且需要理解上游构建方式。
+3. **openEuler 发布新版本**（场景三）——所有存量应用都要补齐新 openEuler 版本的镜像，批量且机械。
 
 场景一、三两类工作共享同一批固定规范，但也都夹着不确定的部分：上游依赖怎么装、服务怎么起、构建失败怎么修。前者适合代码，后者适合 Agent。场景二处理的是版本升级：目标版本与上游证据由 GitCode `【自动升级需求】upgrade ...` Issue 提供，扫描阶段只负责定位目标仓目录，目录复制与元数据登记是确定性的，但 Dockerfile 必须结合 Issue 证据与固定上游源码重新生成，目标版本目录已存在时还要审计现有镜像，因此 AI 同时承担生成与审计。场景四与场景一共享「Agent 生成测试 + 静态校验」的质量机制，但脚本规范遵循目标仓 CI 的 KunpengTest 约定（禁 `set -e`、脚本内自拉服务、注入五个环境变量），走独立的**手动指定软件 → 定位镜像 → 生成 → 校验 → 提 PR** 链路。
-
-> **PR CI 失败修复**不再作为独立场景自动轮询：它抽成可复用组件 [`_ci_repair.yml`](.github/workflows/_ci_repair.yml)，由 [`ci_fix_pipeline.yml`](.github/workflows/ci_fix_pipeline.yml) 手动或显式 dispatch 调用。升级 PR 的 CI 若失败，交人工决定是否触发修复。
 
 ### 解决方案
 
@@ -134,7 +131,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | **PR CI 失败修复（手动组件）** | `_ci_repair.yml` 复用原自动修复链路：诊断 → 容器内逐条执行修复 → arm64 复验，同一 PR 最多 6 个 run；入口为手动 / 显式 dispatch，不再自动轮询 |
 | **容器内逐条执行式修复** | 不在文本上盲改：在自托管 Runner 的容器里逐条执行 Dockerfile 指令、失败即修，跑通后反推 Dockerfile 并用 `docker build` 验证 |
 | **精准日志抓取** | 从 PR 评论表格逐行解析 FAILED 行，只取实际失败架构的构建 job 日志、排除 trigger/编排层；日志与 `ci_failed` 状态矛盾时主动标记「证据不足」而不是猜根因 |
-| **CI 失败知识库** | [`docs/ci-failure-patterns.md`](docs/ci-failure-patterns.md) 按失败模式归档，修复通过 CI 后追加案例，下次诊断参考 |
+| **CI 失败知识库** | [`failure-patterns/ci-failure-patterns.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/blob/main/failure-patterns/ci-failure-patterns.md) 按失败模式归档，修复通过 CI 后追加案例，下次诊断参考（独立知识库仓） |
 | **生成类场景只增不改** | 场景一 / 三 / 四的存量镜像目录只读，`meta.yml` / README 仅允许末尾追加，由 `gate_diff.py` 差分强制；场景二升级新增版本目录，并在 `meta.yml`、README / `doc/image-info.yml` 的版本表里追加新版本行（旧行保留） |
 | **可复现工具链** | hadolint / jq / opencode 版本与 SHA256 锁定在 `.github/toolchain.lock.yml`，Python 依赖锁定在 `python-phase1.lock.txt` |
 | **失败可追踪** | 无法自动收敛时保留构建、测试与修复证据，Issue 转为 `needs-human-review` 交维护者判断 |
@@ -256,6 +253,34 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 
 ⚠️ 标签必须是合法 JSON 数组字符串（写成 `ubuntu-latest` 这种不带方括号的形式就是错的），否则 Job 会在**调度阶段**直接失败——这类错误发生在 `prepare` 能启动之前，GitHub 只会给一句 invalid expression，所以改完建议先手动触发一次验证。
 
+### 2.1.1 知识库仓
+
+应用注意点与失败模式知识库**已从本仓移出**，统一放在独立仓库
+[`cosdt/openeuler-docker-images-KonwledgeBase`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase)：
+
+```
+app-notes/<app>.md                      每个应用的升级注意点（构建预算、已知坑）
+failure-patterns/ci-failure-patterns.md CI 失败模式知识库（修复通过后追加案例）
+failure-patterns/failure-patterns.yml   机器可读的 verified 模式（注入生成/修复提示）
+```
+
+每个需要这些文件的 Job 都用现成的 [`clone-retry`](.github/actions/clone-retry/action.yml)
+检出到 `knowledge-base`，代码通过 `KB_DIR` 找到它：
+
+| 环境变量 | 作用 |
+|----------|------|
+| `KB_DIR` | 知识库检出目录（workflow 默认为 `${GITHUB_WORKSPACE}/knowledge-base`） |
+| `KB_REPO` | 知识库仓 `owner/repo`；设 `off` 可让 CI 修复组件回退到本仓 |
+| `KB_TOKEN` | 知识库仓读写用的 token；留空时回退 `GITHUB_TOKEN` / `DISPATCH_TOKEN` |
+| `KB_DIRECT_PUSH` | 设为 `true` 时 app note **直接推** `main`，不开 PR |
+
+知识库仓没有分支保护，所以 App note 默认走**直推**：升级/审计结束后把自动沉淀章节
+提交并直接推到 `main`，省掉 PR 往返。若之后给该仓开启分支保护，把 `KB_DIRECT_PUSH`
+关掉即可自动回到「推分支 + 开 PR」模式（PR 建不了时会降级为告警并附一键建 PR 链接）。
+
+本地开发：把知识库克隆到任意目录并 `export KB_DIR=<path>`，或直接在单测里跳过
+依赖真实笔记的用例（未检出时自动 skip）。
+
 ### 2.2 Secrets
 
 在 **Settings → Secrets and variables → Actions → Secrets** 配置：
@@ -268,6 +293,8 @@ GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，
 | `DEEPSEEK_API_KEY` | 兼容别名：仅在未配置 `AI_API_KEY` 时作为 Key 使用 | 可选 |
 | `DISPATCH_TOKEN` | CI 修复组件专用：触发本仓 `repository_dispatch`、读写 `ci-fix-log` 数据分支、checkout 源仓库、推送 fix 分支、创建 Fix PR（GitHub PAT，需 `repo` + `workflow` scope） | 使用 CI 修复组件时必填 |
 | `CLAUDE_CREDENTIALS_JSON` | `AI_RUNNER=claude-code-account` 时的 Claude.ai OAuth 凭证 | 可选 |
+
+> **必须开启 “Allow GitHub Actions to create and approve pull requests”**（组织或仓库 Settings → Actions → General）。关掉时 `github.token` 即使声明了 `pull-requests: write` 也只能读 PR，`publish_app_note.py` / `conda_image_fallback.py` 会建不了 notes PR——此时脚本**不再判失败**，只把告警与一键建 PR 链接写进日志和 job summary，分支照常推上去，人工补 PR 即可。如果这个开关确实打不开，把告警里的 compare 链接点开手动建 PR。
 
 > 场景一与场景二的所有 Agent 阶段（生成、x86/arm 容器重放、修复）都依赖该 Key。
 
@@ -445,7 +472,7 @@ plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支
   `doc/image-info.yml` 遵循「**有则必写，无则跳过**」：文件存在时，新版本行必须先复制一条已有版本表行再替换版本串；如果该应用目录名不是版本表里的形态（例如 scann 的目录是提交短哈希、还混有一个纯数字目录），就改用版本表里真实存在且与目标最接近的行当模板。连模板都找不到时**直接失败并回滚**，绝不产出「PR 正文声称已登记、实际没写」的分支。文件不存在则跳过，不影响升级。
 - **补测试**（复用场景四）：应用没有 `tests/test.sh` 时调用 `testgen_generate.generate_test_script`，把上游证据作为额外上下文；生成失败**不阻断**升级，PR 正文标注「测试脚本待补」。
 - **双架构原生验证**：x86_64 / aarch64 各自真实构建并跑功能测试，不使用 QEMU；任一架构失败则不开 PR，证据留在 artifact，分支保留供自动/人工修复继续处理。
-- **App note 自动沉淀**：升级、修复、审计 Agent 都会在 JSON 里返回 `app_note`；流水线把本次经验写入 [`config/app-notes/<app>.md`](config/app-notes) 的「自动沉淀」章节。同一 `version/os_version` 原地替换，人工正文与 YAML front matter（构建预算等）保持不变；note 推到 `auto/app-note/<app>` 分支并开独立 notes PR，不阻塞升级 PR。仓库需允许 GitHub Actions 创建 PR（`Settings → Actions → General`），发布步骤失败只记日志、不影响升级结果。
+- **App note 自动沉淀**：升级、修复、审计 Agent 都会在 JSON 里返回 `app_note`；流水线把本次经验写入 [`app-notes/<app>.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/tree/main/app-notes) 的「自动沉淀」章节。同一 `version/os_version` 原地替换，人工正文与 YAML front matter（构建预算等）保持不变；note 推到 `auto/app-note/<app>` 分支并开独立 notes PR，不阻塞升级 PR。仓库需允许 GitHub Actions 创建 PR（`Settings → Actions → General`），发布步骤失败只记日志、不影响升级结果。
 - **分支**：`auto/version-update/<app>/<version>-<oe_tag>`，推送到 `GITCODE_FORK_REPO`（留空则直推目标仓），再从 fork 向目标仓提跨仓 PR。
 
 ### 4.3 验证失败后的自动修复
@@ -544,7 +571,7 @@ code-fix                  最终 Dockerfile 作为最小 diff 落回源码 → c
 
 | 分支 | 内容 |
 |------|------|
-| `main` | 工作流代码 + [`docs/ci-failure-patterns.md`](docs/ci-failure-patterns.md)（按失败模式分类的知识库） |
+| `main` | 工作流代码；知识库已移出本仓，见独立知识库仓 |
 | `ci-fix-log` | `{pr-number}/ci-analysis.md`（诊断报告）+ `fix-summary.md`（修复摘要） |
 
 修复通过 CI 后，再次手动运行 Monitor 会把该 PR 的诊断与修复摘要追加进知识库；下次诊断时作为历史模式注入提示，同类问题置信度显著提升。
@@ -814,10 +841,9 @@ openeuler-docker-images-workflow/
 │   └── runner_preflight.py                  # Runner 能力自检
 ├── docs/
 │   ├── issue-guide.md                       # 三个场景的 Issue 提交指南（标题 + 正文 + 示例）
-│   ├── failure-patterns.yml                 # verified 结构化故障模式
-│   ├── failure-patterns.md                  # 知识库维护策略
-│   ├── ci-failure-patterns.md               # CI 修复组件的失败模式知识库
 │   └── runbooks/                            # 运维手册
+# 知识库（app-notes / failure-patterns）已移出本仓：
+# https://github.com/cosdt/openeuler-docker-images-KonwledgeBase
 ├── templates/
 │   └── pr.md                                # PR 模板
 ├── tests/                                   # 本仓单元、契约与工作流回归测试
@@ -878,7 +904,7 @@ openeuler-docker-images-workflow/
 | 模块 | 职责 |
 |------|------|
 | [`scripts/lib/upstream_evidence.py`](scripts/lib/upstream_evidence.py) | 证据适配与 PR / 提示词渲染：把 Issue 上游证据归一化为 `source=gitcode-issue`（保留 L1 证据、`l3_evidence`、`install_candidates`），也支持手动 `source=manual` 证据，生成 PR 正文与提示词片段 |
-| [`scripts/lib/app_notes.py`](scripts/lib/app_notes.py) | 应用注意点：读取 `config/app-notes/<app>.md` 注入提示与构建预算；把 Agent 返回的 `app_note` 合并为按版本隔离的「自动沉淀」章节，保留人工内容 |
+| [`scripts/lib/app_notes.py`](scripts/lib/app_notes.py) | 应用注意点：读取 `<KB_DIR>/app-notes/<app>.md` 注入提示与构建预算；把 Agent 返回的 `app_note` 合并为按版本隔离的「自动沉淀」章节，保留人工内容 |
 | [`scripts/harness/publish_app_note.py`](scripts/harness/publish_app_note.py) | 把 Agent 总结的 app note 推到 `auto/app-note/<app>` 分支并向本仓开独立 notes PR |
 | [`scripts/harness/upgrade_scan.py`](scripts/harness/upgrade_scan.py) | 版本发现：Issue 证据 / 清单手动 `version` / `source_url` × 目标仓已有版本 → 升级矩阵 + 目标版本已存在的审计矩阵 |
 | [`scripts/harness/upgrade_audit.py`](scripts/harness/upgrade_audit.py) | 目标版本已存在的审计与修复：确定性检查版本/tag/meta/测试脚本/image-info，AI 审计后调修复 Agent，更新 Dockerfile 与 doc/image-info.yml，推修复分支，双架构原生校验通过后开 PR |
@@ -930,8 +956,8 @@ CI 修复组件自带一套平台与 AI 调用层（`ci_*` 与 `ai_runner` / `op
 | [`docs/issue-guide.md`](docs/issue-guide.md) | 三个场景的 Issue 提交指南：标题规则、正文字段、完整示例与常见拒绝原因 |
 | [`REQUIREMENTS.md`](REQUIREMENTS.md) | 项目目标、部署约束、测试策略结论及其论证 |
 | [`DESIGN.md`](DESIGN.md) | 系统设计全文：仓库规范、工作流、Agent 协作、构建流水线、命名规范、风险与缓解 |
-| [`docs/failure-patterns.md`](docs/failure-patterns.md) | 场景一 / 三 故障知识库的组织与维护策略 |
-| [`docs/ci-failure-patterns.md`](docs/ci-failure-patterns.md) | CI 修复组件的失败模式知识库（按模式分类，修复通过 CI 后追加） |
+| [`failure-patterns/README.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/blob/main/failure-patterns/README.md) | 场景一 / 三 故障知识库的组织与维护策略（独立知识库仓） |
+| [`failure-patterns/ci-failure-patterns.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/blob/main/failure-patterns/ci-failure-patterns.md) | CI 修复组件的失败模式知识库（按模式分类，修复通过 CI 后追加） |
 | [`docs/runbooks/`](docs/runbooks/) | 运维手册 |
 | [openeuler-docker-images](https://gitcode.com/openeuler/openeuler-docker-images) | 目标仓库与其现行规范 |
 | [easysoftware-autoupgrade](https://github.com/opensourceways/easysoftware-autoupgrade) | 社区已有的镜像升级系统；场景二取代其升级链路（版本与上游证据改由 `【自动升级需求】` Issue 提供） |

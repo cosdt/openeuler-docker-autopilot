@@ -147,12 +147,21 @@ jobs:
           destination: conda-repo
           depth: "1"
 
+      # 知识库独立成仓；扫描阶段要读 app-notes 决定每个应用的构建预算。
+      - name: Clone knowledge base
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://x-access-token:${{ secrets.KB_TOKEN || github.token }}@github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          destination: knowledge-base
+          depth: "1"
+
       - name: Scan app list vs target repos
         id: scan
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           SOURCE_REPO_DIR: ${{ github.workspace }}/source-repo
           CONDA_REPO_DIR: ${{ github.workspace }}/conda-repo
+          KB_DIR: ${{ github.workspace }}/knowledge-base
           APP: ${{ inputs.app }}
           VERSION: ${{ inputs.version }}
           TAG: ${{ inputs.tag }}

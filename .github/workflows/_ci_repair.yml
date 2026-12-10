@@ -80,6 +80,9 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+  # 知识库独立成仓：失败模式沉淀写到这里，本仓不再保存。
+  KB_REPO: ${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}
+
   AI_RUNNER: ${{ vars.AI_RUNNER || 'opencode' }}
   GITCODE_FORK_REPO: ${{ vars.GITCODE_FORK_REPO || '' }}
   # 自动修复连续失败时是否回帖通知 PR。默认 false：回帖是 outward-facing 动作，
@@ -133,6 +136,7 @@ jobs:
       ATTEMPT: ${{ inputs.attempt || '1' }}
       GITHUB_TOKEN: ${{ secrets.DISPATCH_TOKEN || github.token }}
       GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN || '' }}
+      KB_TOKEN: ${{ secrets.KB_TOKEN || secrets.DISPATCH_TOKEN || github.token }}
       # 三类 job 的 runner 标签：调用方输入 → Variables → 默认值。
       X64_RUNNER_LABELS: >-
         ${{ inputs.x64_runner_labels || vars.CI_FIX_X64_RUNNER_LABELS ||

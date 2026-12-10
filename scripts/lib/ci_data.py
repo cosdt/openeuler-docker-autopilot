@@ -9,7 +9,7 @@ ci-data 分支读写工具
     ci-fix-log/{pr_number}/fix-notified         — 已通知标记
 
   main 分支（共享知识库）：
-    docs/ci-failure-patterns.md             — 积累的失败模式知识库
+    failure-patterns/ci-failure-patterns.md  — 失败模式知识库（独立知识库仓）
 """
 
 import os
@@ -25,7 +25,7 @@ MAIN_BRANCH   = "main"
 
 
 def _repo() -> str:
-    return os.environ.get('GITHUB_REPOSITORY', 'FdeCad/openeuler-docker-autopilot-main')
+    return os.environ.get('GITHUB_REPOSITORY', 'cosdt/openeuler-docker-autopilot')
 
 
 def _token() -> str:
@@ -85,35 +85,48 @@ def _ensure_ci_fix_branch() -> None:
     ensure_branch(CI_FIX_BRANCH)
 
 
-def read_file(path: str, branch: str = CI_FIX_BRANCH) -> str:
+def read_file(path: str, branch: str = CI_FIX_BRANCH, repo: str = '') -> str:
     """从指定分支读取文件，不存在返回空字符串。"""
-    url = f"{GITHUB_API}/repos/{_repo()}/contents/{path}"
-    resp = _retry(lambda: requests.get(url, headers=_headers(), params={'ref': branch}, timeout=30))
+    url = f"{GITHUB_API}/repos/{repo or _repo()}/contents/{path}"
+    token = _knowledge_token() if repo else _token()
+    headers = {
+        'Authorization': f'token {token}',
+        'Accept': 'application/vnd.github.v3+json',
+    }
+    resp = _retry(lambda: requests.get(url, headers=headers, params={'ref': branch}, timeout=30))
     if resp.status_code == 404:
         return ''
     resp.raise_for_status()
     return base64.b64decode(resp.json()['content']).decode('utf-8')
 
 
-def write_file(path: str, content: str, message: str, branch: str = CI_FIX_BRANCH) -> None:
+def write_file(path: str, content: str, message: str, branch: str = CI_FIX_BRANCH,
+               repo: str = '') -> None:
     """向指定分支写入文件（自动处理创建/更新）。"""
-    if branch == CI_FIX_BRANCH:
-        _ensure_ci_fix_branch()
-    else:
-        ensure_branch(branch)
-    url = f"{GITHUB_API}/repos/{_repo()}/contents/{path}"
+    target_repo = repo or _repo()
+    token = _knowledge_token() if repo else _token()
+    headers = {
+        'Authorization': f'token {token}',
+        'Accept': 'application/vnd.github.v3+json',
+    }
+    if not repo:
+        if branch == CI_FIX_BRANCH:
+            _ensure_ci_fix_branch()
+        else:
+            ensure_branch(branch)
+    url = f"{GITHUB_API}/repos/{target_repo}/contents/{path}"
     encoded = base64.b64encode(content.encode('utf-8')).decode('ascii')
 
     def _put():
         # 每次尝试都重新取 sha：上一次尝试若已在服务端生效，旧 sha 会让这次撞 409
         sha = None
-        head = requests.get(url, headers=_headers(), params={'ref': branch}, timeout=30)
+        head = requests.get(url, headers=headers, params={'ref': branch}, timeout=30)
         if head.ok:
             sha = head.json().get('sha')
         payload: dict = {'message': message, 'content': encoded, 'branch': branch}
         if sha:
             payload['sha'] = sha
-        return requests.put(url, headers=_headers(), json=payload, timeout=30)
+        return requests.put(url, headers=headers, json=payload, timeout=30)
 
     _retry(_put).raise_for_status()
 
@@ -197,9 +210,27 @@ def failure_type(analysis: str) -> str:
     return m.group(1).strip().lower() if m else ''
 
 
-# ── 共享知识库（main 分支）───────────────────────────────────────────────
+# ── 共享知识库（独立知识库仓的 main 分支）─────────────────────────────────
 
-KNOWLEDGE_PATH = "docs/ci-failure-patterns.md"
+# 知识库单独成仓：CI 修复组件的失败模式沉淀写到这里，由 KB_TOKEN 授权。
+# 未配置时回退到本仓，便于单测与首次接入。
+KNOWLEDGE_REPO = os.environ.get(
+    'KB_REPO', 'cosdt/openeuler-docker-images-KonwledgeBase'
+)
+KNOWLEDGE_PATH = "failure-patterns/ci-failure-patterns.md"
+
+
+def _knowledge_repo() -> str:
+    """知识库仓；显式关闭（KB_REPO=off）时回退本仓。"""
+    value = (KNOWLEDGE_REPO or '').strip()
+    if value.lower() in ('off', 'none', 'local'):
+        return _repo()
+    return value
+
+
+def _knowledge_token() -> str:
+    """知识库写权限专用 token，回退到通用 token。"""
+    return (os.environ.get('KB_TOKEN') or '').strip() or _token()
 
 KNOWLEDGE_HEADER = """\
 # CI 失败模式知识库
@@ -211,8 +242,8 @@ KNOWLEDGE_HEADER = """\
 
 
 def read_knowledge() -> str:
-    """从 main 分支读取知识库。"""
-    return read_file(KNOWLEDGE_PATH, branch=MAIN_BRANCH)
+    """从知识库仓的 main 分支读取失败模式知识库。"""
+    return read_file(KNOWLEDGE_PATH, branch=MAIN_BRANCH, repo=_knowledge_repo())
 
 
 def _extract_field(text: str, field: str) -> str:
@@ -367,4 +398,5 @@ def append_pattern(pr_number: int, repo: str, analysis: str, fix_summary: str) -
         updated,
         f'knowledge: add pattern from {repo} PR #{pr_number}',
         branch=MAIN_BRANCH,
+        repo=_knowledge_repo(),
     )

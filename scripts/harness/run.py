@@ -528,7 +528,13 @@ def _build_fixer_prompt(
     fixer_md = _load_agent_prompt("code-fixer")
     knowledge = ""
     try:
-        document = (PROJECT_ROOT / "docs" / "failure-patterns.yml").read_text()
+        base = os.environ.get("KB_DIR", "").strip()
+        path = (
+            Path(base) / "failure-patterns" / "failure-patterns.yml"
+            if base
+            else PROJECT_ROOT / "docs" / "failure-patterns.yml"
+        )
+        document = path.read_text()
         knowledge = render_knowledge(document, {"logs": logs})
     except (OSError, UnicodeError, FailureKnowledgeError):
         pass

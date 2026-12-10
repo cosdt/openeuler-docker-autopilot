@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""把 Agent 总结的 app note 写回本仓 ``config/app-notes/<app>.md`` 并开 PR。
+"""把 Agent 总结的 app note 写回知识库仓 ``app-notes/<app>.md`` 并开 PR。
 
 每次升级 / 审计 / 修复只更新该版本对应的自动沉淀章节，人工内容与 YAML
 front matter 保持不变。分支按应用隔离（``auto/app-note/<app>``），避免并发
 任务互相覆盖；branch 已存在时在其最新提交上继续追加。
+
+``--repo`` 指向知识库仓（默认 ``cosdt/openeuler-docker-images-KonwledgeBase``），
+``--workspace`` 是知识库的检出目录。
 """
 
 from __future__ import annotations
@@ -27,10 +30,47 @@ from scripts.lib import app_notes  # noqa: E402
 
 _API_ROOT = "https://api.github.com"
 _REDACT_RE = re.compile(r"(https?://)[^@\s]+@", re.IGNORECASE)
+# 组织/仓库关掉 "Allow GitHub Actions to create and approve pull requests" 后，
+# 无论 workflow 声明了什么 permissions，`github.token` 都只能读 PR。
+_PERMISSION_DENIED = "not permitted to create or approve pull requests"
+
+
+class PullRequestPermissionError(RuntimeError):
+    """当前 token 没有创建 PR 的权限（Actions 建 PR 被组织/仓库策略禁用）。"""
 
 
 def _redact(text: str) -> str:
     return _REDACT_RE.sub(r"\1***@", str(text))
+
+
+def report_missing_pr_permission(
+    detail: str, *, target: str = "", repo: str = "", base: str = ""
+) -> None:
+    """降级告警：分支已推送但 PR 建不了，写日志与 job summary 后继续。"""
+    lines = [
+        "⚠️ 无法创建 PR：GitHub Actions 被禁止创建 PR"
+        f"（{detail.strip() or 'pull-requests: write 被组织策略覆盖'}）。",
+    ]
+    if target:
+        lines.append(f"改动仍保留在分支 `{target}`，可手动建 PR。")
+    if target and repo and base:
+        lines.append(
+            "一键建 PR："
+            f"https://github.com/{repo}/compare/{base}...{target}?expand=1"
+        )
+    lines.append(
+        "修复：组织/仓库 Settings → Actions → General 勾选 "
+        '"Allow GitHub Actions to create and approve pull requests"。'
+    )
+    message = "\n".join(lines)
+    print(message, file=sys.stderr)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY", "")
+    if summary:
+        try:
+            with open(summary, "a", encoding="utf-8") as handle:
+                handle.write("### ⚠️ 未创建 PR\n\n" + message + "\n")
+        except OSError:
+            pass
 
 
 def _git(workspace: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -102,7 +142,9 @@ def _open_pr(
     )
     if status in (200, 201) and isinstance(payload, dict):
         return str(payload.get("html_url") or "")
-    message = payload.get("message") if isinstance(payload, dict) else payload
+    message = str(payload.get("message") if isinstance(payload, dict) else payload)
+    if status == 403 and _PERMISSION_DENIED in message.lower():
+        raise PullRequestPermissionError(message)
     raise SystemExit(f"failed to open notes PR ({status}): {message}")
 
 
@@ -127,30 +169,39 @@ def publish(
         "origin",
         f"+refs/heads/{base}:{base_ref}",
     )
-    branch_ref = f"refs/remotes/origin/{branch}"
-    _git(
-        workspace,
-        "fetch",
-        "--no-tags",
-        "--depth=1",
-        "origin",
-        f"+refs/heads/{branch}:{branch_ref}",
-        check=False,
+    direct = os.environ.get("KB_DIRECT_PUSH", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
     )
-    exists = _git(
-        workspace, "rev-parse", "--verify", "--quiet", branch_ref, check=False
-    ).returncode == 0
-    start = branch_ref if exists else base_ref
-    _git(workspace, "checkout", "-B", branch, start)
+    branch_ref = f"refs/remotes/origin/{branch}"
+    if direct:
+        # 直推 base：必须以最新 base 为起点，否则会覆盖别人已合入的提交。
+        _git(workspace, "checkout", "-B", branch, base_ref)
+    else:
+        _git(
+            workspace,
+            "fetch",
+            "--no-tags",
+            "--depth=1",
+            "origin",
+            f"+refs/heads/{branch}:{branch_ref}",
+            check=False,
+        )
+        exists = _git(
+            workspace, "rev-parse", "--verify", "--quiet", branch_ref, check=False
+        ).returncode == 0
+        start = branch_ref if exists else base_ref
+        _git(workspace, "checkout", "-B", branch, start)
 
-    relative = f"config/app-notes/{app}.md"
+    relative = f"app-notes/{app}.md"
     try:
         written = app_notes.write_auto_note(
             app=app,
             version=version,
             os_version=os_version,
             note=note,
-            notes_dir=workspace / "config" / "app-notes",
+            notes_dir=workspace / "app-notes",
         )
     except ValueError as error:
         raise SystemExit(f"invalid app note for {app}: {error}") from error
@@ -172,6 +223,10 @@ def publish(
         "-m",
         f"docs(app-notes): update {app} for {version}",
     )
+    # 直推模式：知识库仓没有分支保护，用 PAT 直接推到 base，省掉 PR 往返。
+    if direct:
+        _git(workspace, "push", "origin", f"+HEAD:refs/heads/{base}")
+        return ""
     _git(workspace, "push", "origin", f"+refs/heads/{branch}:refs/heads/{branch}")
 
     run_url = os.environ.get("RUN_URL", "")
@@ -184,14 +239,21 @@ def publish(
     ]
     if run_url:
         body_lines.append(f"- 来源运行：{run_url}")
-    return _open_pr(
-        repo=repo,
-        token=token,
-        branch=branch,
-        base=base,
-        title=f"docs(app-notes): update {app} for {version}",
-        body="\n".join(body_lines) + "\n",
-    )
+    try:
+        return _open_pr(
+            repo=repo,
+            token=token,
+            branch=branch,
+            base=base,
+            title=f"docs(app-notes): update {app} for {version}",
+            body="\n".join(body_lines) + "\n",
+        )
+    except PullRequestPermissionError as error:
+        # 分支已推送成功：PR 建不了只降级告警，note 不丢，人工补 PR 即可。
+        report_missing_pr_permission(
+            str(error), target=branch, repo=repo, base=base
+        )
+        return ""
 
 
 def main() -> int:
@@ -209,12 +271,22 @@ def main() -> int:
         "--workspace",
         type=Path,
         default=Path(os.environ.get("GITHUB_WORKSPACE", ".")),
-        help="本仓 checkout 目录（默认 GITHUB_WORKSPACE）",
+        help="知识库的检出目录（默认 GITHUB_WORKSPACE）",
     )
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get(
+            "KB_REPO", "cosdt/openeuler-docker-images-KonwledgeBase"
+        ),
+        help="知识库仓 owner/repo",
+    )
     parser.add_argument("--base", default=os.environ.get("GITHUB_DEFAULT_BRANCH", "main"))
     parser.add_argument("--branch", default="")
-    parser.add_argument("--token", default=os.environ.get("GITHUB_TOKEN", ""))
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("KB_TOKEN") or os.environ.get("GITHUB_TOKEN", ""),
+        help="知识库仓写权限 token（KB_TOKEN 优先）",
+    )
     args = parser.parse_args()
 
     try:
@@ -238,8 +310,19 @@ def main() -> int:
     if not (app and version and os_version):
         raise SystemExit("app, version and os_version are required")
 
-    if not args.repo or not args.token:
-        raise SystemExit("--repo and GITHUB_TOKEN are required to publish app notes")
+    direct = os.environ.get("KB_DIRECT_PUSH", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    if not args.repo:
+        raise SystemExit("--repo is required to publish app notes")
+    # 直推只依赖 git 凭据，不需要 API token；开 PR 才需要。
+    if not direct and not args.token:
+        raise SystemExit(
+            "--token (or KB_TOKEN/GITHUB_TOKEN) is required to open a PR; "
+            "set KB_DIRECT_PUSH=true to push directly instead"
+        )
 
     branch = args.branch.strip() or f"auto/app-note/{app}"
     pr_url = publish(

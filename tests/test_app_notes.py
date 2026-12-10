@@ -1,4 +1,4 @@
-﻿"""每个应用的升级注意点文档（config/app-notes）单测。"""
+"""每个应用的升级注意点文档（知识库 app-notes）单测。"""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class AppNotesTest(unittest.TestCase):
                 "构建很慢。\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(app_notes, "NOTES_DIR", notes_dir):
+            with mock.patch.object(app_notes, "_notes_dir", return_value=notes_dir):
                 notes = app_notes.load("demo")
                 rendered = app_notes.render_prompt(notes)
 
@@ -42,14 +42,14 @@ class AppNotesTest(unittest.TestCase):
         self.assertEqual(notes.prepare_timeout_minutes, 360)
         self.assertNotIn("build_timeout_minutes", notes.body)
         self.assertIn("构建很慢", rendered)
-        self.assertIn("config/app-notes/demo.md", rendered)
+        self.assertIn("app-notes/demo.md", rendered)
         self.assertEqual(app_notes.generate_timeout_seconds(notes), 7200)
 
     def test_document_without_front_matter_is_still_rendered(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             notes_dir = Path(tmp)
             (notes_dir / "plain.md").write_text("# 标题\n正文\n", encoding="utf-8")
-            with mock.patch.object(app_notes, "NOTES_DIR", notes_dir):
+            with mock.patch.object(app_notes, "_notes_dir", return_value=notes_dir):
                 notes = app_notes.load("plain")
 
         assert notes is not None
@@ -58,6 +58,9 @@ class AppNotesTest(unittest.TestCase):
         self.assertIn("正文", app_notes.render_prompt(notes))
 
     def test_real_milvus_note_extends_the_build_budget(self) -> None:
+        # 真实的 milvus 笔记在知识库仓；未检出时跳过而不是失败。
+        if not app_notes.notes_path("milvus").is_file():
+            self.skipTest("knowledge base not checked out")
         notes = app_notes.load("milvus")
         assert notes is not None
         self.assertEqual(notes.build_timeout_minutes, 300)
@@ -140,6 +143,32 @@ class AppNotesTest(unittest.TestCase):
         self.assertIn("修正后的经验", second)
         self.assertNotIn("第一版经验", second)
         self.assertIn("人工补充：构建机需要额外 20G 磁盘。", second)
+
+    def test_merge_auto_note_strips_a_utf8_bom_from_the_note(self) -> None:
+        # Agent 输出可能带 BOM；不能把它当正文写进知识库。
+        merged = app_notes.merge_auto_note(
+            "# demo\n",
+            version="2.17.0",
+            os_version="24.03-lts-sp4",
+            note="\ufeff构建约 40 分钟。",
+        )
+
+        self.assertNotIn("\ufeff", merged)
+        self.assertIn("构建约 40 分钟。", merged)
+
+    def test_load_tolerates_a_file_that_starts_with_a_bom(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            notes_dir = Path(tmp)
+            (notes_dir / "bom.md").write_text(
+                "\ufeff---\nbuild_timeout_minutes: 120\n---\n# bom\n正文\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(app_notes, "_notes_dir", return_value=notes_dir):
+                notes = app_notes.load("bom")
+
+        assert notes is not None
+        self.assertEqual(notes.build_timeout_minutes, 120)
+        self.assertIn("正文", notes.body)
 
     def test_merge_auto_note_rejects_front_matter(self) -> None:
         with self.assertRaises(ValueError):

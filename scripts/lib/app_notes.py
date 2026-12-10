@@ -1,20 +1,44 @@
-"""每个应用的升级注意点文档（``config/app-notes/<app>.md``）。
+"""每个应用的升级注意点文档（``<KB>/app-notes/<app>.md``）。
 
 Agent 在生成、修复、审计前读取对应文档，把正文注入提示；文档的 YAML front
 matter 还可以覆盖该应用的构建预算。文档包含人工沉淀的经验和按版本隔离的
 「自动沉淀」章节（Agent 总结后由流水线写回）；与固定 tag 的上游源码冲突时，
 仍以上游源码为准。
+
+知识库是独立仓库 ``cosdt/openeuler-docker-images-KonwledgeBase``，workflow 检出到
+``KB_DIR``（默认 ``<workspace>/knowledge-base``）。``KB_APP_NOTES_DIR`` 可覆盖
+app-notes 目录本身，用于本地测试。
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-NOTES_DIR = PROJECT_ROOT / "config" / "app-notes"
+
+
+def _notes_dir() -> Path:
+    """知识库 app-notes 目录。
+
+    ``KB_APP_NOTES_DIR`` 直接指定目录（本地测试/一次性脚本）；
+    否则用 ``KB_DIR``（workflow 检出的知识库）下的 ``app-notes``。
+    """
+    explicit = os.environ.get("KB_APP_NOTES_DIR", "").strip()
+    if explicit:
+        return Path(explicit)
+    base = os.environ.get("KB_DIR", "").strip()
+    if base:
+        return Path(base) / "app-notes"
+    # 知识库未检出时退回旧位置，保证单测与离线脚本仍可运行；
+    # workflow 一定会设置 KB_DIR，运行时不会走到这里。
+    return PROJECT_ROOT / "config" / "app-notes"
+
+
+NOTES_DIR = _notes_dir()
 
 # 与 workflow 输入默认值保持一致（prepare 240 / validate 180 / agent 90）。
 DEFAULT_GENERATE_TIMEOUT_MINUTES = 90
@@ -35,7 +59,8 @@ class AppNotes:
 
 
 def notes_path(app: str) -> Path:
-    return NOTES_DIR / f"{app}.md"
+    # 惰性求值：同一进程内 workflow 才设置 KB_DIR 也能生效。
+    return _notes_dir() / f"{app}.md"
 
 
 def _timeout(meta: dict, key: str) -> int | None:
@@ -70,7 +95,8 @@ def load(app: str) -> AppNotes | None:
     if not path.is_file():
         return None
     try:
-        text = path.read_text(encoding="utf-8")
+        # utf-8-sig：容忍带 BOM 的文件，否则首行 "---" 匹配失败会丢 front matter。
+        text = path.read_text(encoding="utf-8-sig")
     except OSError:
         return None
     meta, body = _split_front_matter(text)
@@ -101,7 +127,7 @@ def render_prompt(notes: AppNotes | None) -> str:
         return ""
     return (
         "\n\n## App upgrade notes\n\n"
-        f"来源 `config/app-notes/{notes.app}.md`，是本应用历次升级沉淀的经验"
+        f"来源知识库 `app-notes/{notes.app}.md`，是本应用历次升级沉淀的经验"
         "（构建耗时、已知坑、必要步骤）。优先遵守；与固定 tag 的上游源码冲突时"
         "以上游源码为准，并把差异写进 `assumptions`。\n\n"
         + notes.body.rstrip()
@@ -138,7 +164,7 @@ def merge_auto_note(
     同一 ``version/os_version`` 的自动章节会原地替换，避免每次重跑都追加重复
     内容；人工正文与 YAML front matter 始终原样保留。
     """
-    body = str(note or "").strip()
+    body = str(note or "").lstrip("\ufeff").strip()
     if not body:
         return text
     if body.startswith("---"):
@@ -172,7 +198,7 @@ def merge_auto_note(
 
 def save_note_text(path: Path | None, note: str) -> Path | None:
     """把 Agent 返回的原始 note 暂存到文件，供发布步骤合并；空 note 不落盘。"""
-    body = str(note or "").strip()
+    body = str(note or "").lstrip("\ufeff").strip()
     if path is None or not body:
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,8 +214,8 @@ def write_auto_note(
     note: str,
     notes_dir: Path | None = None,
 ) -> Path | None:
-    """写入 ``config/app-notes/<app>.md``；内容无变化时返回 ``None``。"""
-    path = (notes_dir or NOTES_DIR) / f"{app}.md"
+    """写入 ``app-notes/<app>.md``（知识库检出目录）；内容无变化时返回 ``None``。"""
+    path = (notes_dir or _notes_dir()) / f"{app}.md"
     existing = ""
     if path.is_file():
         try:

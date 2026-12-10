@@ -163,7 +163,7 @@ class PlanDispatchesTest(unittest.TestCase):
                         "source_url": "https://github.com/example/demo",
                     }
                 ],
-                repo="opensourceways/openeuler-docker-autopilot",
+                repo="cosdt/openeuler-docker-autopilot",
                 ref="main",
                 token="token",
             )
@@ -200,6 +200,41 @@ class PublishManifestTest(unittest.TestCase):
 
         self.assertTrue(open_pr.call_args.kwargs["draft"])
         self.assertIn("draft", open_pr.call_args.kwargs["body"])
+
+    def test_permission_denied_keeps_the_pushed_branch_and_does_not_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apps = root / "upgrade-apps.yml"
+            _write_apps(apps)
+            with mock.patch.object(
+                conda_image_fallback, "_git"
+            ), mock.patch.object(
+                conda_image_fallback,
+                "_open_pr",
+                side_effect=conda_image_fallback.PullRequestPermissionError(
+                    "GitHub Actions is not permitted to create or approve "
+                    "pull requests."
+                ),
+            ), mock.patch.object(
+                conda_image_fallback, "report_missing_pr_permission"
+            ) as warn:
+                url = conda_image_fallback.publish_manifest(
+                    workspace=root,
+                    apps_file=apps,
+                    repo="owner/repo",
+                    token="token",
+                    base="main",
+                    branch="auto/conda-fallback/1-1",
+                    run_url="",
+                )
+
+        self.assertEqual(url, "")
+        warn.assert_called_once()
+        self.assertEqual(
+            warn.call_args.kwargs["target"], "auto/conda-fallback/1-1"
+        )
+        self.assertEqual(warn.call_args.kwargs["repo"], "owner/repo")
+        self.assertEqual(warn.call_args.kwargs["base"], "main")
 
 
 class RunTest(unittest.TestCase):

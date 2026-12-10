@@ -3,7 +3,25 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-KNOWLEDGE = ROOT / "docs" / "failure-patterns.yml"
+
+
+def _knowledge_path() -> Path:
+    """结构化知识库位置：知识库检出目录优先，回退本仓旧路径。"""
+    import os
+
+    base = os.environ.get("KB_DIR", "").strip()
+    if base:
+        return Path(base) / "failure-patterns" / "failure-patterns.yml"
+    return ROOT / "docs" / "failure-patterns.yml"
+
+
+KNOWLEDGE = _knowledge_path()
+
+
+def _require_knowledge() -> Path:
+    if not KNOWLEDGE.is_file():
+        pytest.skip("knowledge base not checked out")
+    return KNOWLEDGE
 
 _DOCUMENT = """\
 schema_version: 1
@@ -125,7 +143,7 @@ def test_renders_a_miss_without_expanding_sections():
 def test_shipped_knowledge_is_small_verified_and_application_neutral():
     from scripts.lib.failure_knowledge import parse_patterns, select_patterns
 
-    document = KNOWLEDGE.read_text()
+    document = _require_knowledge().read_text()
     patterns = parse_patterns(document)
 
     assert {pattern.id for pattern in patterns} == {
@@ -209,7 +227,7 @@ def test_shipped_protocol_pattern_ignores_generic_native_failure_structure(
 ):
     from scripts.lib.failure_knowledge import parse_patterns, select_patterns
 
-    patterns = parse_patterns(KNOWLEDGE.read_text())
+    patterns = parse_patterns(_require_knowledge().read_text())
     evidence = {
         "kind": "native_validation_failure",
         "architectures": {
@@ -241,7 +259,7 @@ def test_shipped_protocol_pattern_ignores_generic_native_failure_structure(
 def test_shipped_knowledge_uses_the_native_runtime_stage_only():
     from scripts.lib.failure_knowledge import parse_patterns
 
-    document = KNOWLEDGE.read_text()
+    document = _require_knowledge().read_text()
     patterns = parse_patterns(document)
 
     assert any(

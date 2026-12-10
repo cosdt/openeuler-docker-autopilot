@@ -14,7 +14,8 @@
 重放 → 双架构原生构建与功能测试，通过后才交付 PR，保证 Dockerfile 可构建。
 
 输入: --fallbacks / --fallbacks-json、--apps-file、--classified-out
-环境: AI_API_KEY/DEEPSEEK_API_KEY、OPENCODE_BIN；--publish 需要 GITHUB_TOKEN
+环境: AI_API_KEY/DEEPSEEK_API_KEY、OPENCODE_BIN；--publish 需要 GITHUB_TOKEN。
+组织禁用 Actions 建 PR 时只告警不失败：分支照样推上去，等人工补 PR。
 输出: --classified-out 写 dispatch 列表；--publish 时更新清单并开 PR
 """
 
@@ -33,7 +34,12 @@ from pathlib import Path
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 sys.path.insert(0, PROJECT_ROOT)
 
-from scripts.harness.publish_app_note import _api, _open_pr  # noqa: E402
+from scripts.harness.publish_app_note import (  # noqa: E402
+    PullRequestPermissionError,
+    _api,
+    _open_pr,
+    report_missing_pr_permission,
+)
 from scripts.harness.upgrade_scan import load_apps  # noqa: E402
 from scripts.lib import ai_provider  # noqa: E402
 from scripts.lib.agent_runtime import run_agent  # noqa: E402
@@ -353,16 +359,23 @@ def publish_manifest(
     ]
     if run_url:
         body.append(f"- 来源运行：{run_url}")
-    return _open_pr(
-        repo=repo,
-        token=token,
-        branch=branch,
-        base=base,
-        title="chore(upgrade-apps): add conda fallback image targets",
-        body="\n".join(body) + "\n",
-        # 清单要在对应镜像入库后才生效，因此先开 draft，等场景一交付后再转正式。
-        draft=True,
-    )
+    try:
+        return _open_pr(
+            repo=repo,
+            token=token,
+            branch=branch,
+            base=base,
+            title="chore(upgrade-apps): add conda fallback image targets",
+            body="\n".join(body) + "\n",
+            # 清单要在对应镜像入库后才生效，因此先开 draft，等场景一交付后再转正式。
+            draft=True,
+        )
+    except PullRequestPermissionError as error:
+        # 镜像已 dispatch、分支已推送；建不了 PR 只降级告警，不判失败。
+        report_missing_pr_permission(
+            str(error), target=branch, repo=repo, base=base
+        )
+        return ""
 
 
 def run(

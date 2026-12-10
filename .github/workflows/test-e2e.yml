@@ -38,6 +38,15 @@ jobs:
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 单测要读知识库（app-notes / 失败模式）；本仓已不再保存这些文件。
+      - name: Clone knowledge base
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://x-access-token:${{ secrets.KB_TOKEN || github.token }}@github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          destination: knowledge-base
+          depth: "1"
+
       - name: Check prerequisites
         run: |
           echo "::group::Python version"
@@ -68,6 +77,8 @@ jobs:
         run: pip install pyyaml pytest
 
       - name: Run unit tests
+        env:
+          KB_DIR: ${{ github.workspace }}/knowledge-base
         run: python3 -m pytest tests/ -v
 
   test-deterministic:

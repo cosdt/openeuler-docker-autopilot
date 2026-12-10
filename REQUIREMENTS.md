@@ -48,7 +48,7 @@ openEuler社区有如下两种分类：
 2. 修复不依赖文本盲改：在自托管 Runner 的容器内逐条执行 Dockerfile 指令、失败即修，跑通后反推 Dockerfile 并用 `docker build` 验证；
 3. 反推出的 Dockerfile 回到 arm64 做确定性复验，再以最小 diff 落回源码，提交或复用 Fix PR；
 4. Fix PR 的 CI 若再次失败，自动追加 commit 重试（最多 6 次），超限关闭 Fix PR 并通知人工介入；
-5. 每次修复通过 CI 后，把失败模式沉淀进知识库（`docs/ci-failure-patterns.md`），供后续诊断参考。
+5. 每次修复通过 CI 后，把失败模式沉淀进知识库（`cosdt/openeuler-docker-images-KonwledgeBase` 的 `failure-patterns/ci-failure-patterns.md`），供后续诊断参考。
 
 实现移植自 [docker-images-workflow](https://github.com/FdeCad/docker-images-workflow)，仅适配本仓的 Runner 标签、锁定工具链与凭据约定。组件只保留手动 / 显式 dispatch 入口，不再自动轮询（`config/watchlist.json` 的 `enabled` 默认关闭）。
 
@@ -119,9 +119,9 @@ openEuler社区有如下两种分类：
 
 3. 一些实验过的 agent 角色：
 
-- Image Creator : https://github.com/opensourceways/openeuler-docker-autopilot/blob/main/.github/agents/image-creator.md
-- Dockerfile Fixer : https://github.com/opensourceways/openeuler-docker-autopilot/blob/main/.github/agents/code-fixer.md
-- Failure Analyst : https://github.com/opensourceways/openeuler-docker-autopilot/blob/main/.github/agents/ci-failure-analyst.md
+- Image Creator : https://github.com/cosdt/openeuler-docker-autopilot/blob/main/.github/agents/image-creator.md
+- Dockerfile Fixer : https://github.com/cosdt/openeuler-docker-autopilot/blob/main/.github/agents/code-fixer.md
+- Failure Analyst : https://github.com/cosdt/openeuler-docker-autopilot/blob/main/.github/agents/ci-failure-analyst.md
 - 测试用例生成器：https://github.com/Tian-Fantasea/OPENEULER-DOCKER-AUTOPILOT/blob/main/.github/agents/image-tester.md
 
 4. Gitcode API 文档：https://docs.gitcode.com/docs/apis/

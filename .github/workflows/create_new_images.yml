@@ -81,6 +81,9 @@ permissions:
 env:
   PYTHONUNBUFFERED: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # 知识库独立成仓：生成阶段的故障模式提示从检出目录读取。
+  KB_DIR: ${{ github.workspace }}/knowledge-base
+  KB_REPO: ${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}
 
 # TODO(production-duplicate-pr-guard): scenario one keeps its explicit
 # test-mode fork delivery and therefore does not enable the production
@@ -110,6 +113,14 @@ jobs:
         with:
           arch: x86_64
           preflight: "true"
+
+      # 知识库独立成仓；生成与修复阶段要读 app-notes 与故障模式。
+      - name: Clone knowledge base
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://x-access-token:${{ secrets.KB_TOKEN || github.token }}@github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          destination: knowledge-base
+          depth: "1"
 
       - name: Normalize TaskSpec
         env:
