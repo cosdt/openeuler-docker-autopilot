@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UPGRADE = ROOT / '.github' / 'workflows' / 'upgrade_upstream_versions.yml'
 APP = ROOT / '.github' / 'workflows' / '_upgrade_app.yml'
 AUDIT = ROOT / '.github' / 'workflows' / '_audit_app.yml'
+ACTIONS = ROOT / '.github' / 'actions'
 REPAIR = ROOT / '.github' / 'workflows' / 'repair_upgrade.yml'
 CONDA = ROOT / '.github' / 'workflows' / 'conda_ecopkgs_pr.yml'
 
@@ -286,6 +287,38 @@ def test_workflow_clones_retry_transient_network_failures():
         text = path.read_text(encoding='utf-8')
         assert 'git clone' not in text
         assert './.github/actions/clone-retry' in text
+
+
+def test_knowledge_base_clone_is_optional_and_tolerates_a_missing_repo():
+    """KB 仓是 private：没配 KB_TOKEN 时 github.token 会报 Repository not found。
+
+    知识库只是提示输入，拿不到不能把整轮升级判失败，所以每个检出点都必须
+    带 optional: "true"，由 action 降级为告警。
+    """
+    import yaml
+
+    seen = 0
+    for path in (UPGRADE, APP, AUDIT):
+        text = path.read_text(encoding='utf-8')
+        if 'Clone knowledge base' not in text:
+            continue
+        document = yaml.safe_load(text)
+        for job in document['jobs'].values():
+            for step in job.get('steps') or []:
+                if step.get('name') != 'Clone knowledge base':
+                    continue
+                seen += 1
+                with_ = step.get('with') or {}
+                assert with_.get('optional') == 'true', path
+                assert with_.get('destination') == 'knowledge-base'
+
+    assert seen >= 3
+
+    action = yaml.safe_load((ACTIONS / 'clone-retry' / 'action.yml').read_text(encoding='utf-8'))
+    assert 'optional' in action['inputs']
+    script = action['runs']['steps'][0]['run']
+    assert 'Repository not found' in script
+    assert 'CLONE_OPTIONAL' in script
 
 
 def test_no_legacy_runner_or_legacy_scripts_are_referenced():

@@ -143,6 +143,7 @@ jobs:
           url: "https://x-access-token:${{ secrets.KB_TOKEN || github.token }}@github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
           destination: knowledge-base
           depth: "1"
+          optional: "true"
 
       - name: Audit, fix and push branch
         id: fix

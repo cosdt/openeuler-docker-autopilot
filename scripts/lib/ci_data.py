@@ -14,6 +14,7 @@ ci-data 分支读写工具
 
 import os
 import re
+import sys
 import time
 import base64
 import requests
@@ -94,7 +95,9 @@ def read_file(path: str, branch: str = CI_FIX_BRANCH, repo: str = '') -> str:
         'Accept': 'application/vnd.github.v3+json',
     }
     resp = _retry(lambda: requests.get(url, headers=headers, params={'ref': branch}, timeout=30))
-    if resp.status_code == 404:
+    # 403：知识库仓 private 且没有可用 token。它与「文件不存在」一样是
+    # 可选输入缺失，返回空串让调用方降级，而不是把整个阶段弄挂。
+    if resp.status_code in (403, 404):
         return ''
     resp.raise_for_status()
     return base64.b64decode(resp.json()['content']).decode('utf-8')
@@ -393,10 +396,16 @@ def append_pattern(pr_number: int, repo: str, analysis: str, fix_summary: str) -
         updated = _append_new_pattern(existing, pr_number, title, new_keywords,
                                       root_cause, fix_desc, case_line)
 
-    write_file(
-        KNOWLEDGE_PATH,
-        updated,
-        f'knowledge: add pattern from {repo} PR #{pr_number}',
-        branch=MAIN_BRANCH,
-        repo=_knowledge_repo(),
-    )
+    try:
+        write_file(
+            KNOWLEDGE_PATH,
+            updated,
+            f'knowledge: add pattern from {repo} PR #{pr_number}',
+            branch=MAIN_BRANCH,
+            repo=_knowledge_repo(),
+        )
+    except requests.HTTPError as error:
+        # 写知识库失败（多为 private 仓无 token）不该让修复链路失败：
+        # 诊断与修复本身已经完成，只是这一次的模式没沉淀下去。
+        status = getattr(error.response, 'status_code', '?')
+        print(f'[knowledge] cannot append pattern ({status}): {error}', file=sys.stderr)

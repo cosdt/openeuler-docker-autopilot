@@ -46,6 +46,8 @@ jobs:
           url: "https://x-access-token:${{ secrets.KB_TOKEN || github.token }}@github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
           destination: knowledge-base
           depth: "1"
+          # 知识库是可选输入：KB 仓 private，未配 KB_TOKEN 时拿不到也不能让整轮失败。
+          optional: "true"
 
       - name: Check prerequisites
         run: |

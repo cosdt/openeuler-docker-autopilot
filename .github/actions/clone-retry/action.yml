@@ -18,6 +18,13 @@ inputs:
     description: "Shallow clone depth; empty keeps the full history"
     required: false
     default: ""
+  optional:
+    description: >-
+      When true, a repository the token cannot see (private repo without a
+      credential) and exhausted retries both end as a warning instead of
+      failing the job. Use for advisory inputs such as the knowledge base.
+    required: false
+    default: "false"
   attempts:
     description: "Total clone attempts before giving up"
     required: false
@@ -34,6 +41,7 @@ runs:
         CLONE_BRANCH: ${{ inputs.branch }}
         CLONE_DEPTH: ${{ inputs.depth }}
         CLONE_ATTEMPTS: ${{ inputs.attempts }}
+        CLONE_OPTIONAL: ${{ inputs.optional }}
       run: |
         args=()
         if [ -n "${CLONE_BRANCH}" ]; then
@@ -46,10 +54,27 @@ runs:
           # 失败尝试会留下半成品目录，重试前必须清掉，否则 git 直接报
           # "destination path already exists"。
           rm -rf -- "${CLONE_DEST}"
-          if git clone "${args[@]}" "${CLONE_URL}" "${CLONE_DEST}"; then
+          log="$(mktemp)"
+          if git clone "${args[@]}" "${CLONE_URL}" "${CLONE_DEST}" 2>&1 | tee "${log}"; then
+            rm -f "${log}"
             exit 0
           fi
+          # 仓库不存在 / token 无权限时重试没有意义，只会白等 3 次。
+          if grep -qE 'Repository not found|could not read Username|Authentication failed|Permission denied' "${log}"; then
+            rm -f "${log}"
+            if [ "${CLONE_OPTIONAL}" = "true" ]; then
+              echo "::warning::cannot access ${CLONE_DEST} (repository not found or no permission); continuing without it" >&2
+              exit 0
+            fi
+            echo "::error::cannot access ${CLONE_DEST}: repository not found or the token lacks permission" >&2
+            exit 1
+          fi
+          rm -f "${log}"
           if [ "${attempt}" -eq "${CLONE_ATTEMPTS}" ]; then
+            if [ "${CLONE_OPTIONAL}" = "true" ]; then
+              echo "::warning::git clone failed after ${CLONE_ATTEMPTS} attempts; continuing without ${CLONE_DEST}" >&2
+              exit 0
+            fi
             echo "::error::git clone failed after ${CLONE_ATTEMPTS} attempts" >&2
             exit 1
           fi
