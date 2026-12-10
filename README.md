@@ -271,7 +271,7 @@ failure-patterns/failure-patterns.yml   机器可读的 verified 模式（注入
 |----------|------|
 | `KB_DIR` | 知识库检出目录（workflow 默认为 `${GITHUB_WORKSPACE}/knowledge-base`） |
 | `KB_REPO` | 知识库仓 `owner/repo`；设 `off` 可让 CI 修复组件回退到本仓 |
-| `KB_TOKEN` | **写入**知识库用的 token（读不需要：KB 仓是公开的） |
+| `KB_TOKEN` | **写入**知识库用的 token（读不需要：KB 仓是公开的）。用 **classic PAT + `repo` scope**：组织成员可直接生成，无需 owner 审批；fine-grained PAT 要 owner 批准才能选中组织仓库 |
 | `KB_DIRECT_PUSH` | 设为 `true` 时 app note **直接推** `main`，不开 PR |
 
 知识库仓是**公开仓库**，所以读取走匿名 URL，不需要任何凭据：
@@ -283,6 +283,14 @@ url: "https://github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-Konw
 只有**写回**（app note 直推、失败模式沉淀）需要 `KB_TOKEN`。未配置时：
 读取照常工作，写入降级为告警，不影响流水线结果。检出失败也会降级
 （`clone-retry` 的 `optional: "true"`），应用按默认预算继续跑。
+
+写入 token 的取值顺序是 `KB_TOKEN` → `DISPATCH_TOKEN` → `github.token`，
+两个 `workflow_call` 都显式声明了前两者（未声明的 secret 即使调用方写了
+`secrets: inherit` 也传不进来）。
+
+**为什么建议 classic PAT**：KB 仓属于 `cosdt` 组织，fine-grained PAT 要选中
+组织仓库必须先由 owner 批准请求；普通成员在批准前在下拉列表里看不到它。
+classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要审批。
 
 知识库仓没有分支保护，所以 App note 默认走**直推**：升级/审计结束后把自动沉淀章节
 提交并直接推到 `main`，省掉 PR 往返。若之后给该仓开启分支保护，把 `KB_DIRECT_PUSH`
