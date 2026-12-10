@@ -892,6 +892,7 @@ def build_fix_pr_body(
     findings: list[dict],
     audit_payload: dict,
     fix_payload: dict,
+    run_url: str = "",
 ) -> str:
     lines = [
         f"本 PR 修复 **{context['app']} {context['version']}** 的审计问题，"
@@ -922,11 +923,16 @@ def build_fix_pr_body(
         commands = _test_commands(context["test_scripts"])
         if commands:
             lines.append(f"- 测试实际使用命令：`{commands}`")
-    lines += ["", upstream_evidence.render_markdown(context["evidence"]), ""]
-    lines.append(
+    lines += [
+        "",
         "> 本 PR 由场景二审计链路生成；`doc/image-info.yml` 的 usage "
-        "与功能测试脚本保持一致，Dockerfile 依据看板 tag/commit 与上游源码修复。"
-    )
+        "与功能测试脚本保持一致，Dockerfile 依据看板 tag/commit 与上游源码修复。",
+    ]
+    if run_url:
+        lines += [
+            "",
+            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
+        ]
     return "\n".join(lines)
 
 
@@ -999,6 +1005,7 @@ def open_fix_pr(
     branch: str,
     push_repo: str,
     issue_number: int | None = None,
+    run_url: str = "",
 ) -> str:
     """在修复分支已推送的前提下创建 PR（已存在则复用）。"""
     token = (os.environ.get("GITCODE_TOKEN") or "").strip()
@@ -1046,7 +1053,13 @@ def open_fix_pr(
             f"【自动升级】[kunpeng-install:{install_mode}] "
             f"{context['app']} {context['version']}"
         ),
-        build_fix_pr_body(context, findings, audit_payload, fix_payload),
+        build_fix_pr_body(
+            context,
+            findings,
+            audit_payload,
+            fix_payload,
+            run_url=run_url or os.environ.get("RUN_URL", ""),
+        ),
         token,
         issue_number=issue_number,
     )

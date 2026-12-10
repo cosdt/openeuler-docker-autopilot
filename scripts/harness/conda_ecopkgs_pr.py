@@ -376,6 +376,7 @@ def pr_body(
     with_cases: bool,
     registered: bool = True,
     register_skipped: str = "",
+    run_url: str = "",
 ) -> str:
     arches = "、".join(str(arch) for arch in item.get("arches") or [])
     if registered:
@@ -411,11 +412,12 @@ def pr_body(
         )
     else:
         lines.append("- 本次未改动 `tests/cases.yml`，沿用已有功能测试用例。")
-    lines += [
-        "",
-        "> 本 PR 由 openEuler Docker 自动升级流水线（conda 登记）生成。",
-        "",
-    ]
+    if run_url:
+        lines += [
+            "",
+            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
+        ]
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -431,6 +433,7 @@ def _write_pr(
     dry_run: bool,
     cases_only: bool = False,
     fallbacks: list[dict] | None = None,
+    run_url: str = "",
 ) -> str:
     package = item["package"]
     version = str(item.get("version") or "")
@@ -586,6 +589,7 @@ def _write_pr(
                     with_cases=write_cases,
                     registered=changed,
                     register_skipped=register_skipped,
+                    run_url=run_url,
                 ),
                 token,
             )
@@ -611,6 +615,7 @@ def run(
     dry_run: bool = False,
     cases_only: bool = False,
     fallback_out: Path | None = None,
+    run_url: str = "",
 ) -> int:
     if not dry_run and not token:
         raise SystemExit("GITCODE_TOKEN is required to push and open PRs")
@@ -636,6 +641,7 @@ def run(
                 dry_run=dry_run,
                 cases_only=cases_only,
                 fallbacks=fallbacks,
+                run_url=run_url,
             )
         except Exception as error:
             failed += 1
@@ -672,6 +678,11 @@ def main() -> int:
         type=Path,
         help="渠道缺产物、无法登记版本的包写到这个 JSON，供回退新建 docker 镜像",
     )
+    parser.add_argument(
+        "--run-url",
+        default=os.environ.get("RUN_URL", ""),
+        help="本次 GitHub Actions 运行链接，写入 PR 正文",
+    )
     args = parser.parse_args()
 
     if args.items_file:
@@ -692,6 +703,7 @@ def main() -> int:
         dry_run=args.dry_run,
         cases_only=args.cases_only,
         fallback_out=args.fallback_out,
+        run_url=args.run_url,
     )
 
 

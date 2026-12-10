@@ -239,6 +239,7 @@ class WritePrTest(unittest.TestCase):
         item: dict | None = None,
         agent=None,
         fallbacks: list[dict] | None = None,
+        run_url: str = "",
     ) -> str:
         with contextlib.ExitStack() as stack:
             git = stack.enter_context(
@@ -294,6 +295,7 @@ class WritePrTest(unittest.TestCase):
                 dry_run=False,
                 cases_only=cases_only,
                 fallbacks=fallbacks,
+                run_url=run_url,
             )
         self.git = git
         self.verify = verify
@@ -320,6 +322,21 @@ class WritePrTest(unittest.TestCase):
         body = self.create.call_args.args[4]
         self.assertIn("`conda-forge` 渠道确认", body)
         self.assertIn("tests/cases.yml", body)
+
+    def test_pr_body_links_run_and_drops_generated_footer(self) -> None:
+        run_url = "https://github.com/example/autopilot/actions/runs/1"
+        self._write(run_url=run_url)
+        body = self.create.call_args.args[4]
+
+        self.assertNotIn("自动升级流水线", body)
+        self.assertIn("流水线运行记录", body)
+        self.assertIn(run_url, body)
+
+    def test_pr_body_without_run_url_has_no_run_link(self) -> None:
+        self._write()
+        body = self.create.call_args.args[4]
+
+        self.assertNotIn("流水线运行记录", body)
 
     def test_agent_generated_cases_replace_the_baseline(self) -> None:
         self._write(agent=self._agent_writing(GOOD_CASES))

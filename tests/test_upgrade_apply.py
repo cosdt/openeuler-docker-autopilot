@@ -660,5 +660,47 @@ class UpgradePrTitleTest(unittest.TestCase):
         )
 
 
+class UpgradePrBodyTest(unittest.TestCase):
+    def _item(self) -> dict:
+        return {
+            "app": "grpc",
+            "version": "1.85.4",
+            "domain": "rpc",
+            "os_version": "24.03-LTS-SP4",
+            "evidence": {
+                "source": "gitcode-issue",
+                "repo_url": "https://github.com/grpc/grpc",
+                "version": "1.85.4",
+                "support_level": "L1",
+                "collector": [
+                    {"check_id": "kp.l1.arm_ci", "result": "supported"}
+                ],
+            },
+        }
+
+    def test_body_omits_upstream_evidence_and_links_the_run(self) -> None:
+        from scripts.harness import upgrade_open_pr
+
+        run_url = "https://github.com/example/autopilot/actions/runs/1"
+        body = upgrade_open_pr.build_body(
+            self._item(), "existing", run_url=run_url
+        )
+
+        self.assertNotIn("## 上游证据", body)
+        self.assertNotIn("L3 openEuler", body)
+        self.assertNotIn("kp.l1.arm_ci", body)
+        self.assertIn("本 PR 由场景二（应用自动升级）生成", body)
+        self.assertIn("流水线运行记录", body)
+        self.assertIn(run_url, body)
+
+    def test_body_without_run_url_has_no_run_link(self) -> None:
+        from scripts.harness import upgrade_open_pr
+
+        body = upgrade_open_pr.build_body(self._item(), "existing")
+
+        self.assertNotIn("## 上游证据", body)
+        self.assertNotIn("流水线运行记录", body)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -134,6 +134,7 @@ def test_conda_updates_are_registered_through_the_reusable_workflow():
     assert trigger['workflow_call']['inputs']['items']['required'] is True
     assert trigger['workflow_call']['inputs']['runner_arch']['default'] == 'any'
     assert trigger['workflow_call']['inputs']['cases_only']['default'] == 'false'
+    assert '--run-url' in _squash(conda['jobs']['open-pr']['steps'])
 
     # 版本无法登记的包，用 cases_only 只补 tests/cases.yml
     assert 'conda_case_backfills' in discover['outputs']
@@ -261,6 +262,7 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     assert "needs.validate-aarch64.result == 'success'" in pr_if
     assert 'upgrade_open_pr.py' in _squash(jobs['open-pr']['steps'])
     assert '--issue-number' in _squash(jobs['open-pr']['steps'])
+    assert '--run-url' in _squash(jobs['open-pr']['steps'])
 
     # builder 状态卷不会随 job 释放，run 结束必须显式删除
     for name in ('release-x86_64-builder', 'release-aarch64-builder'):
@@ -546,6 +548,7 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
     assert '--open-pr' in _squash(deliver['steps'])
     assert '--delivery' in _squash(deliver['steps'])
     assert '--issue-number' in _squash(deliver['steps'])
+    assert 'RUN_URL' in _squash(deliver['steps'])
 
     # builder 状态卷不会随 job 释放，run 结束必须显式删除
     for name in ('release-x86_64-builder', 'release-aarch64-builder'):

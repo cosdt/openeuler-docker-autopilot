@@ -107,7 +107,7 @@ _升级应用（matrix，一应用一 PR）
          ↓
   validate-x86_64 ∥ validate-aarch64：原生构建 + 功能测试（证据 artifact）
          ↓ 两个架构都通过
-  open-pr：跨仓 PR（变更说明 + 功能测试状态 + 上游证据）
+  open-pr：跨仓 PR（变更说明 + 功能测试状态 + 本次运行链接）
 ```
 
 PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `_ci_repair.yml`（prepare → 分析 → 3 轮修复 → code-fix），同一 PR 最多 6 个 run，不再有 cron 自动轮询。
@@ -127,7 +127,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | **升级候选发现** | GitCode `【自动升级需求】` Issue 提供目标版本与上游证据，扫描阶段只与目标仓已有目录对比；缺字段 / 已有 open PR 跳过，目标版本目录已存在转审计；手动触发可用清单兜底 |
 | **确定性版本升级** | 复制最新版本目录，Dockerfile 由 AI 依据 Issue 证据与上游源码重新生成（禁止机械替换版本号）；README / `doc/image-info.yml` 更新版本、追加 `meta.yml`；生成内容缺目标版本号即失败交人工 |
 | **目标版本已存在的审计与修复** | 目标版本目录已在目标仓时不跳过：确定性检查版本/tag/meta/测试脚本/image-info，AI 审计后由修复 Agent 更新 Dockerfile 与 doc/image-info.yml，推分支并先过双架构原生校验，通过后再开 PR |
-| **升级证据** | 由触发 Issue 提供证据包（`source=gitcode-issue`，含 L1 证据、`l3_evidence`、`install_candidates`），作为镜像构建、测试生成与 PR 留痕的参考，不参与门禁；手动路径回落最小 `source=manual` 证据 |
+| **升级证据** | 由触发 Issue 提供证据包（`source=gitcode-issue`，含 L1 证据、`l3_evidence`、`install_candidates`），作为镜像构建与测试生成的参考，不参与门禁；PR 正文不展开证据；手动路径回落最小 `source=manual` 证据 |
 | **PR CI 失败修复（手动组件）** | `_ci_repair.yml` 复用原自动修复链路：诊断 → 容器内逐条执行修复 → arm64 复验，同一 PR 最多 6 个 run；入口为手动 / 显式 dispatch，不再自动轮询 |
 | **容器内逐条执行式修复** | 不在文本上盲改：在自托管 Runner 的容器里逐条执行 Dockerfile 指令、失败即修，跑通后反推 Dockerfile 并用 `docker build` 验证 |
 | **精准日志抓取** | 从 PR 评论表格逐行解析 FAILED 行，只取实际失败架构的构建 job 日志、排除 trigger/编排层；日志与 `ci_failed` 状态矛盾时主动标记「证据不足」而不是猜根因 |
@@ -478,7 +478,7 @@ replay-aarch64     同一份 Dockerfile 在 arm64 容器里再完整重放一遍
 validate-x86_64    x86_64 原生构建 + 功能测试（flow.py phase1-native-validate）
 validate-aarch64   aarch64 原生构建 + 功能测试（与 x86 并行）
    ↓ 两者都通过
-open-pr            跨仓 PR：变更说明 + 功能测试状态 + 上游证据
+open-pr            跨仓 PR：变更说明 + 功能测试状态 + 本次运行链接
    ↑
 plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支上修一轮后重新验证
 ```
@@ -542,7 +542,7 @@ clone 目标仓 → 确定性检查 → upgrade_auditor Agent → upgrade_fixer 
 - Issue 正文用两列表格或平铺字段描述证据：`软件名` / `源码仓库` / `软件版本` 必填，`上游支持检查点`、`中游检查点`、`安装候选` 三组可整组省略（表格里写 `（空）`）；旧的 JSON 块仍可识别。字段约束见 [`docs/issue-guide.md`](docs/issue-guide.md)；
 - [`parse_issue.py`](scripts/harness/parse_issue.py) 把表格 / 平铺字段组装成与旧 JSON 等价的结构并校验必填项，要求软件名 / 版本一致；[`upstream_evidence.py`](scripts/lib/upstream_evidence.py) 把它归一化为 `source=gitcode-issue` 的证据包，保留原始字段；
 - [`upgrade_scan.py`](scripts/harness/upgrade_scan.py) 只在应用同名时把该证据写入升级矩阵，其它条目仍回落到 `source=manual`；
-- 证据会出现在 PR 正文、Dockerfile 生成提示与测试生成提示里，**只作参考，不参与门禁**；上游版本是否真实可用，由 AI 生成与双架构构建/功能测试兜底验证。
+- 证据只进入 Dockerfile 生成提示与测试生成提示，**只作参考，不参与门禁**；PR 正文不展开证据，只附本次 GitHub Actions 运行链接。上游版本是否真实可用，由 AI 生成与双架构构建/功能测试兜底验证。
 - `install_candidates` 是候选安装方式，最终由 Agent 按实际 Dockerfile 决定 `install_mode`；升级 PR 标题携带该方式对应的 `[kunpeng-install:<source|binary>]` 标记。
 
 ### 4.6 PR CI 修复组件（手动）
@@ -923,14 +923,14 @@ openeuler-docker-images-workflow/
 
 | 模块 | 职责 |
 |------|------|
-| [`scripts/lib/upstream_evidence.py`](scripts/lib/upstream_evidence.py) | 证据适配与 PR / 提示词渲染：把 Issue 上游证据归一化为 `source=gitcode-issue`（保留 L1 证据、`l3_evidence`、`install_candidates`），也支持手动 `source=manual` 证据，生成 PR 正文与提示词片段 |
+| [`scripts/lib/upstream_evidence.py`](scripts/lib/upstream_evidence.py) | 证据适配与提示词渲染：把 Issue 上游证据归一化为 `source=gitcode-issue`（保留 L1 证据、`l3_evidence`、`install_candidates`），也支持手动 `source=manual` 证据，生成 AI 提示词片段；PR 正文不再展开证据 |
 | [`scripts/lib/app_notes.py`](scripts/lib/app_notes.py) | 应用注意点：读取 `<KB_DIR>/app-notes/<app>.md` 注入提示与构建预算；把 Agent 返回的 `app_note` 合并为按版本隔离的「自动沉淀」章节，保留人工内容 |
 | [`scripts/harness/publish_app_note.py`](scripts/harness/publish_app_note.py) | 把 Agent 总结的 app note 推到 `auto/app-note/<app>` 分支并向本仓开独立 notes PR |
 | [`scripts/harness/upgrade_scan.py`](scripts/harness/upgrade_scan.py) | 版本发现：Issue 证据 / 清单手动 `version` / `source_url` × 目标仓已有版本 → 升级矩阵 + 目标版本已存在的审计矩阵 |
 | [`scripts/harness/upgrade_audit.py`](scripts/harness/upgrade_audit.py) | 目标版本已存在的审计与修复：确定性检查版本/tag/meta/测试脚本/image-info，AI 审计后调修复 Agent，更新 Dockerfile 与 doc/image-info.yml，推修复分支，双架构原生校验通过后开 PR |
 | [`scripts/lib/version_upgrade.py`](scripts/lib/version_upgrade.py) | 确定性落盘：复制版本目录、写入 AI 生成的 Dockerfile、更新 README/doc 版本号、追加 `meta.yml`；生成内容不符合目标版本即失败并清理 |
 | [`scripts/harness/upgrade_apply.py`](scripts/harness/upgrade_apply.py) | 单应用升级：切分支、AI 依 Issue 证据 / 清单版本与上游源码生成 Dockerfile、缺测试则补、确定性落盘、commit、推送，并产出 `task-spec.json` |
-| [`scripts/harness/upgrade_open_pr.py`](scripts/harness/upgrade_open_pr.py) | 升级 PR 正文（变更 + 功能测试状态 + 升级证据）与跨仓 PR 创建 |
+| [`scripts/harness/upgrade_open_pr.py`](scripts/harness/upgrade_open_pr.py) | 升级 PR 正文（变更 + 功能测试状态 + 本次运行链接）与跨仓 PR 创建 |
 
 ### 10.6 场景三：openEuler 版本升级
 

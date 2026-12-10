@@ -59,8 +59,8 @@
   - `HEAD` 源码归档 URL（`archive/refs/tags/{tag}.tar.gz`，或 `tag_url` 指向的归档）确认可下载；
   - 产出 `{source: "self-probe", tag_exists, release_exists, archive_url, archive_status, checked_at}`。
   - 非 GitHub 仓库（`source=watched`、gitcode 等）跳过探测，记录 `skipped`；单次 10s 超时，探测失败只告警、不阻断。
-- `render_markdown(evidence) -> str`：PR 正文的「上游证据」段；`render_prompt(evidence) -> str`：注入 testgen / 生成提示的上下文段。
-- **定位**：证据只作 AI 参考与 PR 留痕，**不参与门禁判定**；是否可用仍以双架构原生构建 + 功能测试结果为准。
+- `render_prompt(evidence) -> str`：注入 testgen / 生成提示的上下文段；PR 正文不渲染上游证据，只附本次 GitHub Actions 运行链接。
+- **定位**：证据只作 AI 参考，**不参与门禁判定**；是否可用仍以双架构原生构建 + 功能测试结果为准。
 
 ### 3. 升级候选发现
 
@@ -104,7 +104,7 @@ Job 图（一应用一 PR）：
 1. `discover`（自托管 X64）：clone 目标仓（**完整克隆**，后面要 push）→ `upgrade_scan.py` → `updates` matrix。
 2. `prepare`（matrix: app）：clone → 补测试（步骤 5）→ 确定性 bump（步骤 4）→ commit → push `auto/version-update/<app>/<ver>-oe<os>` 到 `GITCODE_FORK_REPO`；产出 `task-spec.json`（`TaskSpec(scenario="version-update")`）+ patch artifact。
 3. `validate`（matrix: app × arch，`x86_64`→`oe-image-x86`、`aarch64`→`oe-image-arm64`）：`phase1-setup`（arch/preflight）+ `flow.py phase1-native-validate`（照 `_create_new_image_rounds.yml` 的调用），`continue-on-error: true` + 证据 artifact。
-4. `open-pr`（needs validate 全绿）：`gate_diff.py task-contract --phase final` → `create_pull_request` 跨仓 PR；正文包含版本信息 + **上游证据段**（`tag` / `tag_url` / `commit_sha` / `source` / `fetched_at` + collector 证据或自探结果）+「测试脚本：新增 / 已存在 / 待补」。
+4. `open-pr`（needs validate 全绿）：`gate_diff.py task-contract --phase final` → `create_pull_request` 跨仓 PR；正文包含版本信息 + 本次 GitHub Actions 运行链接 +「测试脚本：新增 / 已存在 / 待补」，不展开上游证据。
 5. 失败应用在 job summary 汇总；不自动修复（失败 PR 的 CI 交给公共修复组件手动触发）。
 
 删除 legacy 引用：`_upgrade_versions.yml` 仍被场景三使用，**保留**；`upgrade_upstream_versions.yml` 中 `run.py` / `_upgrade_versions.yml` 全部移除。
@@ -134,7 +134,7 @@ Job 图（一应用一 PR）：
 
 1. `python -m pytest tests -q`（本地已知 2 个 `bash -n` 环境性失败 + 1 个 contract 用例，与本次无关）。
 2. 真实链路：`gh workflow run upgrade_upstream_versions.yml -f app=<存量落后应用>`，观察 discover（含证据段）→ prepare（bump + 补测试）→ 双架构 validate → PR。
-3. 证据：先在不支持探测的上游确认 `skipped` 不报错；再用 GitHub 上游确认自探结果（tag/release/archive 状态）出现在 PR 正文。
+3. 证据：先在不支持探测的上游确认 `skipped` 不报错；再用 GitHub 上游确认自探结果（tag/release/archive 状态）进入 AI 提示词，且 PR 正文只保留运行链接。
 4. 失败面：对 Dockerfile 无版本串的应用确认 `UpgradeError` 直接失败、不产生分支。
 5. 修复组件：手动触发 `ci_fix_pipeline.yml` 一次（复用 PR #6204）确认行为不变。
 

@@ -455,12 +455,21 @@ class FixValidationTest(unittest.TestCase):
             audit_payload = {"verdict": "critical", "summary": "bad tag", "dockerfile_issues": []}
             fix_payload = self._corrected_payload()
             body = upgrade_audit.build_fix_pr_body(
-                context, findings, audit_payload, fix_payload
+                context,
+                findings,
+                audit_payload,
+                fix_payload,
+                run_url="https://github.com/example/autopilot/actions/runs/1",
             )
 
         self.assertIn("审计结论", body)
         self.assertIn("doc/image-info.yml", body)
         self.assertIn("srun", body)
+        self.assertNotIn("上游证据", body)
+        self.assertIn("流水线运行记录", body)
+        self.assertIn(
+            "https://github.com/example/autopilot/actions/runs/1", body
+        )
 
 
 class DryRunTest(unittest.TestCase):
