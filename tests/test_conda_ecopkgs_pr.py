@@ -458,6 +458,115 @@ class WritePrTest(unittest.TestCase):
         )
 
 
+class PrereleasePruneTest(unittest.TestCase):
+    SECTION = (
+        "24.03-LTS-SP4:\n"
+        "    3.15.0rc2:\n"
+        "        - aarch64\n"
+        "        - x86_64\n"
+        "    3.15.1:\n"
+        "        - aarch64\n"
+        "    3.15.2:\n"
+        "        - aarch64\n"
+        "24.03-LTS-SP2:\n"
+        "    3.14.0rc1:\n"
+        "        - aarch64\n"
+    )
+
+    def test_prerelease_core_strips_the_marker(self) -> None:
+        self.assertEqual(conda_ecopkgs_pr.prerelease_core("3.15.0rc2"), "3.15.0")
+        self.assertEqual(conda_ecopkgs_pr.prerelease_core("4.10.0rc2"), "4.10.0")
+        self.assertEqual(conda_ecopkgs_pr.prerelease_core("1.0.0-alpha1"), "1.0.0")
+        self.assertEqual(conda_ecopkgs_pr.prerelease_core("3.15.2"), "")
+
+    def test_removes_rc_superseded_by_a_release_in_the_same_section(self) -> None:
+        text, removed = conda_ecopkgs_pr.remove_superseded_prereleases(
+            self.SECTION, os_version="24.03-LTS-SP4"
+        )
+
+        self.assertEqual(removed, ["3.15.0rc2"])
+        parsed = yaml.safe_load(text)
+        self.assertEqual(list(parsed["24.03-LTS-SP4"]), ["3.15.1", "3.15.2"])
+        # 别的 OS 段没有正式版，rc 记录必须保留
+        self.assertEqual(list(parsed["24.03-LTS-SP2"]), ["3.14.0rc1"])
+
+    def test_pruning_is_idempotent(self) -> None:
+        once, _ = conda_ecopkgs_pr.remove_superseded_prereleases(
+            self.SECTION, os_version="24.03-LTS-SP4"
+        )
+        twice, removed = conda_ecopkgs_pr.remove_superseded_prereleases(
+            once, os_version="24.03-LTS-SP4"
+        )
+
+        self.assertEqual(twice, once)
+        self.assertEqual(removed, [])
+
+    def test_keeps_rc_when_it_is_the_only_version(self) -> None:
+        text = "24.03-LTS-SP4:\n    3.15.0rc2:\n        - aarch64\n"
+        updated, removed = conda_ecopkgs_pr.remove_superseded_prereleases(
+            text, os_version="24.03-LTS-SP4"
+        )
+
+        self.assertEqual(updated, text)
+        self.assertEqual(removed, [])
+
+    def test_cases_only_prunes_the_rc_that_blocks_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            package_dir = repo / "packages" / "demo"
+            package_dir.mkdir(parents=True)
+            (package_dir / "package.yml").write_text(
+                "name: demo\nchannel: conda-forge\n", encoding="utf-8"
+            )
+            yml_path = package_dir / "supported-versions.yml"
+            yml_path.write_text(self.SECTION, encoding="utf-8")
+
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(
+                    mock.patch.object(conda_ecopkgs_pr, "_git")
+                )
+                verify = stack.enter_context(
+                    mock.patch.object(conda_ecopkgs_pr, "verify_upstream")
+                )
+                stack.enter_context(
+                    mock.patch.object(
+                        conda_ecopkgs_pr,
+                        "find_any_pr_by_head_branch",
+                        return_value=None,
+                    )
+                )
+                create = stack.enter_context(
+                    mock.patch.object(
+                        conda_ecopkgs_pr,
+                        "create_pull_request",
+                        return_value={"web_url": "https://example/pr/2"},
+                    )
+                )
+                stack.enter_context(
+                    mock.patch.object(
+                        conda_ecopkgs_pr.ai_provider, "api_key", return_value=""
+                    )
+                )
+                url = conda_ecopkgs_pr._write_pr(
+                    repo_dir=repo,
+                    item={"package": "demo", "os_version": "24.03-LTS-SP4"},
+                    target_repo="openeuler/conda-ecopkgs",
+                    base_branch="master",
+                    fork_repo="fork/conda-ecopkgs",
+                    push_url="https://token@gitcode.com/fork/conda-ecopkgs.git",
+                    token="token",
+                    dry_run=False,
+                    cases_only=True,
+                )
+
+            self.assertEqual(url, "https://example/pr/2")
+            verify.assert_not_called()
+            parsed = yaml.safe_load(yml_path.read_text(encoding="utf-8"))
+            self.assertEqual(list(parsed["24.03-LTS-SP4"]), ["3.15.1", "3.15.2"])
+            body = create.call_args.args[4]
+            self.assertIn("3.15.0rc2", body)
+
+
 class RunCasesOnlyTest(unittest.TestCase):
     def _run(self, items: list[dict], *, cases_only: bool) -> int:
         with mock.patch.object(
