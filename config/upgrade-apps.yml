@@ -238,6 +238,11 @@ apps:
 - name: GDAL
   conda:
     package: gdal
+  create:
+    app: gdal
+    domain: Others
+  version: 3.13.4
+  source_url: https://github.com/OSGeo/gdal
 - name: GDB
   conda:
     package: gdb
@@ -1933,9 +1938,8 @@ apps:
   conda:
     package: protobuf
 - name: Python
-  # 看板 / Issue 用 cpython 指代同一个软件（上游仓 python/cpython，目录名 python）。
   aliases:
-    - cpython
+  - cpython
   docker:
     app: python
     domain: Others
