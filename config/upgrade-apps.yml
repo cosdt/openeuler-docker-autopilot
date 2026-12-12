@@ -163,6 +163,11 @@ apps:
 - name: chromium
   conda:
     package: chromium
+  create:
+    app: chromium
+    domain: Others
+  version: 161.0.8216.1
+  source_url: https://github.com/chromium/chromium
 - name: ClipKIT
   conda:
     package: clipkit
@@ -1933,9 +1938,8 @@ apps:
   conda:
     package: protobuf
 - name: Python
-  # 看板 / Issue 用 cpython 指代同一个软件（上游仓 python/cpython，目录名 python）。
   aliases:
-    - cpython
+  - cpython
   docker:
     app: python
     domain: Others
