@@ -84,7 +84,7 @@ def test_test_delivery_creates_cross_repo_pr_without_duplicate_lookup():
         "head": f"m0_46560176:{BRANCH}",
         "base": "master",
         "body": "Validated on x86_64 and aarch64.",
-        "close_related_issue": False,
+        "close_related_issue": True,
     }
     assert link.method == "POST"
     assert link.path == (
@@ -298,6 +298,96 @@ def test_validate_only_cannot_create_pr_even_with_a_client():
         )
 
     assert transport.requests == []
+
+
+def test_list_issue_pull_requests_reads_the_linked_pulls_endpoint():
+    from scripts.utils.gitcode import GitCodeClient, GitCodeResponse
+
+    transport = RecordingTransport(
+        [
+            GitCodeResponse(
+                status=200,
+                payload=[
+                    {
+                        "number": 6755,
+                        "html_url": (
+                            "https://gitcode.com/openeuler/"
+                            "openeuler-docker-images/merge_requests/6755"
+                        ),
+                        "state": "open",
+                        "merged_at": None,
+                    },
+                    {
+                        "number": 6756,
+                        "html_url": (
+                            "https://gitcode.com/openeuler/"
+                            "openeuler-docker-images/merge_requests/6756"
+                        ),
+                        "state": "merged",
+                        "merged_at": "2026-05-07T15:05:42.745+08:00",
+                    },
+                ],
+            )
+        ]
+    )
+    client = GitCodeClient(token="top-secret", transport=transport)
+
+    pulls = client.list_issue_pull_requests(
+        target_repo=TARGET_REPO, number=64
+    )
+
+    assert [
+        (pull["number"], pull["state"], pull["merged"]) for pull in pulls
+    ] == [(6755, "open", False), (6756, "merged", True)]
+    request = transport.requests[0]
+    assert request.method == "GET"
+    assert request.path == (
+        "/repos/openeuler/openeuler-docker-images/issues/64/pull_requests"
+    )
+
+
+def test_list_issue_pull_requests_rejects_a_non_array_response():
+    from scripts.lib.gitcode_client import GitCodeAPIError
+    from scripts.utils.gitcode import GitCodeClient, GitCodeResponse
+
+    transport = RecordingTransport(
+        [GitCodeResponse(status=200, payload={"message": "ok"})]
+    )
+    client = GitCodeClient(token="top-secret", transport=transport)
+
+    with pytest.raises(GitCodeAPIError, match="must be an array"):
+        client.list_issue_pull_requests(target_repo=TARGET_REPO, number=64)
+
+
+def test_pr_creation_can_keep_many_linked_issues_open():
+    """聚合多个 PR 的跟踪 Issue 不随单个 PR 合入关闭。"""
+    from scripts.utils.gitcode import GitCodeClient, GitCodeResponse
+
+    transport = RecordingTransport(
+        [
+            GitCodeResponse(
+                status=201,
+                payload={
+                    "number": 42,
+                    "html_url": "https://gitcode.com/example/pull/42",
+                },
+            ),
+            GitCodeResponse(status=200, payload=[{"number": "72"}]),
+            GitCodeResponse(status=200, payload=[{"number": "72"}]),
+        ]
+    )
+    client = GitCodeClient(token="top-secret", transport=transport)
+
+    client.create_pull_request(
+        config=_delivery_config(),
+        title="[New Image] Add Apache Kvrocks 2.16.0",
+        body="Validated on x86_64 and aarch64.",
+        branch=BRANCH,
+        issue_number=72,
+        close_related_issue=False,
+    )
+
+    assert transport.requests[0].json_body["close_related_issue"] is False
 
 
 def test_list_issues_preserves_arrays_and_paginates():

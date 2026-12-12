@@ -563,6 +563,28 @@ def claim_routed_issue(
     )
 
 
+def _open_docker_pull_request(
+    *,
+    client: Any,
+    target_repo: str,
+    issue_number: int,
+) -> str:
+    """Return the URL of one open Pull Request linked to the Issue, if any.
+
+    The Issue lives in the docker target repository, so any Pull Request linked
+    to it is a docker PR. Closed-unmerged PRs are ignored: they no longer hold
+    the Issue open.
+    """
+
+    lookup = getattr(client, "list_issue_pull_requests", None)
+    if lookup is None:
+        return ""
+    for pull in lookup(target_repo=target_repo, number=issue_number):
+        if str(pull.get("state", "")).lower() in {"open", "opened"}:
+            return str(pull.get("url", "") or "")
+    return ""
+
+
 def _finalize_issue(
     *,
     client: Any,
@@ -597,11 +619,33 @@ def _finalize_issue(
         target_repo=target_repo,
         number=issue_number,
     )
+    # 已经关闭的 Issue 不再改写：重复收口（含手动 finalize 传入已合入 PR）是空操作。
+    if str(issue.get("state", "")).strip().lower() in {"closed", "close"}:
+        return None
     claimed_status = _claimed_status(issue)
     current_status = _issue_status(issue)
-    # GitCode couples 已完成 to a closed Issue. A created PR completes the
-    # generation request; unsuccessful outcomes stay open for human handling.
+    # GitCode couples 已完成 to a closed Issue. A successful run that produced a
+    # docker PR leaves the Issue open: the PR closes it on merge, and closing it
+    # earlier would hide the review that still has to happen. Successful runs
+    # without a docker PR (e.g. conda-only upgrades) still close it here.
+    pending_pr_url = ""
+    write_status = True
     if outcome == "success":
+        pending_pr_url = pr_url or _open_docker_pull_request(
+            client=client,
+            target_repo=target_repo,
+            issue_number=issue_number,
+        )
+    if outcome == "success" and pending_pr_url:
+        target_status = claimed_status
+        target_state = "open"
+        # 「已挂起」/「已拒绝」不一定允许状态机回到「已接纳」：这类 Issue 只补
+        # 结果评论，状态保持原样，继续等 PR 合入后关闭。
+        write_status = (
+            current_status in _CLAIMABLE_ISSUE_STATUSES
+            or current_status == claimed_status
+        )
+    elif outcome == "success":
         target_status = "已完成"
         target_state = "closed"
     elif _issue_type(issue) == _TASK_ISSUE_TYPE:
@@ -625,17 +669,21 @@ def _finalize_issue(
         )
 
     if outcome == "success":
-        headline = (
-            f"{pipeline_label}已生成 PR，Issue 已完成。"
-            if pr_url
-            else f"{pipeline_label}已完成，Issue 已关闭。"
-        )
+        if pending_pr_url:
+            headline = (
+                f"{pipeline_label}已生成 PR，Issue 保持打开，"
+                "PR 合入后自动关闭。"
+            )
+            status = "✅ 已生成 PR（等待合入后自动关闭）"
+        else:
+            headline = f"{pipeline_label}已完成，Issue 已关闭。"
+            status = "✅ 已完成"
         comment = render_result_comment(
             scenario=scenario,
             headline=headline,
-            status="✅ 已完成",
+            status=status,
             run_url=run_url,
-            pr_url=pr_url,
+            pr_url=pending_pr_url,
             summary_lines=_summary_lines(summary),
         )
     elif outcome == "needs-human-review":
@@ -680,7 +728,7 @@ def _finalize_issue(
         number=issue_number,
         body=comment,
     )
-    if target_status == current_status:
+    if not write_status or target_status == current_status:
         return None
     return _update_source_issue(
         client=client,

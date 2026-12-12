@@ -513,10 +513,14 @@ def link_pull_request_issue(repo: str, pr_number: int, issue_number: int,
 
 def create_pull_request(repo: str, head_branch: str, base_branch: str,
                         title: str, body: str, token: str,
-                        issue_number: Optional[int] = None) -> Dict:
+                        issue_number: Optional[int] = None,
+                        close_related_issue: bool = True) -> Dict:
     owner, name, _ = parse_repo(repo)
     url = f"{GITCODE_BASE}/api/v5/repos/{owner}/{name}/pulls"
     payload = {'title': title, 'body': body, 'head': head_branch, 'base': base_branch}
+    if issue_number is not None:
+        # 关联 Issue 由 PR 合入来关闭，流水线不再提前关闭它。
+        payload['close_related_issue'] = close_related_issue
     resp = requests.post(url, params={'access_token': token}, json=payload, timeout=30)
     resp.raise_for_status()
     pr = resp.json()

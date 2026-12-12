@@ -638,7 +638,7 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 
 **双架构与修复。** 每个 round 在 `oe-upgrade-x64` / `oe-upgrade-arm64` 上原生构建并运行共享测试，同一候选在两个架构都通过才算收敛；失败由 Fixer 有界修复，最多 4 轮后停止并保留证据。
 
-**失败与跳过。** 单个任务失败会写 Issue 评论并记录，活动继续推进后续任务；目标分支已有同名 PR 的任务跳过；规划阶段缺少可用源版本、版本号不可比较等计入 plan summary，不阻塞其他任务。全部任务结束后控制器写活动汇总并把 Issue 置为「已挂起」，等待维护者审核 PR。
+**失败与跳过。** 单个任务失败会写 Issue 评论并记录，活动继续推进后续任务；目标分支已有同名 PR 的任务跳过；规划阶段缺少可用源版本、版本号不可比较等计入 plan summary，不阻塞其他任务。全部任务结束后控制器写活动汇总：还有待合入 PR 时把 Issue 置为「已挂起」保持打开，没有待合入 PR 也没有失败时直接置「已完成」并关闭。场景三一个跟踪 Issue 关联多个 PR，所以 PR 上关闭关联 Issue 的能力被显式关掉（`--no-close-related-issue`），避免单个 PR 合入就关掉整批。
 
 > 旧的批量入口 [`upgrade_openeuler_versions.yml`](.github/workflows/upgrade_openeuler_versions.yml) 已禁用，只保留提示。
 
@@ -938,7 +938,7 @@ openeuler-docker-images-workflow/
 |------|------|
 | [`scripts/lib/oe_upgrade_contract.py`](scripts/lib/oe_upgrade_contract.py) | Issue 请求契约：解析标题与正文（目标版本必须与标题一致，`Scope` 取领域列表）、生成固定 `UpgradeRequest` 与 `request_key` |
 | [`scripts/lib/oe_upgrade_planner.py`](scripts/lib/oe_upgrade_planner.py) | 确定性规划：按 Scope 扫描目标仓 MDU，对比已有版本，产出任务清单、规划失败与告警 |
-| [`scripts/lib/oe_upgrade_controller.py`](scripts/lib/oe_upgrade_controller.py) | 一次性控制器：写入活动汇总评论、核对 worker 运行、按顺序派发下一个任务、收口后把 Issue 置为「已挂起」 |
+| [`scripts/lib/oe_upgrade_controller.py`](scripts/lib/oe_upgrade_controller.py) | 一次性控制器：写入活动汇总评论、核对 worker 运行、按顺序派发下一个任务、收口时按是否还有待合入 PR 决定保持「已挂起」还是置「已完成」并关闭 |
 | [`scripts/lib/oe_upgrade_advance.py`](scripts/lib/oe_upgrade_advance.py) | 纯状态投影：根据目标仓目录状态、已有 PR、worker 运行与失败标记判断下一步（等待 / 派发 / 完结） |
 | [`scripts/lib/oe_upgrade_candidate.py`](scripts/lib/oe_upgrade_candidate.py) | 确定性派生候选：复制既有版本目录、生成目标 oe 目录与 `meta.yml` 追加 |
 | [`scripts/lib/oe_upgrade_test_prep.py`](scripts/lib/oe_upgrade_test_prep.py) | 共享测试准备：已有 `tests/test.sh` 且通过契约则复用，缺失时调用 Testcase Creator 并走 QA |

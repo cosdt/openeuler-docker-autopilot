@@ -579,6 +579,7 @@ def _fork_deliver(args: argparse.Namespace) -> None:
         delivery_run_id=args.delivery_run_id,
         delivery_run_attempt=args.delivery_run_attempt,
         source_issue_number=args.source_issue_number,
+        close_related_issue=args.close_related_issue,
     )
     _print_json(
         {
@@ -1249,6 +1250,15 @@ def _add_delivery_commands(commands: argparse._SubParsersAction) -> None:
     fork.add_argument("--delivery-run-attempt", required=True)
     fork.add_argument("--workspace", required=True, type=Path)
     fork.add_argument("--source-issue-number", type=int)
+    fork.add_argument(
+        "--close-related-issue",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "让关联 Issue 在 PR 合入时自动关闭（默认开启）；"
+            "聚合多个 PR 的跟踪 Issue 用 --no-close-related-issue"
+        ),
+    )
     fork.add_argument(
         "--gitcode-username",
         required=True,
