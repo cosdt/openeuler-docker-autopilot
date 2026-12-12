@@ -375,6 +375,7 @@ class GitCodeClient:
         body: str,
         branch: str,
         issue_number: int | None = None,
+        close_related_issue: bool = True,
     ) -> GitCodeResource:
         if not config.allows_pr_create:
             raise GitCodeWriteForbiddenError(
@@ -403,7 +404,8 @@ class GitCodeClient:
         if issue_number is not None:
             if issue_number <= 0:
                 raise ValueError("issue_number must be a positive integer")
-            json_body["close_related_issue"] = False
+            # 默认由 PR 合入来关闭 Issue；聚合多个 PR 的跟踪 Issue 传 False。
+            json_body["close_related_issue"] = close_related_issue
 
         payload = self._request(
             "POST",
@@ -449,6 +451,42 @@ class GitCodeClient:
                 f"Issue #{issue_number} is not linked to Pull Request "
                 f"#{pull_number} after GitCode API verification"
             )
+
+    def list_issue_pull_requests(
+        self,
+        *,
+        target_repo: str,
+        number: int,
+    ) -> list[dict[str, object]]:
+        """List the Pull Requests linked to one Issue (any state)."""
+
+        if number <= 0:
+            raise ValueError("issue number must be positive")
+        self._split_repo(target_repo)
+        payload = self._request(
+            "GET", f"/repos/{target_repo}/issues/{number}/pull_requests"
+        )
+        if not isinstance(payload, list) or any(
+            not isinstance(item, Mapping) for item in payload
+        ):
+            raise GitCodeAPIError(
+                "GitCode Issue pull request list must be an array"
+            )
+        pulls: list[dict[str, object]] = []
+        for item in payload:
+            assert isinstance(item, Mapping)
+            resource = self._resource(item)
+            pulls.append(
+                {
+                    "number": resource.number,
+                    "url": resource.url,
+                    "state": str(item.get("state") or ""),
+                    "merged": bool(
+                        item.get("merged") is True or item.get("merged_at")
+                    ),
+                }
+            )
+        return pulls
 
     def create_issue(
         self,

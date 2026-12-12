@@ -407,6 +407,7 @@ def render_summary_comment(
         if state.status in counts:
             counts[state.status] += 1
     counts["failed"] += len(planning_failures)
+    open_pr_count = counts["pr-created"]
     pr_items = [
         (
             f"- `{state.mdu_path}`: "
@@ -427,7 +428,13 @@ def render_summary_comment(
     return render_result_comment(
         scenario=SCENARIO_OE_UPGRADE,
         headline="openEuler 版本升级处理结果：自动化已完成",
-        status="✅ 已完成（Issue 保持打开，等待 PR 审核）",
+        status=(
+            # 跟踪 Issue 关联多个 PR，不能让单个 PR 合入就关掉它；收口时由控制器
+            # 按是否还有待合入 PR 决定关闭还是保持打开。
+            f"✅ 已完成（{open_pr_count} 个 PR 待合入，Issue 保持打开）"
+            if open_pr_count
+            else "✅ 已完成，Issue 已关闭"
+        ),
         run_url=run_url,
         summary_lines=[
             f"- Target openEuler: `{request.oe_version}`",

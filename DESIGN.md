@@ -377,7 +377,8 @@ runner 标签由 `prepare` 统一解析：手动入口读 `workflow_dispatch` �
         → package-candidate：封存不可变候选
         → deliver：推分支 → 跨仓 PR
         → finalize：回写 Issue 结果 → 唤醒控制器
-    → 全部任务结束：写活动汇总，Issue 置为「已挂起」
+    → 全部任务结束：写活动汇总；有待合入 PR 时 Issue 置「已挂起」保持打开，否则置「已完成」并关闭
+      （跟踪 Issue 关联多个 PR，因此 PR 创建时关闭关联 Issue 的行为被显式关掉）
 ```
 
 **为什么串行推进一个任务。** 整批 Matrix 并发会同时抢占有限的构建机，同一应用也容易重复开 PR；控制器按固定顺序逐个派发，worker 并发组按 `request_key` 串行，任务之间通过 Issue 评论与 GitHub run 状态对齐。

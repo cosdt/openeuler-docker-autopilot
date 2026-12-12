@@ -476,6 +476,7 @@ jobs:
             --delivery-run-attempt "${{ github.run_attempt }}" \
             --workspace "${RUNNER_TEMP}/promotion" \
             --source-issue-number "${{ inputs.tracking_issue_number }}" \
+            --no-close-related-issue \
             --gitcode-username "${GITCODE_USERNAME}" \
             --environment production \
             --delivery-mode fork_pr \

@@ -337,7 +337,9 @@ def test_all_terminal_tasks_write_one_summary_and_suspend_issue(tmp_path):
     )
 
     assert result.action == "finalized"
+    # PR 未合入：Issue 保持打开「已挂起」，避免跟踪 Issue 被提前关闭。
     assert client.updates[-1]["issue_status"] == "已挂起"
+    assert client.updates[-1]["state"] == "open"
     assert sum("oe-upgrade-summary:" in item["body"] for item in client.comments) == 1
 
     client.updates.clear()
@@ -359,6 +361,68 @@ def test_all_terminal_tasks_write_one_summary_and_suspend_issue(tmp_path):
     assert repeated.action == "finalized"
     assert client.updates == []
     assert sum("oe-upgrade-summary:" in item["body"] for item in client.comments) == 1
+
+
+def test_finished_tasks_without_open_prs_close_the_tracking_issue(tmp_path):
+    """没有待合入 PR、也没有失败时，跟踪 Issue 直接收口关闭。"""
+    from scripts.lib.oe_upgrade_activity import render_request_comment
+    from scripts.lib.oe_upgrade_contract import UpgradeRequest
+    from scripts.lib.oe_upgrade_controller import run_activity
+    from scripts.lib.oe_upgrade_planner import plan_upgrade
+
+    repo = _repo(tmp_path)
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    # 目标组合已经出现在当前 master 上：任务无需再开 PR。
+    for name in ("a", "b"):
+        target = repo / "Database" / name / "1.0.0" / "26.03-lts"
+        target.mkdir(parents=True)
+        (target / "Dockerfile").write_text(
+            "FROM openeuler/openeuler:26.03-lts\n"
+        )
+        meta = repo / "Database" / name / "meta.yml"
+        meta.write_text(
+            meta.read_text()
+            + "1.0.0-oe2603lts:\n"
+            "  path: 1.0.0/26.03-lts/Dockerfile\n"
+        )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "publish targets")
+    request = UpgradeRequest.create(
+        tracking_issue_number=19,
+        oe_version="26.03-lts",
+        scope=("Database",),
+        base_sha=base_sha,
+    )
+    assert plan_upgrade(repo, request).tasks
+    client = Client()
+    client.comments.append(
+        {"body": render_request_comment(request), "user": {"login": "oe-bot"}}
+    )
+
+    result = run_activity(
+        client=client,
+        target_repo="openeuler/openeuler-docker-images",
+        issue={**_issue(), "issue_state_detail": {"title": "已接纳"}},
+        workspace=repo,
+        mode="deliver",
+        expected_oe_version="26.03-lts",
+        expected_scope="Database",
+        trusted_author="oe-bot",
+        run_url="https://github.example/actions/runs/5",
+        artifact_name="oe-upgrade-final-5",
+        runs=(),
+        dispatch=lambda **_: (_ for _ in ()).throw(AssertionError("dispatch")),
+    )
+
+    assert result.action == "finalized"
+    assert client.updates[-1]["issue_status"] == "已完成"
+    assert client.updates[-1]["state"] == "closed"
+    summary = [
+        item["body"]
+        for item in client.comments
+        if "oe-upgrade-summary:" in item["body"]
+    ]
+    assert "Issue 已关闭" in summary[-1]
 
 
 def test_worker_precheck_replans_task_and_self_retires_for_open_pr(tmp_path):

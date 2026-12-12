@@ -786,6 +786,7 @@ def deliver_promoted_candidate(
     body: str,
     client: Any,
     issue_number: int | None = None,
+    close_related_issue: bool = True,
     push: Callable[..., None] = push_working_branch,
     delete: Callable[..., bool] = delete_working_branch,
 ) -> Any:
@@ -847,6 +848,7 @@ def deliver_promoted_candidate(
         }
         if issue_number is not None:
             create_args["issue_number"] = issue_number
+            create_args["close_related_issue"] = close_related_issue
         return client.create_pull_request(
             **create_args,
         )
@@ -886,6 +888,7 @@ def deliver_validated_candidate(
     delivery_run_id: str,
     delivery_run_attempt: str,
     source_issue_number: int | None = None,
+    close_related_issue: bool = True,
     clone: Callable[..., TargetWorkspace] = TargetWorkspace.clone_at_sha,
     promote: Callable[..., Any] = promote_candidate,
     client_factory: Callable[..., Any] = GitCodeClient,
@@ -955,4 +958,5 @@ def deliver_validated_candidate(
         body=content.body,
         client=client,
         issue_number=source_issue_number,
+        close_related_issue=close_related_issue,
     )
