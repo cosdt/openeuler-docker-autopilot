@@ -547,6 +547,71 @@ class CheckDockerfileTest(unittest.TestCase):
         findings = version_upgrade.check_dockerfile("FROM x\nARG VERSION=2.1.0\n", "2.2.0")
         self.assertTrue(any("2.2.0" in item for item in findings))
 
+    def test_inline_arm_helper_write_must_become_aarch64_patch(self) -> None:
+        # 12.3 已提取成 aarch64.patch，13.2 从内联的 9.22 复制后把改动退回内联。
+        inline = (
+            "FROM x\n"
+            "ARG VERSION=2.2.0\n"
+            "RUN printf '%s\\n' \\\n"
+            "    'if not is_aarch64(): sys.exit(0)' \\\n"
+            "    > /tmp/patch_rcpc.py\n"
+            "RUN python3 /tmp/patch_rcpc.py /opt/bin/app\n"
+        )
+        findings = version_upgrade.check_dockerfile(inline, "2.2.0")
+        self.assertTrue(any("patch_rcpc.py" in item for item in findings))
+        self.assertTrue(any("aarch64.patch" in item for item in findings))
+
+    def test_architecture_mapping_and_neutral_helpers_are_not_flagged(self) -> None:
+        for text in (
+            "FROM x\nARG VERSION=2.2.0\n"
+            "RUN if [ \"$TARGETARCH\" = \"arm64\" ]; then BUILDARCH=arm64; fi; \\\n"
+            "    curl -o /tmp/app.tgz https://e/x-arm64.tgz\n",
+            "FROM x\nARG VERSION=2.2.0\n"
+            "RUN echo 'I2VjaG8gaGkK' | base64 -d > /tmp/fix_getdeps.py\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    version_upgrade.check_dockerfile(text, "2.2.0"), []
+                )
+
+    def test_keeps_the_extracted_patch_form(self) -> None:
+        text = (
+            "FROM x\nARG VERSION=2.2.0\n"
+            "COPY aarch64.patch /tmp/aarch64.patch\n"
+            "RUN cd /tmp && patch -p1 < aarch64.patch\n"
+        )
+        patch = (
+            "diff --git a/patch_rcpc.py b/patch_rcpc.py\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/patch_rcpc.py\n"
+            "@@ -0,0 +1 @@\n"
+            "+print('aarch64')\n"
+        )
+        self.assertEqual(
+            version_upgrade.check_dockerfile(text, "2.2.0", patch), []
+        )
+
+    def test_inline_write_alongside_a_patch_is_still_rejected(self) -> None:
+        # 同时内联 + patch 会让 ARM 修改应用两次，必须只保留 patch 一种形态。
+        text = (
+            "FROM x\nARG VERSION=2.2.0\n"
+            "COPY aarch64.patch /tmp/aarch64.patch\n"
+            "RUN cd /tmp && patch -p1 < aarch64.patch\n"
+            "RUN printf '%s\\n' \\\n"
+            "    'print(\"aarch64\")' > /tmp/patch_rcpc.py\n"
+        )
+        patch = (
+            "diff --git a/patch_rcpc.py b/patch_rcpc.py\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/patch_rcpc.py\n"
+            "@@ -0,0 +1 @@\n"
+            "+print('aarch64')\n"
+        )
+        findings = version_upgrade.check_dockerfile(text, "2.2.0", patch)
+        self.assertTrue(any("只通过 aarch64.patch 应用一次" in item for item in findings))
+
     def test_accepts_bare_dockerfile_when_target_version_has_v_prefix(self) -> None:
         # Gradle 的 release tag 是 v9.9.3，但 ARG 与下载路径写 9.9.3。
         self.assertEqual(

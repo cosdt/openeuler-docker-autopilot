@@ -206,7 +206,7 @@ def main():
             log_stage('code-fix', f'⚠️ ci-data write failed (non-fatal): {e}')
         gh_output = os.environ.get('GITHUB_OUTPUT', '')
         if gh_output:
-            with open(gh_output, 'a') as _f:
+            with open(gh_output, 'a', encoding="utf-8") as _f:
                 _f.write('no_changes=true\n')
         log_stage('code-fix', '✅ done (no commit)')
         return

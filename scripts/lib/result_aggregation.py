@@ -40,7 +40,7 @@ def _load_report(
     task: TaskSpec,
 ) -> dict[str, object]:
     try:
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ResultAggregationError(
             f"{architecture} native report is invalid"

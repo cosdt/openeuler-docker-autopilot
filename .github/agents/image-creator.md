@@ -109,6 +109,7 @@ RUN dnf install -y \
 - **🚫 软件版本变量必须命名为 `VERSION`**：Dockerfile 中表示应用版本的 ARG 必须命名为 `VERSION`（全大写），禁止使用 `CELEBORN_VERSION`、`KAFKA_VERSION` 等带软件名前缀的变量名
 - **双架构同源**：同一份 Dockerfile 必须能在 amd64 和 arm64 上原生构建，不硬编码架构。按架构取产物时用 `$(uname -m)` 或 `TARGETARCH` 映射
 - **ARM 上游源码修改**：若为主软件在鲲鹏 ARM 上构建或安装成功而需要修改其上游源码或构建系统，不要在 Dockerfile 中保留 `sed`、`perl`、覆盖文件等内联修改。将修改整理为有效统一 diff，写到 Dockerfile 同目录的 `aarch64.patch`，Dockerfile 使用 `COPY aarch64.patch ...` 并应用，且只应用一次。其它已有 patch 保持原样；服务运行配置、启动脚本、通用兼容修复和独立第三方依赖修改不提取；无需提取时不要创建空 patch。
+- **二进制安装同样适用**：用 `printf`/`cat`/`heredoc` 内联写出脚本（如 `> /tmp/xxx.py`）后再对上游预编译产物做架构性改写，也属于“让主软件在鲲鹏 ARM 上装得起来”的修改，必须提取到 `aarch64.patch`。仅按 `TARGETARCH` 选择下载产物、与架构无关的辅助脚本、安装后写配置文件不需要提取。
 - **Maven 安装**：通过华为云镜像站下载二进制包安装，不用 yum 安装：
 ```
 ARG MAVEN_VERSION=3.9.9

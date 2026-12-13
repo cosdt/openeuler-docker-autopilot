@@ -240,7 +240,8 @@ def create_checkpoint(
     checkpoint_id = _sha256(_canonical(draft))
     payload = {**draft, "checkpoint_id": checkpoint_id}
     (destination / "manifest.json").write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
     return load_checkpoint(destination)
 
@@ -248,7 +249,7 @@ def create_checkpoint(
 def load_checkpoint(destination: Path) -> CheckpointManifest:
     destination = Path(destination).resolve()
     try:
-        payload = json.loads((destination / "manifest.json").read_text())
+        payload = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise SanitizationError("checkpoint manifest is missing or invalid") from error
     if not isinstance(payload, dict):
@@ -410,6 +411,6 @@ def sanitize_agent_changes(
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
         json.dumps(report.to_dict(), ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
-    return report

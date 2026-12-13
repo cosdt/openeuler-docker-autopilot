@@ -302,7 +302,7 @@ def validate_dockerfile_identity(
     dockerfile: str | Path,
 ) -> list[str]:
     """Reject fixed or variable identities without adding semantic policy."""
-    content = _identity_scan(Path(dockerfile).read_text())
+    content = _identity_scan(Path(dockerfile).read_text(encoding="utf-8"))
     unsafe_user = any(
         any(_LINUX_NAME_RE.fullmatch(part) is None for part in identity.split(":"))
         for identity in (
@@ -324,7 +324,7 @@ def validate_meta_file(meta_path: str | Path) -> list[str]:
     path = Path(meta_path)
     errors = []
     try:
-        data = yaml.safe_load(path.read_text())
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as error:
         return [f"Invalid YAML: {error}"]
 
@@ -366,7 +366,7 @@ def validate_task_meta_file(
     path = Path(meta_path)
     errors = validate_meta_file(path)
     try:
-        data = yaml.safe_load(path.read_text())
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return errors
     if not isinstance(data, dict):
@@ -418,7 +418,7 @@ def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
 
 def _load_yaml(path: Path, label: str) -> object:
     try:
-        return yaml.safe_load(path.read_text())
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as error:
         raise TargetContractError(f"{label} is not valid YAML") from error
 
@@ -734,7 +734,7 @@ def _validate_docs(
 ) -> None:
     readme_path = repo / app_root / "README.md"
     if readme_path.is_file() and readme_path.stat().st_size:
-        readme = readme_path.read_text()
+        readme = readme_path.read_text(encoding="utf-8")
         for heading in (
             "# Quick reference",
             "# Supported tags and respective Dockerfile links",
@@ -789,7 +789,7 @@ def _validate_docs(
         )
         return
     try:
-        info = yaml.safe_load(info_path.read_text())
+        info = yaml.safe_load(info_path.read_text(encoding="utf-8"))
     except yaml.YAMLError:
         findings.append(
             _delivery_finding(
@@ -1003,7 +1003,7 @@ def validate_add_version_target(
     after_path = repo / meta_relative
     try:
         before = yaml.safe_load(before_text) or {}
-        after = yaml.safe_load(after_path.read_text()) or {}
+        after = yaml.safe_load(after_path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as error:
         raise TargetContractError("meta.yml append-only validation failed") from error
     if not isinstance(before, dict) or not isinstance(after, dict):
@@ -1022,7 +1022,7 @@ def validate_add_version_target(
         )
 
     if readme_relative in {*added_files, *modified_files}:
-        after_readme = (repo / readme_relative).read_text()
+        after_readme = (repo / readme_relative).read_text(encoding="utf-8")
         if readme_relative in modified_files:
             before_readme = _git(
                 repo, "show", f"{base_sha}:{readme_relative}"
@@ -1199,7 +1199,7 @@ def validate_generated_target(
     meta_path = repo / app_root / "meta.yml"
     if meta_path.is_file() and meta_path.stat().st_size:
         try:
-            meta = yaml.safe_load(meta_path.read_text())
+            meta = yaml.safe_load(meta_path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):
             hard_findings.append(
                 _hard_finding(
@@ -1335,7 +1335,7 @@ def validate_final_target(
             )
 
     try:
-        version_info = json.loads((result_dir / "version_info.json").read_text())
+        version_info = json.loads((result_dir / "version_info.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise TargetContractError("final version_info evidence is invalid") from error
     if (
@@ -1351,7 +1351,7 @@ def validate_final_target(
     if task.scenario == "oe-upgrade":
         try:
             validation_summary = json.loads(
-                (result_dir / "validation-summary.json").read_text()
+                (result_dir / "validation-summary.json").read_text(encoding="utf-8")
             )
         except (OSError, json.JSONDecodeError) as error:
             raise TargetContractError(

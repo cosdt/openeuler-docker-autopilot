@@ -122,7 +122,7 @@ def main() -> None:
         results = collect_all_results()
         print(json.dumps(results, indent=2))
     elif args.command == "aggregate-native":
-        task = TaskSpec.from_json(args.task_spec.read_text())
+        task = TaskSpec.from_json(args.task_spec.read_text(encoding="utf-8"))
         report = aggregate_native_results(
             workspace=args.workspace,
             task=task,

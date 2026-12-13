@@ -79,7 +79,7 @@ def _api_request(method: str, path: str, body: dict | None = None) -> dict | lis
 
 def cmd_pr_create(args: argparse.Namespace) -> None:
     owner_repo = args.repo or _repo()
-    body = open(args.body_file).read() if args.body_file else args.body or ""
+    body = open(args.body_file, encoding="utf-8").read() if args.body_file else args.body or ""
 
     payload = {
         "title": args.title,
@@ -92,7 +92,7 @@ def cmd_pr_create(args: argparse.Namespace) -> None:
     pr_url = result.get("html_url") or result.get("url") or ""
     print(f"PR created: {pr_url}")
     if pr_url:
-        with open("/tmp/pr-url", "w") as f:
+        with open("/tmp/pr-url", "w", encoding="utf-8") as f:
             f.write(pr_url)
 
 
@@ -123,7 +123,7 @@ def cmd_pr_list(args: argparse.Namespace) -> None:
 
 def cmd_issue_create(args: argparse.Namespace) -> None:
     owner_repo = args.repo or _repo()
-    body = open(args.body_file).read() if args.body_file else args.body or ""
+    body = open(args.body_file, encoding="utf-8").read() if args.body_file else args.body or ""
 
     payload = {
         "title": args.title,

@@ -303,6 +303,55 @@ def _dockerfile_has_version(text: str, version: str) -> bool:
     return False
 
 
+_HELPER_WRITE_RE = re.compile(
+    r">\s*(?P<path>[\w./+-]+\.(?:py|sh|bash|pl|rb))\b"
+)
+_INLINE_ARM_RE = re.compile(
+    r"aarch64|arm64|armv8|ldapr|rcpc|lse2|kunpeng", re.IGNORECASE
+)
+
+
+def _instructions(text: str) -> list[str]:
+    """按续行符把 Dockerfile 拆成逻辑指令，用于定位单条 RUN 内的内联写入。"""
+    instructions: list[str] = []
+    buffer: list[str] = []
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not buffer and (not line.strip() or line.lstrip().startswith("#")):
+            continue
+        buffer.append(line)
+        if line.endswith("\\"):
+            continue
+        instructions.append("\n".join(buffer))
+        buffer = []
+    if buffer:
+        instructions.append("\n".join(buffer))
+    return instructions
+
+
+def inline_arm_helper_writes(text: str) -> list[str]:
+    """同一条 RUN 内写出、且内容与 ARM 相关的辅助脚本文件名。
+
+    只看脚本内容所在的指令本身，避免把 ``TARGETARCH``/``arm64`` 这类架构映射
+    误判成 ARM 源码修改；写 base64/gzip 等与架构无关的辅助脚本不受影响，
+    服务运行配置（``/etc`` 下的脚本）也不算源码修改。
+    """
+    names: list[str] = []
+    for instruction in _instructions(text or ""):
+        if not instruction.lstrip().upper().startswith("RUN"):
+            continue
+        if not _INLINE_ARM_RE.search(instruction):
+            continue
+        for match in _HELPER_WRITE_RE.finditer(instruction):
+            path = match.group("path")
+            if path.startswith("/etc/"):
+                continue
+            name = path.rsplit("/", 1)[-1]
+            if name not in names:
+                names.append(name)
+    return names
+
+
 def check_dockerfile(
     text: str, new_version: str, aarch64_patch: str | None = None
 ) -> list[str]:
@@ -322,6 +371,22 @@ def check_dockerfile(
             findings.append("aarch64_patch 不是有效的文本 unified diff")
         if "aarch64.patch" not in stripped:
             findings.append("返回 aarch64_patch 时 Dockerfile 必须 COPY 并应用 aarch64.patch")
+    # 反向校验：ARM 适配的内联文件覆盖就是 upstream_arm 要求提取的形态。
+    # 只做单向校验时，新版本从内联版本复制而来就会把已提取的 patch 退回内联。
+    inline = inline_arm_helper_writes(stripped)
+    if inline:
+        names = "、".join(inline)
+        if patch or "aarch64.patch" in stripped:
+            findings.append(
+                f"Dockerfile 已应用 aarch64.patch，但仍在 RUN 内联写入 {names}；"
+                "必须删除内联修改，保证 ARM 修改只通过 aarch64.patch 应用一次"
+            )
+        else:
+            findings.append(
+                f"Dockerfile 在 RUN 内联写入 ARM 相关脚本 {names}；"
+                "ARM 适配的内联覆盖必须提取到同目录 aarch64.patch，"
+                "在 Dockerfile 里 COPY 并应用，并通过 aarch64_patch 返回该 diff"
+            )
     return findings
 
 

@@ -267,7 +267,7 @@ def _bounded_candidate_snapshot(
         else:
             kind = "text"
             if size <= remaining:
-                content = path.read_text(errors="replace")
+                content = path.read_text(errors="replace", encoding="utf-8")
                 if len(content) <= remaining:
                     snapshot[relative] = content
                     remaining -= len(content)
@@ -352,7 +352,7 @@ def _failure_knowledge_section(review: Mapping[str, object]) -> str:
     to no section rather than failing the repair round.
     """
     try:
-        document = _knowledge_path().read_text()
+        document = _knowledge_path().read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return ""
     try:
@@ -370,7 +370,7 @@ def build_role_prompt(
     workspace: Path | None = None,
 ) -> str:
     try:
-        instructions = (_PROMPT_DIR / _PROMPT_FILES[role]).read_text()
+        instructions = (_PROMPT_DIR / _PROMPT_FILES[role]).read_text(encoding="utf-8")
     except (KeyError, OSError) as error:
         raise GenerationPipelineError(f"prompt is unavailable for role {role}") from error
     app_root = _app_root_relative(task)
@@ -657,7 +657,8 @@ def _write_report(
     safe_payload = _redact(dict(payload), api_key)
     (report_dir / name).write_text(
         json.dumps(safe_payload, ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
 
 

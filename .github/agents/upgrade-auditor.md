@@ -64,18 +64,21 @@
 `arm_source_candidates` 是 Harness 的静态候选，不是最终结论。必须结合固定上游版本
 确认修改对象和 ARM 因果关系，不能见 `patch`、`sed -i` 就报告不支持。
 
-- `unsupported` 仅适用于：主软件通过源码构建；为了让该软件在鲲鹏 ARM 上构建或
-  安装成功，必须修改其上游源码或上游构建系统；patch 内容、aarch64 条件或源码中的
+- `unsupported` 仅适用于：为了让主软件在鲲鹏 ARM 上构建或安装成功，必须修改其上游
+  源码、上游构建系统或其上游发布的预编译产物；patch 内容、aarch64 条件或源码中的
   架构语义能证明这种因果关系。无需额外做一次未修改源码的对照构建。
+  二进制安装不豁免：内联脚本对上游 aarch64 产物做指令/结构改写（如 LDAPR→LDAR）
+  同样算 `unsupported`。
 - 通用安全/bug 修复、GCC/Boost 等版本兼容、依赖版本调整，若没有 ARM 因果证据，
   返回 `not_detected`。仅修改独立第三方依赖也不能归因给主软件。
 - 服务运行配置（包括 `core-site.xml`、`hdfs-site.xml` 等）、启动脚本、环境变量、
   端口/数据目录/内存参数、Dockerfile 和测试脚本修改均返回 `not_detected`。
 - 构建系统文件属于源码：CMake、Bazel、Makefile、configure、Maven 等文件中的 ARM
   适配可以判定 `unsupported`。
-- 修改直接写在 Dockerfile 的 `sed`、`perl`、覆盖文件等内联命令中时，返回
-  `extraction_required=true`，由修复 Agent 提取为 `aarch64.patch`。已有 patch 文件
-  一律保持原样，返回 `extraction_required=false`，不要求改名、复制或再次应用。
+- 修改直接写在 Dockerfile 的 `sed`、`perl`、覆盖文件、`printf`/`cat`/`heredoc` 落盘
+  辅助脚本等内联命令中时，返回 `extraction_required=true`，由修复 Agent 提取为
+  `aarch64.patch`。已有 patch 文件一律保持原样，返回 `extraction_required=false`，
+  不要求改名、复制或再次应用。
 - `upstream_arm.evidence` 写明固定版本、修改文件和 ARM 因果依据。
 
 ## 输出契约

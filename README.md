@@ -218,6 +218,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | `[self-hosted, Linux, oe-any]` | 架构无关 Job（场景二的 discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记），X64 与 ARM64 都可承接 |
 | `[self-hosted, Linux, X64]` | 监控、查询等轻量 Job（场景三） |
 | `[self-hosted, Linux, ARM64, oe-issue-poll]` | 三个场景的 Issue 轮询 Job（hwy2 专用轮询机，与镜像构建机隔离） |
+| `[self-hosted, Linux, oe-unit-test]` | 单测门禁（hwy2 上的两个专用实例，见 [2.5 单测门禁](#25-单测门禁)） |
 
 Runner 需预装 **Docker 与 buildx**。能力由 Job 启动时的 `scripts/runner_preflight.py` 自检把关——**缺失即失败，不做临时安装**。同一 Runner 上会有并发 Job，镜像 tag 与容器名均携带唯一标识，避免互相覆盖。
 
@@ -369,6 +370,35 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 CI 修复组件（**Fix PR CI failures**）只保留手动 / 显式调用：`workflow_dispatch` 指定 `source_repo` / `pr_number` / `source_platform` 触发一次完整修复链（会真实写 fix 分支与 Fix PR），可用 `x64_runner_labels` / `amd64_runner_labels` / `arm64_runner_labels` 临时指定机器。**Watch CI failed PRs** 也只保留手动触发，不再有 cron。
 
 场景四的入口是 **Generate Test Scripts**：只支持 `workflow_dispatch` 手动触发，`app` 必填（目标仓目录名，如 `kvrocks`），同名应用跨域时用 `domain` 消歧，`source_url` 可选（仅作为生成提示）。应用不存在、已有 `tests/test.sh` 或缺 Dockerfile 会直接失败，不会静默跳过。
+
+### 2.5 单测门禁
+
+[`unit-tests.yml`](.github/workflows/unit-tests.yml) 是仓库唯一的 `pull_request` / `push` 门禁，跑在 hwy2 的两个专用 `oe-unit-test` Runner 上（与镜像构建机和 Issue 轮询 Runner 隔离，单测只占轻量资源，不会被长构建卡住）。
+
+| 触发 | 范围 | 耗时 |
+|------|------|------|
+| `pull_request` | 快速层 `pytest -m "not slow"`（976 个） | 约 15 秒 |
+| `push` 到 `main` / 手动 | 全量 `pytest`（1599 个） | 约 4 分钟 |
+| PR 下评论 `/retest` | 在该 PR 的 head 上重跑快速层 | 约 15 秒 |
+
+分层由 [`tests/conftest.py`](tests/conftest.py) 自动完成：会 shell out 到进程（git / bash / docker）或依赖 POSIX 行为的测试模块打 `slow` 标记，快速层用 `-m "not slow"` 排除。读取真实知识库的 3 个用例需要 `KB_DIR`，知识库未检出时标记为 skip 而不是失败。
+
+`/retest` 只接受 `OWNER` / `MEMBER` / `COLLABORATOR` 的评论，且只在 PR 下生效（普通 Issue 评论不触发）。`issue_comment` 事件跑的是默认分支上的 workflow 文件，所以该 job 显式检出 `refs/pull/<N>/head` 而不是默认分支代码。也可以直接在 Actions 页面用 **Run workflow** 手动触发，或在已跑过的 PR 上点 **Re-run jobs**。
+
+注册 Runner（hwy2 上，root）：
+
+```bash
+./deploy/unit-test-runners/install.sh <github-token>
+```
+
+脚本向 GitHub 换取一次性注册令牌（只存在于进程内存，不落盘、不写日志），下载与本机架构匹配的 Runner，配置两个实例 `hwy2-unit-test-1` / `hwy2-unit-test-2` 并以 systemd 服务启动。`REPO` / `RUNNER_HOME` / `COUNT` / `VERSION` / `RUNNER_USER` 可用环境变量覆盖。
+
+本地跑同一套门禁：
+
+```bash
+python -m pytest -m "not slow"   # 快速层
+python -m pytest                 # 全量
+```
 
 ---
 

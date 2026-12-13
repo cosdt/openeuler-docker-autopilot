@@ -153,7 +153,7 @@ def _update_source_issue(
 
 def _load_evidence(path: Path, label: str) -> Mapping[str, object]:
     try:
-        payload = json.loads(path.read_text())
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise IssueLifecycleError(f"{label} evidence is invalid") from error
     if not isinstance(payload, Mapping):

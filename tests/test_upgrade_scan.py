@@ -254,7 +254,9 @@ class FindUpdatesTest(unittest.TestCase):
                 "generate_timeout_minutes: 120\n---\n# kvrocks\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(app_notes, "NOTES_DIR", Path(tmp)):
+            with mock.patch.object(
+                app_notes, "_notes_dir", return_value=Path(tmp)
+            ):
                 result = self._scan("v2.16.0")
 
         audit = result["audits"][0]
@@ -311,7 +313,9 @@ class FindUpdatesTest(unittest.TestCase):
                 "generate_timeout_minutes: 120\n---\n# kvrocks\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(app_notes, "NOTES_DIR", Path(tmp)):
+            with mock.patch.object(
+                app_notes, "_notes_dir", return_value=Path(tmp)
+            ):
                 result = self._scan()
 
         item = result["updates"][0]

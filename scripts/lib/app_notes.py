@@ -38,8 +38,6 @@ def _notes_dir() -> Path:
     return PROJECT_ROOT / "config" / "app-notes"
 
 
-NOTES_DIR = _notes_dir()
-
 # 与 workflow 输入默认值保持一致（prepare 240 / validate 180 / agent 90）。
 DEFAULT_GENERATE_TIMEOUT_MINUTES = 90
 DEFAULT_BUILD_TIMEOUT_MINUTES = 180

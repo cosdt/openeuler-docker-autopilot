@@ -16,14 +16,14 @@ def score_from_artifacts(artifacts_dir: str = ".") -> dict:
 
     # Check build logs for failures
     for log in Path(artifacts_dir).glob("**/build-*.log"):
-        content = log.read_text(errors="replace")
+        content = log.read_text(errors="replace", encoding="utf-8")
         arch = "amd64" if "amd64" in log.name else "arm64"
         if "ERROR" in content or "FAILED" in content:
             build_success[arch] = False
 
     # Check test results
     for junit in Path(artifacts_dir).glob("**/*.junit.xml"):
-        content = junit.read_text(errors="replace")
+        content = junit.read_text(errors="replace", encoding="utf-8")
         arch = junit.stem  # amd64 | arm64
         if arch not in test_pass_rate:
             continue

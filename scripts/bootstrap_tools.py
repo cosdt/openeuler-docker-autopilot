@@ -39,7 +39,7 @@ def _parser() -> argparse.ArgumentParser:
 def _write_json(path: Path, value: dict) -> None:
     path.write_text(
         json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    )
+    , encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.output_json:
         _write_json(args.output_json, summary)
     if args.github_output:
-        with args.github_output.open("a") as output:
+        with args.github_output.open("a", encoding="utf-8") as output:
             for name, details in sorted(tools.items()):
                 output.write(f"{name}_path={details['path']}\n")
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))

@@ -16,6 +16,9 @@
 3. **版本固定**：只使用契约给出的上游 tag / commit，不得改成 `latest`、`main`、
    `master` 等可变引用。
 4. **ARM 上游源码修改**：若为主软件在鲲鹏 ARM 上构建或安装成功而需要修改其上游源码或构建系统，不要在 Dockerfile 中保留 `sed`、`perl`、覆盖文件等内联修改。将修改整理为有效统一 diff，同时写入 staging 的 `aarch64.patch` 并通过最终响应的 `aarch64_patch` 字段返回；Dockerfile 使用 `COPY aarch64.patch ...` 并应用，且只应用一次。其它已有 patch 保持原样；服务运行配置、启动脚本、通用兼容修复和独立第三方依赖修改不提取；无需提取时返回 `null`，不要创建空 patch。
+   - 二进制安装同样适用：用 `printf`/`cat`/`heredoc` 内联写出脚本、再在上游下载的预编译产物上做架构性改写（例如把 LDAPR 指令改写成 LDAR），也属于“让主软件在鲲鹏 ARM 上装得起来”的修改，必须提取。典型判定：同一 `RUN` 里既出现 `aarch64`/`arm64`/`armv8`/`ldapr`/`rcpc` 等架构关键词，又有 `> /tmp/xxx.py` 这类脚本落盘。
+   - 不需要提取的：仅按 `TARGETARCH` 选择下载产物/包名的架构映射、与架构无关的辅助脚本（如 base64 解出通用 patch），以及安装后写配置文件。
+   - 抄上一版 Dockerfile 不算继承结论：上一版是内联写法就说明它没被提取，新版本必须补上 `aarch64.patch`，不能因为“最小结构差异”继续内联。
 5. **最小结构差异**：保留旧 Dockerfile 的阶段划分、`ENV`、`WORKDIR`、`COPY`、
    `ENTRYPOINT`、`CMD`、`HEALTHCHECK` 等结构；只改动与版本升级直接相关的部分。
    旧文件中的注释可以保留，但不要新增注释。

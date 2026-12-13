@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.harness import upgrade_apply  # noqa: E402
 from scripts.lib import version_upgrade  # noqa: E402
+
+
+def _make_executable(path: Path) -> Path:
+    """Mark a generated test script executable.
+
+    ``kunpeng.not_executable`` only fires on POSIX, so a test that forgets the
+    executable bit passes on Windows and fails on the Linux runners.
+    """
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return path
 
 _EVIDENCE = {
     "tag": "v2.17.0",
@@ -212,7 +223,7 @@ class DockerfilePromptTest(unittest.TestCase):
                 "---\napp: kvrocks\n---\n# kvrocks\n\n先确认下载 URL。\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(app_notes, "NOTES_DIR", Path(tmp)):
+            with mock.patch.object(app_notes, "_notes_dir", return_value=Path(tmp)):
                 notes = app_notes.load("kvrocks")
         prompt = upgrade_apply.build_dockerfile_prompt(
             app="kvrocks",
@@ -518,6 +529,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                 "test_nothing\n",
                 encoding="utf-8",
             )
+            _make_executable(tests_dir / "test.sh")
             plan = version_upgrade.plan_upgrade(app)
             with self.assertRaises(version_upgrade.UpgradeError):
                 upgrade_apply._ensure_test_script(
@@ -540,6 +552,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                 encoding="utf-8",
                 newline="\n",
             )
+            _make_executable(script)
             plan = version_upgrade.plan_upgrade(app)
 
             status = upgrade_apply._ensure_test_script(
@@ -567,6 +580,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                 encoding="utf-8",
                 newline="\n",
             )
+            _make_executable(script)
             plan = version_upgrade.plan_upgrade(app)
 
             status = upgrade_apply._ensure_test_script(
@@ -593,6 +607,7 @@ class EnsureTestScriptTest(unittest.TestCase):
                 "#!/bin/bash\nset -euo pipefail\n" + _COMPLIANT_BODY + "\nexit 0\n"
             )
             script.write_text(original, encoding="utf-8", newline="\n")
+            _make_executable(script)
             plan = version_upgrade.plan_upgrade(app)
 
             with self.assertRaises(version_upgrade.UpgradeError):

@@ -103,7 +103,7 @@ def _validate_reports(root: Path, *, task: TaskSpec) -> None:
         if not path.is_file():
             raise CandidateBundleError(f"{name} validation report is required")
         try:
-            report = json.loads(path.read_text())
+            report = json.loads(path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
             raise CandidateBundleError(f"{name} validation report is invalid") from exc
         if not isinstance(report, dict) or report.get("status") != "passed":
@@ -134,7 +134,7 @@ def _validate_reports(root: Path, *, task: TaskSpec) -> None:
 def _validate_results(root: Path, *, task: TaskSpec, run_id: str) -> None:
     path = root / "reports" / "results.json"
     try:
-        results = json.loads(path.read_text())
+        results = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
         raise CandidateBundleError("results.json is invalid") from exc
     if not isinstance(results, dict) or results.get("schema_version") != 1:
@@ -217,7 +217,7 @@ class CandidateBundle:
                 "request_key is only valid for an oe-upgrade candidate"
             )
 
-        (root / "task-spec.json").write_text(task.to_json() + "\n")
+        (root / "task-spec.json").write_text(task.to_json() + "\n", encoding="utf-8")
         _validate_reports(root, task=task)
         _validate_results(
             root,
@@ -281,7 +281,8 @@ class CandidateBundle:
         )
         (root / "manifest.json").write_text(
             json.dumps(asdict(manifest), ensure_ascii=False, indent=2, sort_keys=True)
-            + "\n"
+            + "\n",
+            encoding="utf-8",
         )
         return cls(root=root, task=task, manifest=manifest)
 
@@ -292,7 +293,7 @@ class CandidateBundle:
         root = Path(root)
         manifest_path = root / "manifest.json"
         try:
-            raw_manifest = json.loads(manifest_path.read_text())
+            raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if isinstance(raw_manifest, dict) and isinstance(
                 raw_manifest.get("architectures"), list
             ):
@@ -325,7 +326,7 @@ class CandidateBundle:
             raise CandidateBundleError("candidate content checksum is invalid")
 
         try:
-            task = TaskSpec.from_json((root / "task-spec.json").read_text())
+            task = TaskSpec.from_json((root / "task-spec.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError, TaskSpecError) as exc:
             raise CandidateBundleError("candidate TaskSpec is invalid") from exc
         if task.task_id != manifest.task_id:
@@ -374,10 +375,10 @@ class CandidatePromotion:
 
 def _merge_image_list(workspace: TargetWorkspace, task: TaskSpec) -> None:
     path = workspace.path / task.domain / "image-list.yml"
-    data = yaml.safe_load(path.read_text()) or {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     images = data.setdefault("images", {})
     images[task.app] = task.app
-    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
 def promote_candidate(
