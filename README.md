@@ -379,8 +379,11 @@ CI 修复组件（**Fix PR CI failures**）只保留手动 / 显式调用：`wor
 |------|------|------|
 | `pull_request` | 快速层 `pytest -m "not slow"`（976 个） | 约 15 秒 |
 | `push` 到 `main` / 手动 | 全量 `pytest`（1599 个） | 约 4 分钟 |
+| PR 下评论 `/retest` | 在该 PR 的 head 上重跑快速层 | 约 15 秒 |
 
 分层由 [`tests/conftest.py`](tests/conftest.py) 自动完成：会 shell out 到进程（git / bash / docker）或依赖 POSIX 行为的测试模块打 `slow` 标记，快速层用 `-m "not slow"` 排除。读取真实知识库的 3 个用例需要 `KB_DIR`，知识库未检出时标记为 skip 而不是失败。
+
+`/retest` 只接受 `OWNER` / `MEMBER` / `COLLABORATOR` 的评论，且只在 PR 下生效（普通 Issue 评论不触发）。`issue_comment` 事件跑的是默认分支上的 workflow 文件，所以该 job 显式检出 `refs/pull/<N>/head` 而不是默认分支代码。也可以直接在 Actions 页面用 **Run workflow** 手动触发，或在已跑过的 PR 上点 **Re-run jobs**。
 
 注册 Runner（hwy2 上，root）：
 

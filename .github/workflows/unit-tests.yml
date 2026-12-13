@@ -4,11 +4,16 @@ name: Unit tests
 #
 #   pull_request  → 只跑快速层（`-m "not slow"`），约 15 秒
 #   push main     → 跑全量 1599 个测试，约 4 分钟
+#   评论 /retest   → 在 PR 上重跑快速层（需写权限）
 #   手动          → 全量
 #
 # 跑在 hwy2 的两个专用 Runner 上（`oe-unit-test`），与镜像构建机和 Issue 轮询
 # Runner 隔离：单测只占轻量资源，不会被长构建卡住，也不会卡住构建。
 # hwy2 是 ARM64 机器，快速层是纯逻辑，双架构都能跑。
+#
+# 注册 Runner（hwy2 上，root）：
+#   sudo ./deploy/unit-test-runners/install.sh <github-token>
+# 未注册前 job 会一直排队（找不到 `oe-unit-test` 标签的 Runner）。
 
 on:
   pull_request:
@@ -16,6 +21,9 @@ on:
     branches:
       - main
   workflow_dispatch:
+  issue_comment:
+    types:
+      - created
 
 permissions:
   contents: read
@@ -28,7 +36,7 @@ env:
 jobs:
   fast:
     name: Fast tier (PR gate)
-    if: github.event_name != 'push'
+    if: github.event_name == 'pull_request'
     runs-on: [self-hosted, Linux, oe-unit-test]
     timeout-minutes: 10
     steps:
@@ -40,6 +48,48 @@ jobs:
 
       # 3 个断言读真实知识库的用例需要 KB_DIR；拿不到时 clone-retry 降级为告警，
       # conftest 会把它们标记为 skip 而不是失败。
+      - name: Clone knowledge base
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          destination: knowledge-base
+          depth: "1"
+          optional: "true"
+
+      - name: Install test runner
+        run: >-
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install pytest
+
+      - name: Run fast tier
+        env:
+          KB_DIR: ${{ github.workspace }}/knowledge-base
+        run: >-
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest -m "not slow"
+
+  # 评论 /retest 触发。issue_comment 跑的是默认分支上的 workflow 文件，所以
+  # 必须显式检出 PR 的 head，而不是默认分支的代码。
+  retest:
+    name: Retest (comment)
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      github.event.comment.body == '/retest' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+               github.event.comment.author_association)
+    runs-on: [self-hosted, Linux, oe-unit-test]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
       - name: Clone knowledge base
         uses: ./.github/actions/clone-retry
         with:
