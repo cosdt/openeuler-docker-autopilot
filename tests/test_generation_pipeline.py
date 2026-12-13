@@ -2809,8 +2809,10 @@ def test_malformed_advisory_knowledge_does_not_crash_fixer_prompt(
     from scripts.lib import generation_pipeline
 
     malformed = tmp_path / "failure-patterns.yml"
-    malformed.write_text("patterns:\n  - id: truncated\n")
-    monkeypatch.setattr(generation_pipeline, "_KNOWLEDGE_PATH", malformed)
+    malformed.write_text("patterns:\n  - id: truncated\n", encoding="utf-8")
+    monkeypatch.setattr(
+        generation_pipeline, "_knowledge_path", lambda: malformed
+    )
 
     prompt = generation_pipeline.build_role_prompt(
         role="fixer",
