@@ -52,7 +52,7 @@ def _parse_meta_yml(app_dir: str) -> list[str]:
     meta_path = os.path.join(app_dir, "meta.yml")
     if not os.path.exists(meta_path):
         return []
-    with open(meta_path) as f:
+    with open(meta_path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     return list(data.keys())
 
@@ -62,7 +62,7 @@ def _parse_image_info(app_dir: str) -> Optional[dict]:
     info_path = os.path.join(app_dir, "doc", "image-info.yml")
     if not os.path.exists(info_path):
         return None
-    with open(info_path) as f:
+    with open(info_path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 

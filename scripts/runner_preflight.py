@@ -56,7 +56,7 @@ def collect_snapshot(
     return RunnerSnapshot(
         architecture=machine or platform.machine(),
         cpu_count=cpu_count if cpu_count is not None else (os.cpu_count() or 0),
-        memory_available_bytes=parse_meminfo(meminfo_path.read_text()),
+        memory_available_bytes=parse_meminfo(meminfo_path.read_text(encoding="utf-8")),
         disk_free_bytes=disk_free_fn(workspace),
         docker_server_version=command_output(
             ["docker", "version", "--format", "{{.Server.Version}}"]
@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
 
     encoded = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     if args.output_json:
-        args.output_json.write_text(encoded)
+        args.output_json.write_text(encoded, encoding="utf-8")
     print(encoded, end="")
     return 0
 

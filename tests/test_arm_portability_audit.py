@@ -109,6 +109,24 @@ def test_inspect_repo_adaptation_ignores_other_versions(tmp_path: Path) -> None:
     assert not any("0.9.0" in line for line in result["source_modified"]["evidence"])
 
 
+def test_inline_helper_write_counts_as_source_modification(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    app_dir = repo / "Storage" / "demo"
+    dockerfile = (
+        "FROM openeuler/openeuler:24.03-lts-sp4\n"
+        "RUN printf '%s\\n' \\\n"
+        "    'if not aarch64(): sys.exit(0)' \\\n"
+        "    > /tmp/patch_rcpc.py\n"
+    )
+    result = audit.inspect_repo_adaptation(
+        app_dir, dockerfile, "1.10.0", "24.03-lts-sp4"
+    )
+    assert result["source_modified"]["status"] == "yes"
+    assert any(
+        "patch_rcpc.py" in line for line in result["source_modified"]["evidence"]
+    )
+
+
 def test_latest_mdu_skips_openEuler_like_version_dirs(tmp_path: Path) -> None:
     repo = tmp_path / "target"
     _write(

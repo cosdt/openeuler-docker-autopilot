@@ -113,7 +113,7 @@ def _legacy_main() -> None:
 
 
 def _validate_task_contract(args: argparse.Namespace) -> dict[str, object]:
-    task = TaskSpec.from_json(args.task_spec.read_text())
+    task = TaskSpec.from_json(args.task_spec.read_text(encoding="utf-8"))
     if args.phase == "generated":
         if task.scenario == "oe-upgrade":
             return validate_generated_add_version_target(

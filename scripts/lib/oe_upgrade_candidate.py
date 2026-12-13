@@ -250,7 +250,7 @@ def extract_source_identity(source: Path, version: str) -> dict[str, object]:
     dockerfile_path = source / "Dockerfile"
     if not dockerfile_path.is_file() or dockerfile_path.is_symlink():
         raise CandidateDerivationError("candidate Dockerfile is missing or unsafe")
-    dockerfile = dockerfile_path.read_text()
+    dockerfile = dockerfile_path.read_text(encoding="utf-8")
     version_args: dict[str, str] = {}
     for match in re.finditer(
         r"^\s*ARG\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*VERSION[A-Za-z0-9_]*)"
@@ -335,7 +335,7 @@ def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, ob
             "row_added": False,
             "reason": "readme-update-skipped: file is missing",
         }
-    content = readme.read_text()
+    content = readme.read_text(encoding="utf-8")
     source_tag_suffix = source_oe.replace("-lts-sp", "sp").replace("-lts", "lts")
     source_tag = f"{task.version}-oe{source_tag_suffix.replace('.', '').replace('-', '')}"
     target_tag = _target_tag(task)
@@ -374,7 +374,7 @@ def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, ob
     while insert_at < len(lines) and lines[insert_at].lstrip().startswith("|"):
         insert_at += 1
     lines.insert(insert_at, new_row)
-    readme.write_text("".join(lines))
+    readme.write_text("".join(lines), encoding="utf-8")
     return {"path": relative, "row_added": True, "reason": ""}
 
 
@@ -416,18 +416,18 @@ def prepare_upgrade_candidate(
     dockerfile = source / "Dockerfile"
     if not dockerfile.is_file():
         raise CandidateDerivationError("derive_from Dockerfile is missing")
-    source_dockerfile = dockerfile.read_text()
+    source_dockerfile = dockerfile.read_text(encoding="utf-8")
     source_identity = extract_source_identity(source, task.version)
     copied_files = _copy_tree(source, target)
     source_oe = task.derive_from.split("/", 1)[1]
     target_dockerfile = target / "Dockerfile"
     rewritten, rewrites = rewrite_dockerfile_base(
-        target_dockerfile.read_text(),
+        target_dockerfile.read_text(encoding="utf-8"),
         source_oe=source_oe,
         target_oe=task.os_version,
         relative_path=f"{task.mdu_path}/{task.version}/{task.os_version}/Dockerfile",
     )
-    target_dockerfile.write_text(rewritten)
+    target_dockerfile.write_text(rewritten, encoding="utf-8")
     meta_entry = _append_meta(mdu / "meta.yml", task)
     readme_report = _append_readme(mdu / "README.md", task, source_oe)
     report = DerivationReport(
@@ -448,6 +448,7 @@ def prepare_upgrade_candidate(
     report_dir.mkdir(parents=True, exist_ok=True)
     (report_dir / "derivation-report.json").write_text(
         json.dumps(report.to_dict(), ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     return report

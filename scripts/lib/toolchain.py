@@ -56,7 +56,7 @@ class ToolchainLock:
     @classmethod
     def load(cls, path: Path) -> "ToolchainLock":
         try:
-            raw = json.loads(Path(path).read_text())
+            raw = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ToolchainError("toolchain lock must be valid JSON-compatible YAML") from exc
 
@@ -151,7 +151,7 @@ def parse_meminfo(content: str) -> int:
 
 def load_tool_paths(path: Path) -> dict[str, Path]:
     try:
-        payload = json.loads(Path(path).read_text())
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise PreflightError("bootstrap toolchain output is invalid") from exc
     tools = payload.get("tools") if isinstance(payload, dict) else None

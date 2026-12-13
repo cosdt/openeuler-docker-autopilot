@@ -1,0 +1,89 @@
+name: Unit tests
+
+# 单测门禁：仓库此前没有任何 push / pull_request 触发的测试。
+#
+#   pull_request  → 只跑快速层（`-m "not slow"`），约 15 秒
+#   push main     → 跑全量 1599 个测试，约 4 分钟
+#   手动          → 全量
+#
+# 跑在 hwy2 的两个专用 Runner 上（`oe-unit-test`），与镜像构建机和 Issue 轮询
+# Runner 隔离：单测只占轻量资源，不会被长构建卡住，也不会卡住构建。
+# hwy2 是 ARM64 机器，快速层是纯逻辑，双架构都能跑。
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  fast:
+    name: Fast tier (PR gate)
+    if: github.event_name != 'push'
+    runs-on: [self-hosted, Linux, oe-unit-test]
+    timeout-minutes: 10
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      # 3 个断言读真实知识库的用例需要 KB_DIR；拿不到时 clone-retry 降级为告警，
+      # conftest 会把它们标记为 skip 而不是失败。
+      - name: Clone knowledge base
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          destination: knowledge-base
+          depth: "1"
+          optional: "true"
+
+      - name: Install test runner
+        run: >-
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install pytest
+
+      - name: Run fast tier
+        env:
+          KB_DIR: ${{ github.workspace }}/knowledge-base
+        run: >-
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest -m "not slow"
+
+  full:
+    name: Full suite
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, Linux, oe-unit-test]
+    timeout-minutes: 30
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Clone knowledge base
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://github.com/${{ vars.KB_REPO || 'cosdt/openeuler-docker-images-KonwledgeBase' }}.git"
+          destination: knowledge-base
+          depth: "1"
+          optional: "true"
+
+      - name: Install test runner
+        run: >-
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install pytest
+
+      - name: Run full suite
+        env:
+          KB_DIR: ${{ github.workspace }}/knowledge-base
+        run: >-
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest

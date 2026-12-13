@@ -42,7 +42,7 @@ class NativeRepairResult:
 
 def _load_failure_report(path: Path, error: Exception) -> dict[str, object]:
     try:
-        payload = json.loads(path.read_text())
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         payload = {"status": "failed", "failure": str(error)}
     if not isinstance(payload, dict):
@@ -81,7 +81,8 @@ def _write_fixer_report(
     )
     path.write_text(
         json.dumps(safe_payload, ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
 
 
@@ -265,7 +266,8 @@ def _needs_human_decision(
         terminal["gate"] = _redact(dict(gate), api_key)
     (report_dir / "convergence-report.json").write_text(
         json.dumps(terminal, ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     return RoundDecision(
         converged=False,
@@ -299,7 +301,8 @@ def _hard_stop_decision(
     }
     (report_dir / "convergence-report.json").write_text(
         json.dumps(terminal, ensure_ascii=False, indent=2, sort_keys=True)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     return RoundDecision(
         converged=False,
@@ -946,7 +949,8 @@ def validate_native_with_repairs(
                         indent=2,
                         sort_keys=True,
                     )
-                    + "\n"
+                    + "\n",
+                    encoding="utf-8",
                 )
                 return NativeRepairResult(
                     status="passed",
@@ -971,7 +975,8 @@ def validate_native_with_repairs(
                         indent=2,
                         sort_keys=True,
                     )
-                    + "\n"
+                    + "\n",
+                    encoding="utf-8",
                 )
                 log(
                     f"native:{architecture}",

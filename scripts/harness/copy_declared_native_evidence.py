@@ -18,7 +18,7 @@ from scripts.lib.task_spec import TaskSpec  # noqa: E402
 def copy_declared(
     *, task_spec: Path, source: Path, destination: Path
 ) -> list[str]:
-    task = TaskSpec.from_json(task_spec.read_text())
+    task = TaskSpec.from_json(task_spec.read_text(encoding="utf-8"))
     architectures = (
         task.architectures
         if task.schema_version == 2

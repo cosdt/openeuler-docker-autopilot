@@ -133,7 +133,8 @@ from scripts.lib.issue_router import (
 
 def _write_json(path: Path, value: dict) -> None:
     path.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
 
 
@@ -146,14 +147,14 @@ def _print_json(value: dict) -> None:
 
 
 def _load_task(path: Path) -> TaskSpec:
-    return TaskSpec.from_json(path.read_text())
+    return TaskSpec.from_json(path.read_text(encoding="utf-8"))
 
 
 def _oe_upgrade_request(args: argparse.Namespace) -> None:
     options = parse_upgrade_issue(
         args.issue_number,
         args.title,
-        args.body_file.read_text(),
+        args.body_file.read_text(encoding="utf-8"),
         mode=args.mode,
     )
     request = UpgradeRequest.create(
@@ -173,7 +174,7 @@ def _oe_upgrade_request(args: argparse.Namespace) -> None:
 
 
 def _oe_upgrade_plan(args: argparse.Namespace) -> None:
-    request = UpgradeRequest.from_json(args.request.read_text())
+    request = UpgradeRequest.from_json(args.request.read_text(encoding="utf-8"))
     plan = plan_upgrade(args.workspace, request)
     _write_json(args.output, plan.to_dict())
     if args.summary_output is not None:
@@ -183,9 +184,9 @@ def _oe_upgrade_plan(args: argparse.Namespace) -> None:
             f"- MDU: {summary['mdu_count']}\n"
             f"- Tasks: {summary['task_count']}\n"
             f"- Planning failures: {summary['planning_failed_count']}\n"
-            f"- Warnings: {summary['warning_count']}\n"
+            f"- Warnings: {summary['warning_count']}\n",
+            encoding="utf-8",
         )
-    _print_json({"output": str(args.output), **plan.summary})
 
 
 def _oe_upgrade_prepare(args: argparse.Namespace) -> None:
@@ -948,7 +949,7 @@ def cmd_phase1_infra_evidence(args: argparse.Namespace) -> None:
         task=_load_task(args.task_spec),
         architecture=args.architecture,
         failed_stage=args.failed_stage,
-        failure=args.failure_log.read_text(errors="replace").strip(),
+        failure=args.failure_log.read_text(errors="replace", encoding="utf-8").strip(),
         report_path=args.report,
         junit_path=args.junit,
         attempts=args.attempts,
@@ -971,7 +972,7 @@ def cmd_phase1_decide(args: argparse.Namespace) -> None:
             else ("x86_64", "aarch64")
         )
         reports = {
-            architecture: json.loads(report_paths[architecture].read_text())
+            architecture: json.loads(report_paths[architecture].read_text(encoding="utf-8"))
             for architecture in required_architectures
             if report_paths[architecture] is not None
         }

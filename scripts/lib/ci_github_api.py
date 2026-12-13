@@ -150,7 +150,7 @@ def _extract_log_content(resp: requests.Response, job_name: str) -> str:
             with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
                 texts = []
                 for name in z.namelist()[:5]:
-                    with z.open(name) as f:
+                    with z.open(name, encoding="utf-8") as f:
                         texts.append(f.read().decode('utf-8', errors='replace')[:10000])
                 return '\n'.join(texts)
         except Exception as e:

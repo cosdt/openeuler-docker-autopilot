@@ -668,7 +668,7 @@ def main() -> None:
         # Try reading from GITHUB_EVENT_PATH
         event_path = os.environ.get("GITHUB_EVENT_PATH")
         if event_path:
-            with open(event_path) as f:
+            with open(event_path, encoding="utf-8") as f:
                 event = json.load(f)
             body = event.get("issue", {}).get("body", "")
         else:

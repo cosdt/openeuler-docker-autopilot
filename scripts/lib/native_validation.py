@@ -242,7 +242,7 @@ def _capture_status(
 
 def _file_log_summary(path: Path) -> str:
     lines: deque[str] = deque(maxlen=int(_CONTAINER_LOG_LINES))
-    with path.open(errors="replace") as stream:
+    with path.open(errors="replace", encoding="utf-8") as stream:
         for line in stream:
             line = line.rstrip("\r\n")
             if len(line) > _LOG_HEAD_CHARS + _LOG_TAIL_CHARS:
@@ -485,7 +485,8 @@ def _write_evidence(
     report_path.parent.mkdir(parents=True, exist_ok=True)
     junit_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
     suite = ET.Element(
         "testsuite",
@@ -711,7 +712,7 @@ def _validate_tool(path: Path, name: str) -> Path:
 def _os_name() -> str:
     try:
         values = {}
-        for line in Path("/etc/os-release").read_text().splitlines():
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
             key, separator, value = line.partition("=")
             if separator:
                 values[key] = value.strip().strip('"')
@@ -722,7 +723,7 @@ def _os_name() -> str:
 
 def _cpu_model() -> str:
     try:
-        for line in Path("/proc/cpuinfo").read_text().splitlines():
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
             key, separator, value = line.partition(":")
             if separator and key.strip().lower() in {
                 "model name",

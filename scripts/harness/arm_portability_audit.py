@@ -289,6 +289,13 @@ def inspect_repo_adaptation(
     for name, text in texts.items():
         for line in _collect_evidence_lines(text, _SOURCE_PATCH_MARKERS):
             patch_evidence.append(f"{name}: {line}")
+    # 内联落盘脚本（printf/cat/heredoc > xxx.py）同样是覆盖上游产物的形态；
+    # 只在同一条 RUN 带 ARM 关键词时计入，避免把架构无关的辅助脚本算成源码修改。
+    for name, text in texts.items():
+        for line in _collect_evidence_lines(
+            text, (r">\s*/?(?:tmp/)?[\w.+-]+\.(?:py|sh|bash|pl|rb)\b",)
+        ):
+            patch_evidence.append(f"{name}: {line}")
     for path in patch_files:
         relative = path.relative_to(app_dir).as_posix()
         patch_evidence.append(f"{relative}: patch file present")

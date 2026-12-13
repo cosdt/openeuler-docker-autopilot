@@ -212,7 +212,7 @@ class DockerfilePromptTest(unittest.TestCase):
                 "---\napp: kvrocks\n---\n# kvrocks\n\n先确认下载 URL。\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(app_notes, "NOTES_DIR", Path(tmp)):
+            with mock.patch.object(app_notes, "_notes_dir", return_value=Path(tmp)):
                 notes = app_notes.load("kvrocks")
         prompt = upgrade_apply.build_dockerfile_prompt(
             app="kvrocks",

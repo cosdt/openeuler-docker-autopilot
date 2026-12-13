@@ -74,7 +74,8 @@ def prepare_upgrade_tests(
         }
         (evidence_dir / "testcase-qa-round1.json").write_text(
             json.dumps(qa_payload, ensure_ascii=False, indent=2, sort_keys=True)
-            + "\n"
+            + "\n",
+            encoding="utf-8",
         )
         return UpgradeTestPreparationResult(
             status="reused-existing",
@@ -120,7 +121,8 @@ def prepare_upgrade_tests(
         json.dumps(
             creator.payload, ensure_ascii=False, indent=2, sort_keys=True
         )
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     sanitization = sanitize_agent_changes(
         workspace=workspace,
@@ -183,7 +185,7 @@ def prepare_upgrade_tests(
         if (evidence_dir / "testcase-qa-round2.json").is_file()
         else "testcase-qa-round1.json"
     )
-    qa_payload = json.loads(qa_path.read_text())
+    qa_payload = json.loads(qa_path.read_text(encoding="utf-8"))
     return UpgradeTestPreparationResult(
         status="generated",
         reused_existing=False,

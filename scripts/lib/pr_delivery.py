@@ -145,7 +145,8 @@ def _credential_environment(
                     "esac",
                     "",
                 )
-            )
+            ),
+            encoding="utf-8",
         )
         askpass.chmod(0o700)
         yield {
@@ -310,7 +311,7 @@ def delete_working_branch(
 
 def _load_json(path: Path, label: str) -> Mapping[str, object]:
     try:
-        payload = json.loads(path.read_text())
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise PRDeliveryError(f"{label} evidence is invalid") from error
     if not isinstance(payload, dict):
@@ -331,7 +332,7 @@ def _hadolint_lines(root: Path) -> tuple[str, ...]:
     path = root / "reports" / "hadolint.txt"
     if not path.is_file():
         raise PRDeliveryError("Hadolint evidence is required")
-    output = path.read_text(errors="replace")
+    output = path.read_text(errors="replace", encoding="utf-8")
     finding_lines = [
         line.strip()
         for line in output.splitlines()
@@ -355,7 +356,7 @@ def _hadolint_violation_count(root: Path) -> int:
         raise PRDeliveryError("Hadolint evidence is required")
     return sum(
         1
-        for line in path.read_text(errors="replace").splitlines()
+        for line in path.read_text(errors="replace", encoding="utf-8").splitlines()
         if re.search(r"\b(?:DL|SC)[0-9]{4}\b", line)
     )
 
@@ -576,7 +577,7 @@ def _fixer_process_lines(
 
 def _patch_changes(bundle: CandidateBundle) -> tuple[tuple[str, str], ...]:
     try:
-        lines = (bundle.root / "changes.patch").read_text().splitlines()
+        lines = (bundle.root / "changes.patch").read_text(encoding="utf-8").splitlines()
     except OSError as error:
         raise PRDeliveryError("candidate patch is unavailable") from error
 

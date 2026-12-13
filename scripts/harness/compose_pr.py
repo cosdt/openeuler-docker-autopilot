@@ -73,7 +73,7 @@ def _collect_build_logs() -> tuple[str, dict]:
         )
         chosen = None
         for log in candidates:
-            content = log.read_text(errors="replace")
+            content = log.read_text(errors="replace", encoding="utf-8")
             # A successful build has "naming to" and no "ERROR: failed to build"
             if "naming to" in content and "ERROR: failed to build" not in content:
                 chosen = (log, content)
@@ -81,7 +81,7 @@ def _collect_build_logs() -> tuple[str, dict]:
                 break
         if chosen is None and candidates:
             # No successful log; use the latest failure log
-            chosen = (candidates[0], candidates[0].read_text(errors="replace"))
+            chosen = (candidates[0], candidates[0].read_text(errors="replace", encoding="utf-8"))
 
         if chosen is None:
             sections.append(f"<details><summary>{arch} build (no log)</summary>\n\n_no build log found_\n</details>")
@@ -122,7 +122,7 @@ def _collect_test_results() -> tuple[str, dict]:
 
         blocks = []
         for jf in junit_files:
-            content = jf.read_text(errors="replace")
+            content = jf.read_text(errors="replace", encoding="utf-8")
             rel = jf.relative_to(target)
             # Parse pass/fail counts
             import re
@@ -163,7 +163,7 @@ def _collect_qa_records() -> str:
         lines.append("| 轮次 | 结论 | 摘要 | 问题数 |")
         lines.append("|------|------|------|--------|")
         for rec_path in records:
-            rec = json.loads(rec_path.read_text())
+            rec = json.loads(rec_path.read_text(encoding="utf-8"))
             approved = "✓ 通过" if rec.get("approved") else "✗ 需修正"
             summary = (rec.get("summary") or "")[:80]
             issues = rec.get("issues") or []
@@ -172,7 +172,7 @@ def _collect_qa_records() -> str:
         ai_path = app_dir / "test-ai-result.json"
         if ai_path.exists():
             try:
-                ai = json.loads(ai_path.read_text())
+                ai = json.loads(ai_path.read_text(encoding="utf-8"))
                 lines.append(f"\nCreator self-assessment: `{json.dumps(ai, ensure_ascii=False)[:300]}`")
             except json.JSONDecodeError:
                 pass
@@ -248,7 +248,7 @@ def compose_pr_body(scenario: str, oe_version: str = "") -> str:
     ]
 
     body = "\n".join(parts)
-    Path("/tmp/pr-body.md").write_text(body)
+    Path("/tmp/pr-body.md").write_text(body, encoding="utf-8")
     return body
 
 
@@ -266,7 +266,7 @@ def compose_pr_title(scenario: str) -> str:
     else:
         title = f"[auto] {app_name} {app_version} on {os_version}"
 
-    Path("/tmp/pr-title").write_text(title)
+    Path("/tmp/pr-title").write_text(title, encoding="utf-8")
     return title
 
 

@@ -385,7 +385,7 @@ def prepare_scratch(workspace: Path) -> Path:
     if not (workspace / ".git").is_dir():
         return scratch
     exclude.parent.mkdir(parents=True, exist_ok=True)
-    existing = exclude.read_text() if exclude.is_file() else ""
+    existing = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
     entries = existing.splitlines()
     missing = [
         entry
@@ -395,7 +395,7 @@ def prepare_scratch(workspace: Path) -> Path:
     if missing:
         separator = "" if not existing or existing.endswith("\n") else "\n"
         addition = "".join(entry + "\n" for entry in missing)
-        exclude.write_text(f"{existing}{separator}{addition}")
+        exclude.write_text(f"{existing}{separator}{addition}", encoding="utf-8")
     return scratch
 
 
