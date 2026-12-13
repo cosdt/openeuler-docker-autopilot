@@ -35,7 +35,7 @@ fi
 
 if [ "$#" -lt 1 ] || [ -z "$1" ]; then
   echo "用法：$0 <github-token>" >&2
-  echo "      或 TOKEN_FILE=/etc/oe-issue-poll/token $0" >&2
+  echo "      $0 --token-file /etc/oe-issue-poll/token" >&2
   exit 1
 fi
 
@@ -95,6 +95,13 @@ URL="https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/${TA
 
 mkdir -p "${RUNNER_HOME}"
 
+# 已经是目标账户时直接执行，避免依赖可能不存在的 sudo。
+if [ "$(id -un)" = "${RUNNER_USER}" ]; then
+  AS_RUNNER() { "$@"; }
+else
+  AS_RUNNER() { sudo -u "${RUNNER_USER}" "$@"; }
+fi
+
 for index in $(seq 1 "${COUNT}"); do
   NAME="hwy2-unit-test-${index}"
   DIR="${RUNNER_HOME}/${NAME}"
@@ -102,7 +109,7 @@ for index in $(seq 1 "${COUNT}"); do
   echo "==> 配置 ${NAME}（${DIR}）"
   if [ -f "${DIR}/.runner" ]; then
     echo "    已注册，先移除旧配置"
-    (cd "${DIR}" && sudo -u "${RUNNER_USER}" ./config.sh remove --unattended --token "${REGISTRATION_TOKEN}") || true
+    (cd "${DIR}" && AS_RUNNER ./config.sh remove --unattended --token "${REGISTRATION_TOKEN}") || true
   fi
   # 先停掉可能残留的服务，否则 rm -rf 后 systemd 仍指向已删除的目录。
   if [ -f "${DIR}/svc.sh" ]; then
@@ -120,7 +127,7 @@ for index in $(seq 1 "${COUNT}"); do
   # 只有 Runner 自己的目录归 runner 用户；下载的压缩包保持 root，避免被作业改写。
   chown -R "${RUNNER_USER}:${RUNNER_USER}" "${DIR}"
 
-  sudo -u "${RUNNER_USER}" bash -c "
+  AS_RUNNER bash -c "
     set -euo pipefail
     cd '${DIR}'
     ./config.sh \
