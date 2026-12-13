@@ -17,8 +17,10 @@
 - Agent 失败/超时/静态契约不通过时回退到两条通用用例（非阻断）；
 - 已有人工维护的用例不动；任何情况下 ``packages/<pkg>`` 不存在都跳过。
 
-``--cases-only`` 模式只补 ``tests/cases.yml``，不碰 ``supported-versions.yml``，
-用于「版本无法升级」但仍需补测试的包。
+``--cases-only`` 模式只补 ``tests/cases.yml``，不登记新版本，用于「版本无法
+升级」但仍需补测试的包。两种模式都会顺带清理已被正式版取代的预发布记录：
+目标仓按“最新已登记版本”验证 tests 变更，而它们的排序会把 ``3.15.0rc2`` 排在
+``3.15.2`` 之前，导致每次改用例都去装一个需要额外 label 才能解析的 rc 包。
 
 登记后按包切独立分支、推送到 fork，并调用 GitCode API 创建 PR；目标仓已有
 同 head 的 open PR 时直接跳过，保证重跑幂等。
@@ -334,6 +336,114 @@ def _yaml_version_key(version: str) -> str:
     return f'"{version}"'
 
 
+_PRERELEASE_TAIL_RE = re.compile(
+    r"^(?P<core>[0-9][0-9A-Za-z._+-]*?)[-._]?"
+    r"(?P<mark>alpha|beta|preview|pre|dev|snapshot|rc|a|b)(?P<num>\d*)$",
+    re.IGNORECASE,
+)
+
+
+def prerelease_core(version: str) -> str:
+    """``3.15.0rc2`` -> ``3.15.0``；不是预发布版本时返回空串。"""
+    match = _PRERELEASE_TAIL_RE.match(str(version or "").strip())
+    if not match:
+        return ""
+    return match.group("core")
+
+
+def _numeric_core_key(core: str) -> tuple[int, ...] | None:
+    tokens = [token for token in re.split(r"[^0-9]+", core) if token]
+    if not tokens:
+        return None
+    return tuple(int(token) for token in tokens)
+
+
+def _section_bounds(lines: list[str], os_version: str) -> tuple[int, int] | None:
+    header = f"{os_version}:"
+    start = next((i for i, line in enumerate(lines) if line.rstrip() == header), None)
+    if start is None:
+        return None
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line.strip() and not line.startswith((" ", "\t")):
+            end = index
+            break
+    return start, end
+
+
+def _version_blocks(
+    lines: list[str], start: int, end: int
+) -> list[tuple[int, int, str]]:
+    """返回段内 (块起始, 块结束, 版本号)；块 = 版本键行 + 其架构行。"""
+    keys: list[int] = [
+        index
+        for index in range(start + 1, end)
+        if lines[index].startswith(VERSION_INDENT)
+        and not lines[index].startswith(ARCH_INDENT)
+        and lines[index].rstrip().endswith(":")
+    ]
+    blocks: list[tuple[int, int, str]] = []
+    for position, index in enumerate(keys):
+        block_end = keys[position + 1] if position + 1 < len(keys) else end
+        # 块之间的空行属于分隔符，留在原处。
+        while block_end > index + 1 and not lines[block_end - 1].strip():
+            block_end -= 1
+        raw = lines[index].strip()[:-1].strip().strip("\"'")
+        blocks.append((index, block_end, raw))
+    return blocks
+
+
+def remove_superseded_prereleases(
+    text: str, *, os_version: str
+) -> tuple[str, list[str]]:
+    """删掉同段内已被正式版取代的预发布记录，返回 (新文本, 删掉的版本)。
+
+    目标仓对「只改 tests」的 PR 验证 ``latest_supported_version()`` 选出的版本，
+    而它的排序把字母段排在数字之后，``3.15.0rc2`` 会压过 ``3.15.1``/``3.15.2``。
+    只要同段已有同版本线的正式版，预发布记录就没有继续保留的价值，留着只会让
+    每次改用例都去装一个需要额外 channel label 才能解析的 rc 包。
+    """
+    lines = text.splitlines()
+    bounds = _section_bounds(lines, os_version)
+    if bounds is None:
+        return text, []
+    start, end = bounds
+    blocks = _version_blocks(lines, start, end)
+    releases = [
+        key
+        for _, _, raw in blocks
+        if not prerelease_core(raw)
+        for key in [_numeric_core_key(raw)]
+        if key is not None
+    ]
+    if not releases:
+        return text, []
+
+    removed: list[str] = []
+    drop: set[int] = set()
+    for index, block_end, raw in blocks:
+        core = prerelease_core(raw)
+        if not core:
+            continue
+        core_key = _numeric_core_key(core)
+        if core_key is None or not any(release >= core_key for release in releases):
+            continue
+        removed.append(raw)
+        drop.update(range(index, block_end))
+
+    if not drop:
+        return text, []
+    kept = [line for index, line in enumerate(lines) if index not in drop]
+    # 被删块两侧的分隔空行可能叠在一起，收敛成一个。
+    compacted: list[str] = []
+    for line in kept:
+        if not line.strip() and compacted and not compacted[-1].strip():
+            continue
+        compacted.append(line)
+    return "\n".join(compacted) + ("\n" if text.endswith("\n") else ""), removed
+
+
 def upsert_version(
     text: str, *, os_version: str, version: str, arches: list[str]
 ) -> tuple[str, bool]:
@@ -377,6 +487,7 @@ def pr_body(
     registered: bool = True,
     register_skipped: str = "",
     run_url: str = "",
+    pruned: list[str] | None = None,
 ) -> str:
     arches = "、".join(str(arch) for arch in item.get("arches") or [])
     if registered:
@@ -404,6 +515,13 @@ def pr_body(
         ]
         if register_skipped:
             lines.append(f"- 本次未登记版本：{register_skipped}；")
+    if pruned:
+        listed = "、".join(f"`{version}`" for version in pruned)
+        lines.append(
+            f"- 移除同段已被正式版取代的预发布记录：{listed}"
+            "（目标仓把 rc 排在正式版之后，残留记录会让每次改用例都去装"
+            "需要额外 channel label 的预发布包）；"
+        )
     lines += ["", "## 功能测试", ""]
     if with_cases:
         lines.append(
@@ -448,27 +566,35 @@ def _write_pr(
     cases_path = package_dir / "tests" / "cases.yml"
 
     updated = ""
-    changed = False
-    if not cases_only:
-        if not yml_path.is_file():
-            raise SystemExit(f"conda-ecopkgs 里没有 packages/{package}/supported-versions.yml")
+    registered = False
+    pruned: list[str] = []
+    channel = ""
+    if yml_path.is_file():
         original = yml_path.read_text(encoding="utf-8")
-        updated, changed = upsert_version(
-            original, os_version=os_version, version=version, arches=arches
+        if not cases_only:
+            updated, registered = upsert_version(
+                original, os_version=os_version, version=version, arches=arches
+            )
+        # 目标仓按“最新已登记版本”验证 tests 变更；同段正式版已存在时，
+        # 残留的 rc 记录会被排序选成“最新”，让每次改用例都装不上那个包。
+        updated, pruned = remove_superseded_prereleases(
+            updated or original, os_version=os_version
         )
+    elif not cases_only:
+        raise SystemExit(f"conda-ecopkgs 里没有 packages/{package}/supported-versions.yml")
 
     existing_cases = (
         cases_path.read_text(encoding="utf-8") if cases_path.is_file() else ""
     )
     write_cases = _cases_need_write(existing_cases)
     branch = branch_name(item)
-    if not changed and not write_cases:
+    if not registered and not pruned and not write_cases:
         log_stage("conda-pr", f"{package} {version}@{os_version} 已登记且已有用例，跳过")
         return ""
 
-    channel = _load_channel(repo_dir, package) if changed else ""
     register_skipped = ""
-    if changed:
+    if registered:
+        channel = _load_channel(repo_dir, package)
         missing = verify_upstream(
             channel=channel, package=package, version=version, arches=arches
         )
@@ -497,15 +623,17 @@ def _write_pr(
                         "docker": dict(item.get("docker") or {}),
                     }
                 )
-            changed = False
+            registered = False
             register_skipped = f"`{channel}` 渠道缺 {detail} 产物"
             if not write_cases:
                 return ""
 
-    if changed:
+    if registered:
         parsed = yaml.safe_load(updated) or {}
         if version not in (parsed.get(os_version) or {}):
             raise SystemExit(f"{package}: 写入后 YAML 校验失败（{os_version}/{version}）")
+
+    supported_changed = registered or bool(pruned)
 
     cases_text = ""
     if write_cases:
@@ -518,13 +646,13 @@ def _write_pr(
         if cases_text.strip() == existing_cases.strip():
             write_cases = False
 
-    if not changed and not write_cases:
+    if not supported_changed and not write_cases:
         log_stage("conda-pr", f"{package}: 用例与现有内容一致，跳过")
         return ""
 
     if dry_run:
         targets = []
-        if changed:
+        if supported_changed:
             targets.append("supported-versions.yml")
         if write_cases:
             targets.append("tests/cases.yml")
@@ -532,7 +660,7 @@ def _write_pr(
             "conda-pr",
             f"{package}: dry-run，跳过推送（branch={branch}，改动={','.join(targets)}）",
         )
-        if changed:
+        if supported_changed:
             print(updated)
         if write_cases:
             print(cases_text)
@@ -540,7 +668,7 @@ def _write_pr(
 
     _git(repo_dir, "fetch", "origin", base_branch)
     _git(repo_dir, "checkout", "-B", branch, f"origin/{base_branch}")
-    if changed:
+    if supported_changed:
         yml_path.write_text(updated, encoding="utf-8")
         _git(repo_dir, "add", str(yml_path.relative_to(repo_dir)))
     if write_cases:
@@ -549,11 +677,13 @@ def _write_pr(
         _git(repo_dir, "add", str(cases_path.relative_to(repo_dir)))
     subject = (
         f"feat({package}): add {version} support for {os_version}"
-        if changed
+        if registered
         else f"test({package}): add functional test cases"
     )
-    if changed and write_cases:
+    if registered and write_cases:
         subject += " with tests"
+    if pruned and not registered:
+        subject += f"; drop superseded prerelease {', '.join(pruned)}"
     _git(
         repo_dir,
         "-c", f"user.name={_env('GIT_COMMIT_NAME', 'openeuler-bot')}",
@@ -571,7 +701,7 @@ def _write_pr(
         return url
 
     head = f"{fork_repo.split('/')[0]}:{branch}" if fork_repo != target_repo else branch
-    if changed:
+    if registered:
         title = f"【自动升级】{package} {version}"
     else:
         title = f"【自动升级】{package} 功能测试"
@@ -587,9 +717,10 @@ def _write_pr(
                     item,
                     channel=channel,
                     with_cases=write_cases,
-                    registered=changed,
+                    registered=registered,
                     register_skipped=register_skipped,
                     run_url=run_url,
+                    pruned=pruned,
                 ),
                 token,
             )
