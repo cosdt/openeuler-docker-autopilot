@@ -212,7 +212,7 @@ def test_workspace_rejects_empty_patch_creation(tmp_path):
 
 
 def test_workspace_configures_confirmed_bot_identity(tmp_path):
-    from scripts.lib.git_workspace import TargetWorkspace
+    from scripts.lib.git_workspace import BOT_EMAIL, BOT_NAME, TargetWorkspace
 
     upstream = _upstream(tmp_path)
     workspace = TargetWorkspace.clone(
@@ -222,12 +222,8 @@ def test_workspace_configures_confirmed_bot_identity(tmp_path):
     )
     workspace.configure_bot_identity()
 
-    assert _git(workspace.path, "config", "user.name") == (
-        "openEuler Docker Autopilot Bot"
-    )
-    assert _git(workspace.path, "config", "user.email") == (
-        "jcccx.cmh@gmail.com"
-    )
+    assert _git(workspace.path, "config", "user.name") == BOT_NAME
+    assert _git(workspace.path, "config", "user.email") == BOT_EMAIL
 
 
 def test_workspace_refuses_nonempty_destination(tmp_path):

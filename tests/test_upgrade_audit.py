@@ -140,9 +140,10 @@ class DeterministicAuditTest(unittest.TestCase):
 
 
 class UpstreamArmPatchTest(unittest.TestCase):
-    def _payload(self, patch: str | None) -> dict:
+    def _payload(self, patch: str | None = None) -> dict:
         return {
             "success": True,
+            "verdict": "ok",
             "dockerfile": (
                 "FROM openeuler/openeuler:24.03-lts-sp4\n"
                 "ARG VERSION=26.05.6.1\n"
@@ -159,6 +160,20 @@ class UpstreamArmPatchTest(unittest.TestCase):
             "aarch64_patch": patch,
             "changes": ["extract ARM source changes"],
             "summary": "fix",
+            "dockerfile_issues": [],
+            "evidence_alignment": {
+                "status": "aligned",
+                "notes": "dockerfile matches the pinned upstream tag",
+            },
+            "version_check": {
+                "status": "ok",
+                "expected": "26.05.6.1",
+                "actual": "26.05.6.1",
+            },
+            "test_script": {
+                "status": "present",
+                "path": "tests/test.sh",
+            },
         }
 
     def test_inline_arm_diff_is_written_next_to_the_dockerfile(self) -> None:

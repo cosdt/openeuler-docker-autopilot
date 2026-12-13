@@ -414,3 +414,4 @@ def sanitize_agent_changes(
         + "\n",
         encoding="utf-8",
     )
+    return report
