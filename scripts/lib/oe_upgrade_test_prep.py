@@ -10,6 +10,7 @@ from typing import Callable, Mapping
 from scripts.lib.agent_runtime import (
     AgentResult,
     AgentRuntimeError,
+    is_agent_error,
     run_agent,
     validate_agent_payload,
 )
@@ -113,7 +114,9 @@ def prepare_upgrade_tests(
             creator.payload,
             required_keys=("success", "files_created", "command_evidence"),
         )
-    except AgentRuntimeError as error:
+    except RuntimeError as error:
+        if not is_agent_error(error):
+            raise
         raise UpgradeTestPreparationError(
             f"testcase_creator command_evidence is invalid: {error}"
         ) from error
@@ -152,7 +155,9 @@ def prepare_upgrade_tests(
                 payload,
                 required_keys=("success", "files_created", "command_evidence"),
             )
-        except AgentRuntimeError as error:
+        except RuntimeError as error:
+            if not is_agent_error(error):
+                raise
             raise UpgradeTestPreparationError(
                 f"repaired testcase_creator command_evidence is invalid: {error}"
             ) from error

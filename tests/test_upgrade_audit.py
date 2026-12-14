@@ -16,6 +16,7 @@ from scripts.lib import app_notes  # noqa: E402
 from scripts.lib.agent_runtime import (  # noqa: E402
     AgentRuntimeError,
     AgentTimeoutError,
+    is_agent_error,
     validate_agent_payload,
 )
 
@@ -1079,11 +1080,15 @@ class AuditConclusionTest(unittest.TestCase):
             self._payload(), required_keys=upgrade_audit.AUDIT_REQUIRED_KEYS
         )
 
-        with self.assertRaises(AgentRuntimeError):
+        # Match on the Agent error family, not the class object: another test
+        # calls importlib.reload(agent_runtime), which replaces the classes and
+        # would leave this module holding stale ones.
+        with self.assertRaises(RuntimeError) as raised:
             validate_agent_payload(
                 {"verdict": "ok"},
                 required_keys=upgrade_audit.AUDIT_REQUIRED_KEYS,
             )
+        self.assertTrue(is_agent_error(raised.exception))
 
     def test_audit_budget_defaults_to_1800_without_app_note(self) -> None:
         _, captured = self._run_audit(self._payload(), notes=None)

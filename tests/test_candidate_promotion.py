@@ -116,7 +116,7 @@ def test_promotes_exact_candidate_to_one_bot_commit_on_deterministic_branch(
     tmp_path,
 ):
     from scripts.lib.candidate_bundle import promote_candidate
-    from scripts.lib.git_workspace import TargetWorkspace
+    from scripts.lib.git_workspace import BOT_EMAIL, BOT_NAME, TargetWorkspace
 
     upstream = _upstream(tmp_path)
     candidate, base_sha = _candidate(tmp_path, upstream)
@@ -138,12 +138,8 @@ def test_promotes_exact_candidate_to_one_bot_commit_on_deterministic_branch(
     assert _git(workspace.path, "branch", "--show-current") == _task().branch
     assert _git(workspace.path, "rev-parse", "HEAD^") == base_sha
     assert _git(workspace.path, "rev-parse", "HEAD") == result.commit_sha
-    assert _git(workspace.path, "show", "-s", "--format=%an", "HEAD") == (
-        "openEuler Docker Autopilot Bot"
-    )
-    assert _git(workspace.path, "show", "-s", "--format=%ae", "HEAD") == (
-        "jcccx.cmh@gmail.com"
-    )
+    assert _git(workspace.path, "show", "-s", "--format=%an", "HEAD") == BOT_NAME
+    assert _git(workspace.path, "show", "-s", "--format=%ae", "HEAD") == BOT_EMAIL
     assert _git(workspace.path, "status", "--porcelain") == ""
     assert (
         workspace.path

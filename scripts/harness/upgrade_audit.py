@@ -48,7 +48,11 @@ from scripts.lib import (  # noqa: E402
     version_upgrade,
 )
 from scripts.lib.agent_policy import build_policy  # noqa: E402
-from scripts.lib.agent_runtime import AgentRuntimeError, run_agent  # noqa: E402
+from scripts.lib.agent_runtime import (  # noqa: E402
+    AgentRuntimeError,
+    is_agent_error,
+    run_agent,
+)
 from scripts.lib.ci_gitcode_api import (  # noqa: E402
     create_pull_request,
     find_any_pr_by_head_branch,
@@ -583,7 +587,9 @@ def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
             ),
             timeout=_audit_timeout_seconds(context),
         )
-    except AgentRuntimeError as error:
+    except RuntimeError as error:
+        if not is_agent_error(error):
+            raise
         log_stage(
             "upgrade-audit",
             f"{context['app']}: 补测试生成失败（不阻断修复）: {error}",
