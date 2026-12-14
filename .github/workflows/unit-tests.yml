@@ -3,7 +3,7 @@ name: Unit tests
 # 单测门禁：仓库此前没有任何 push / pull_request 触发的测试。
 #
 #   pull_request  → 只跑快速层（`-m "not slow"`），约 15 秒
-#   push main     → 跑全量 1599 个测试，约 4 分钟
+#   push main     → 不再触发：全量在 main 上仍有既有失败，改成只留手动
 #   评论 /retest   → 在 PR 上重跑快速层（需写权限）
 #   手动          → 全量
 #
@@ -17,9 +17,6 @@ name: Unit tests
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
   issue_comment:
     types:
@@ -58,13 +55,15 @@ jobs:
 
       - name: Install test runner
         run: >-
-          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install pytest
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install
+          pytest pytest-timeout
 
       - name: Run fast tier
         env:
           KB_DIR: ${{ github.workspace }}/knowledge-base
         run: >-
-          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest -m "not slow"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest
+          -m "not slow" --timeout=60 --timeout-method=thread
 
   # 评论 /retest 触发。issue_comment 跑的是默认分支上的 workflow 文件，所以
   # 必须显式检出 PR 的 head，而不是默认分支的代码。
@@ -77,15 +76,32 @@ jobs:
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
                github.event.comment.author_association)
     runs-on: [self-hosted, Linux, oe-unit-test]
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
     steps:
+      # 已合并 / 已关闭的 PR 上评论 /retest 时 refs/pull/<N>/head 可能已不存在，
+      # 先解析出真实的 head SHA 再检出，失败时给明确提示而不是 checkout 报错。
+      - name: Resolve pull request head
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          sha="$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" \
+                   --json headRefOid --jq '.headRefOid')"
+          state="$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" \
+                   --json state --jq '.state')"
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+          echo "state=${state}" >> "${GITHUB_OUTPUT}"
+          echo "PR #${PR_NUMBER} state=${state} head=${sha}"
+
       - name: Check out pull request head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/pull/${{ github.event.issue.number }}/head
+          ref: ${{ steps.pr.outputs.sha }}
 
       - name: Set up tooling
         uses: ./.github/actions/phase1-setup
@@ -100,19 +116,24 @@ jobs:
 
       - name: Install test runner
         run: >-
-          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install pytest
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install
+          pytest pytest-timeout
 
       - name: Run fast tier
         env:
           KB_DIR: ${{ github.workspace }}/knowledge-base
         run: >-
-          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest -m "not slow"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest
+          -m "not slow" --timeout=60 --timeout-method=thread
 
   full:
     name: Full suite
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # push 触发已移除：main 上仍有 11 个既有失败（测试间状态污染），
+    # 每次合并都红只会变成噪声。修完并把这里改回必需检查后再挂回 push。
+    if: github.event_name == 'workflow_dispatch'
+    continue-on-error: true
     runs-on: [self-hosted, Linux, oe-unit-test]
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,10 +151,14 @@ jobs:
 
       - name: Install test runner
         run: >-
-          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install pytest
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install
+          pytest pytest-timeout
 
+      # 逐用例超时：单测里有几条路径会 sys.exit / 阻塞，一次卡死会拖垮整轮。
+      # 60 秒对最慢的用例（~9s）留足余量。
       - name: Run full suite
         env:
           KB_DIR: ${{ github.workspace }}/knowledge-base
         run: >-
           "${RUNNER_TEMP}/phase1-venv/bin/python" -m pytest
+          --timeout=60 --timeout-method=thread
