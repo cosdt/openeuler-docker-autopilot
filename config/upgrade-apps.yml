@@ -166,6 +166,11 @@ apps:
 - name: ClipKIT
   conda:
     package: clipkit
+  create:
+    app: clipkit
+    domain: Others
+  version: 2.17.0
+  source_url: https://github.com/JLSteenwyk/ClipKIT
 - name: CMake
   conda:
     package: cmake
@@ -1933,9 +1938,8 @@ apps:
   conda:
     package: protobuf
 - name: Python
-  # 看板 / Issue 用 cpython 指代同一个软件（上游仓 python/cpython，目录名 python）。
   aliases:
-    - cpython
+  - cpython
   docker:
     app: python
     domain: Others
