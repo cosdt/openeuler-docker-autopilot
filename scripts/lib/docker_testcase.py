@@ -24,6 +24,7 @@ from typing import Mapping
 
 from scripts.lib.agent_runtime import (
     AgentRuntimeError,
+    is_agent_error,
     run_agent,
     validate_agent_payload,
 )
@@ -204,7 +205,9 @@ def generate_docker_test_script(
             validate_agent_payload(
                 creator.payload, required_keys=CREATOR_RESPONSE_KEYS
             )
-        except AgentRuntimeError as error:
+        except RuntimeError as error:
+            if not is_agent_error(error):
+                raise
             _restore_outside(workspace, allowed_prefix)
             return findings + [
                 _finding(
@@ -229,7 +232,9 @@ def generate_docker_test_script(
                     validate_agent_payload(
                         payload, required_keys=CREATOR_RESPONSE_KEYS
                     )
-                except AgentRuntimeError as error:
+                except RuntimeError as error:
+                    if not is_agent_error(error):
+                        raise
                     repair_findings.append(
                         _finding(
                             "testcase_creator.command_evidence",

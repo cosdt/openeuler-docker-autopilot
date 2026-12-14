@@ -22,6 +22,23 @@ class AgentRuntimeError(RuntimeError):
     """Raised when OpenCode fails or violates its output contract."""
 
 
+# Names of every Agent exception, used by ``is_agent_error`` to recognise
+# instances whose class object was replaced by an ``importlib.reload``.
+_AGENT_ERROR_NAMES = frozenset(
+    {
+        "AgentRuntimeError",
+        "AgentContractError",
+        "AgentTimeoutError",
+        "AgentScratchOverLimitError",
+    }
+)
+
+
+def is_agent_error(error: BaseException) -> bool:
+    """Return True for any Agent error, even across an ``importlib.reload``."""
+    return type(error).__name__ in _AGENT_ERROR_NAMES
+
+
 class AgentContractError(AgentRuntimeError):
     """Raised after a normal run cannot produce a valid required contract."""
 

@@ -19,6 +19,8 @@ from scripts.lib.agent_runtime import (
     AgentResult,
     AgentRuntimeError,
     AgentTimeoutError,
+    _AGENT_ERROR_NAMES,
+    is_agent_error,
     qa_requests_repair,
     run_agent,
     validate_agent_payload,
@@ -907,8 +909,21 @@ def _run(
             payload.pop("harness_qa_contract_failure", None)
             return AgentResult(role=role, payload=payload)
         return result
-    except AgentTimeoutError as error:
-        if role in _QA_ROLES:
+    except RuntimeError as error:
+        # Match on the class name rather than identity: a test that calls
+        # importlib.reload(agent_runtime) replaces the exception classes, so
+        # the ones bound at import time here would no longer match.
+        name = type(error).__name__
+        if name not in _AGENT_ERROR_NAMES:
+            raise
+        if name == "AgentTimeoutError":
+            if role not in _QA_ROLES:
+                raise _agent_failure(
+                    report_dir=report_dir,
+                    role=role,
+                    error=error,
+                    api_key=api_key,
+                ) from error
             # QA never held a veto, so an unfinished review is an advisory gap
             # rather than a reason to discard a candidate the gates can judge.
             log("review", f"QA_TIMEOUT {role} elapsed={error.elapsed:.1f}s")
@@ -935,14 +950,14 @@ def _run(
                     "harness_qa_timeout": True,
                 },
             )
-        raise _agent_failure(
-            report_dir=report_dir,
-            role=role,
-            error=error,
-            api_key=api_key,
-        ) from error
-    except AgentContractError as error:
-        if role in _QA_ROLES:
+        if name == "AgentContractError":
+            if role not in _QA_ROLES:
+                raise _agent_failure(
+                    report_dir=report_dir,
+                    role=role,
+                    error=error,
+                    api_key=api_key,
+                ) from error
             log("review", f"QA_CONTRACT_UNAVAILABLE {role}")
             _write_report(
                 report_dir,
@@ -967,13 +982,6 @@ def _run(
                     "harness_qa_contract_failure": True,
                 },
             )
-        raise _agent_failure(
-            report_dir=report_dir,
-            role=role,
-            error=error,
-            api_key=api_key,
-        ) from error
-    except AgentRuntimeError as error:
         raise _agent_failure(
             report_dir=report_dir,
             role=role,
@@ -1323,7 +1331,9 @@ def run_generation_pipeline(
                     payload,
                     required_keys=(contract_key,),
                 )
-            except AgentRuntimeError as error:
+            except RuntimeError as error:
+                if not is_agent_error(error):
+                    raise
                 if owner == "testcase_creator":
                     testcase_contract_failed = True
                 message = str(error)
