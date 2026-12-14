@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -178,63 +180,161 @@ class PlanDispatchesTest(unittest.TestCase):
 
 
 class PublishManifestTest(unittest.TestCase):
-    def test_draft_pr_keeps_the_manifest_held_until_the_image_is_delivered(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            apps = root / "upgrade-apps.yml"
-            _write_apps(apps)
-            with mock.patch.object(
-                conda_image_fallback, "_git"
-            ), mock.patch.object(
-                conda_image_fallback, "_open_pr", return_value="https://x/pull/1"
-            ) as open_pr:
-                conda_image_fallback.publish_manifest(
-                    workspace=root,
-                    apps_file=apps,
-                    repo="owner/repo",
-                    token="token",
-                    base="main",
-                    branch="auto/conda-fallback/1-1",
-                    run_url="",
-                )
-
-        self.assertTrue(open_pr.call_args.kwargs["draft"])
-        self.assertIn("draft", open_pr.call_args.kwargs["body"])
-
-    def test_permission_denied_keeps_the_pushed_branch_and_does_not_fail(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            apps = root / "upgrade-apps.yml"
-            _write_apps(apps)
-            with mock.patch.object(
-                conda_image_fallback, "_git"
-            ), mock.patch.object(
-                conda_image_fallback,
-                "_open_pr",
-                side_effect=conda_image_fallback.PullRequestPermissionError(
-                    "GitHub Actions is not permitted to create or approve "
-                    "pull requests."
-                ),
-            ), mock.patch.object(
-                conda_image_fallback, "report_missing_pr_permission"
-            ) as warn:
-                url = conda_image_fallback.publish_manifest(
-                    workspace=root,
-                    apps_file=apps,
-                    repo="owner/repo",
-                    token="token",
-                    base="main",
-                    branch="auto/conda-fallback/1-1",
-                    run_url="",
-                )
-
-        self.assertEqual(url, "")
-        warn.assert_called_once()
-        self.assertEqual(
-            warn.call_args.kwargs["target"], "auto/conda-fallback/1-1"
+    def _repo(self, root: Path) -> tuple[Path, Path]:
+        """bare origin + 一个检出，main 上已有一份待改的清单。"""
+        origin = root / "origin.git"
+        subprocess.run(
+            ["git", "init", "--bare", str(origin)],
+            check=True, capture_output=True,
         )
-        self.assertEqual(warn.call_args.kwargs["repo"], "owner/repo")
-        self.assertEqual(warn.call_args.kwargs["base"], "main")
+        workspace = root / "work"
+        subprocess.run(
+            ["git", "clone", str(origin), str(workspace)],
+            check=True, capture_output=True,
+        )
+        for key, value in (
+            ("user.name", "test"),
+            ("user.email", "test@example.com"),
+        ):
+            subprocess.run(
+                ["git", "-C", str(workspace), "config", key, value],
+                check=True, capture_output=True,
+            )
+        apps = workspace / "upgrade-apps.yml"
+        _write_apps(apps)
+        subprocess.run(
+            ["git", "-C", str(workspace), "add", apps.name],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(workspace), "commit", "-m", "init"],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(workspace), "push", "origin", "HEAD:main"],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(workspace), "branch", "--set-upstream-to=origin/main"],
+            check=True, capture_output=True,
+        )
+        return origin, workspace
+
+    def _bare_file(self, origin: Path, root: Path, name: str) -> str:
+        """从远端重新克隆一份读内容：本机 git 禁止直接读 bare 仓库。"""
+        verify = root / f"verify-{uuid.uuid4().hex}"
+        subprocess.run(
+            ["git", "clone", "--branch", "main", str(origin), str(verify)],
+            check=True, capture_output=True,
+        )
+        return (verify / name).read_text(encoding="utf-8")
+
+    def _remote_branches(self, origin: Path, root: Path) -> list[str]:
+        verify = root / f"verify-{uuid.uuid4().hex}"
+        subprocess.run(
+            ["git", "clone", str(origin), str(verify)],
+            check=True, capture_output=True,
+        )
+        return subprocess.run(
+            ["git", "-C", str(verify), "branch", "-r", "--format=%(refname:short)"],
+            check=True, capture_output=True, text=True, encoding="utf-8",
+        ).stdout.split()
+
+    def test_pushes_the_manifest_straight_to_base_without_opening_a_pr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, workspace = self._repo(Path(tmp))
+            apps = workspace / "upgrade-apps.yml"
+            apps.write_text(
+                apps.read_text(encoding="utf-8")
+                + "  create:\n    app: demo\n    domain: Others\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(conda_image_fallback, "_api") as api:
+                pushed = conda_image_fallback.publish_manifest(
+                    workspace=workspace,
+                    apps_file=apps,
+                    repo="owner/repo",
+                    base="main",
+                    branch="auto/conda-fallback/1-1",
+                    run_url="https://github.com/owner/repo/actions/runs/1",
+                )
+
+        self.assertEqual(pushed, ["upgrade-apps.yml"])
+        api.assert_not_called()
+
+    def test_commit_lands_on_base_and_is_not_left_on_a_side_branch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            origin, workspace = self._repo(root)
+            apps = workspace / "upgrade-apps.yml"
+            apps.write_text(
+                apps.read_text(encoding="utf-8")
+                + "  create:\n    app: demo\n    domain: Others\n",
+                encoding="utf-8",
+            )
+            conda_image_fallback.publish_manifest(
+                workspace=workspace,
+                apps_file=apps,
+                repo="owner/repo",
+                base="main",
+                branch="auto/conda-fallback/1-1",
+            )
+
+            self.assertIn("create:", self._bare_file(origin, root, apps.name))
+            self.assertEqual(
+                self._remote_branches(origin, root), ["origin/main"]
+            )
+
+    def test_no_local_change_pushes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, workspace = self._repo(Path(tmp))
+            before = subprocess.run(
+                ["git", "-C", str(workspace), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True, encoding="utf-8",
+            ).stdout
+
+            pushed = conda_image_fallback.publish_manifest(
+                workspace=workspace,
+                apps_file=workspace / "upgrade-apps.yml",
+                repo="owner/repo",
+                base="main",
+                branch="auto/conda-fallback/1-1",
+            )
+            after = subprocess.run(
+                ["git", "-C", str(workspace), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True, encoding="utf-8",
+            ).stdout
+
+        self.assertEqual(pushed, [])
+        self.assertEqual(before, after)
+
+    def test_aborts_when_the_pushed_commit_never_reaches_the_remote(self) -> None:
+        real_git = conda_image_fallback._git
+
+        def rejecting_push(workspace, *args, check=True):
+            if args[:2] == ("push", "origin"):
+                return subprocess.CompletedProcess(args, 1, "", "rejected")
+            return real_git(workspace, *args, check=check)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            _origin, workspace = self._repo(Path(tmp))
+            apps = workspace / "upgrade-apps.yml"
+            apps.write_text(
+                apps.read_text(encoding="utf-8")
+                + "  create:\n    app: demo\n    domain: Others\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(
+                conda_image_fallback, "_git", rejecting_push
+            ):
+                with self.assertRaises(SystemExit):
+                    conda_image_fallback.publish_manifest(
+                        workspace=workspace,
+                        apps_file=apps,
+                        repo="owner/repo",
+                        base="main",
+                        branch="auto/conda-fallback/1-1",
+                    )
 
 
 class RunTest(unittest.TestCase):

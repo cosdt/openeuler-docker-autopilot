@@ -314,7 +314,9 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 | `DISPATCH_TOKEN` | CI 修复组件专用：触发本仓 `repository_dispatch`、读写 `ci-fix-log` 数据分支、checkout 源仓库、推送 fix 分支、创建 Fix PR（GitHub PAT，需 `repo` + `workflow` scope） | 使用 CI 修复组件时必填 |
 | `CLAUDE_CREDENTIALS_JSON` | `AI_RUNNER=claude-code-account` 时的 Claude.ai OAuth 凭证 | 可选 |
 
-> **必须开启 “Allow GitHub Actions to create and approve pull requests”**（组织或仓库 Settings → Actions → General）。关掉时 `github.token` 即使声明了 `pull-requests: write` 也只能读 PR，`publish_app_note.py` / `conda_image_fallback.py` 会建不了 notes PR——此时脚本**不再判失败**，只把告警与一键建 PR 链接写进日志和 job summary，分支照常推上去，人工补 PR 即可。如果这个开关确实打不开，把告警里的 compare 链接点开手动建 PR。
+> **必须开启 “Allow GitHub Actions to create and approve pull requests”**（组织或仓库 Settings → Actions → General）。关掉时 `github.token` 即使声明了 `pull-requests: write` 也只能读 PR，`publish_app_note.py` 会建不了 notes PR——此时脚本**不再判失败**，只把告警与一键建 PR 链接写进日志和 job summary，分支照常推上去，人工补 PR 即可。如果这个开关确实打不开，把告警里的 compare 链接点开手动建 PR。
+>
+> conda 渠道缺产物时的清单改动不受这个开关影响：它直接推到本仓 `main`（无分支保护），不再开 PR，见 [4.1](#41-触发与候选发现) 的 conda 回退说明。
 
 > 场景一与场景二的所有 Agent 阶段（生成、x86/arm 容器重放、修复）都依赖该 Key。
 
@@ -493,7 +495,7 @@ create_new_images.yml  (operation = scenario_one)
 - 清单项的 `aliases`（可选，名字列表）用于 Issue / 看板的软件名与清单名不一致的情况：`app_filter`、单应用 Issue 与证据匹配都会命中别名，例如 `cpython` 命中 `name: Python`（`docker.app: python`）；
 - 缺 `version` / `source_url` → 跳过并记录原因；`version` 为 `Undefined` / `latest` 等占位值、或纯数字版本低于仓库现有版本 → 跳过，避免降级 PR；
 - 清单里的软件在目标仓不存在 → 跳过并标记「尚未入库，待场景一新建镜像」；目标分支已有同名升级分支的 open PR → 跳过；
-- 清单项带 `create: {app, domain}`（两库都没有、需先用场景一新建镜像，也用于 conda 渠道缺产物时的回退）时产出新建矩阵；该 `{app, version, os_version}` 的交付分支 `auto/new-image/<app>/<version>-<os>` 已有 open PR 时跳过，避免镜像 PR 在途期间每轮重复派发场景一；
+- 清单项带 `create: {app, domain}`（两库都没有、需先用场景一新建镜像，也用于 conda 渠道缺产物时的回退）时产出新建矩阵；该 `{app, version, os_version}` 的交付分支 `auto/new-image/<app>/<version>-<os>` 已有 open PR 时跳过，避免镜像 PR 在途期间每轮重复派发场景一。conda 渠道缺产物（anaconda.org 无目标架构产物）时，回退逻辑在本仓清单补 `create` 后**直接推到 `main`**，不再开 PR；推送前必须先重放到最新 `main`，被拒就重放重试，最后以 `ls-remote` 确认 base 已包含该提交，确认不了就判本轮失败；
 - 目标版本目录已存在 → **不跳过**，产出 `audits` 条目交给 AI 审计；否则产出 `{app, domain, version, os_version, source_url, evidence}` 升级矩阵，`os_version` 优先用 Issue / 手动指定的目标版本，缺省时沿用该应用最新的 os 目录；Issue 驱动时 `evidence.source` 为 `gitcode-issue`，手动路径为 `manual`。
 
 ### 4.2 单应用升级链路

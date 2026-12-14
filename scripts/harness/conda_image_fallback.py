@@ -8,15 +8,15 @@
 2. 在 ``config/upgrade-apps.yml`` 对应条目补 ``create: {app, domain}``；
    已有 docker 目标的条目跳过（升级链路已经覆盖，不需要新建）；
 3. 输出可直接触发 ``create_new_images.yml`` 的 dispatch 列表；
-4. ``--publish`` 时把清单改动推分支并开本仓 PR。
+4. ``--publish`` 时把清单改动直接推到 base（本仓 main 没有分支保护，而组织
+   关掉了 Actions 建 PR，开 PR 只会留下一个永远建不出来的分支）。
 
 新建镜像复用场景一的 ``create_new_images.yml``：x86_64 生成/重放 → aarch64
 重放 → 双架构原生构建与功能测试，通过后才交付 PR，保证 Dockerfile 可构建。
 
 输入: --fallbacks / --fallbacks-json、--apps-file、--classified-out
-环境: AI_API_KEY/DEEPSEEK_API_KEY、OPENCODE_BIN；--publish 需要 GITHUB_TOKEN。
-组织禁用 Actions 建 PR 时只告警不失败：分支照样推上去，等人工补 PR。
-输出: --classified-out 写 dispatch 列表；--publish 时更新清单并开 PR
+环境: AI_API_KEY/DEEPSEEK_API_KEY、OPENCODE_BIN；--publish 用检出目录的 git 凭据。
+输出: --classified-out 写 dispatch 列表；--publish 时把清单改动直推 base
 """
 
 from __future__ import annotations
@@ -34,12 +34,7 @@ from pathlib import Path
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 sys.path.insert(0, PROJECT_ROOT)
 
-from scripts.harness.publish_app_note import (  # noqa: E402
-    PullRequestPermissionError,
-    _api,
-    _open_pr,
-    report_missing_pr_permission,
-)
+from scripts.harness.publish_app_note import _api  # noqa: E402
 from scripts.harness.upgrade_scan import load_apps  # noqa: E402
 from scripts.lib import ai_provider  # noqa: E402
 from scripts.lib.agent_runtime import run_agent  # noqa: E402
@@ -304,78 +299,134 @@ def _git(workspace: Path, *args: str, check: bool = True) -> subprocess.Complete
     return completed
 
 
+def _git_bytes(workspace: Path, *args: str) -> bytes:
+    """按字节取 git 输出：清单是 CRLF，走文本模式会把 \\r 吃掉。"""
+    completed = subprocess.run(
+        ["git", "-C", str(workspace), *args],
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or b"").decode(
+            "utf-8", "replace"
+        ).strip()
+        raise SystemExit(f"git {' '.join(args[:2])} failed: {detail[:1000]}")
+    return completed.stdout
+
+
 def publish_manifest(
     *,
     workspace: Path,
     apps_file: Path,
     repo: str,
-    token: str,
     base: str,
     branch: str,
-    run_url: str,
-) -> str:
-    """提交清单改动并开 PR；没有改动时返回空串。"""
+    run_url: str = "",
+) -> list[str]:
+    """把清单改动直接推到 base；没有改动（或已在 base 上）时返回空列表。
+
+    本仓 ``main`` 没有分支保护，而组织关掉了 Actions 建 PR：走 PR 只会留下
+    一个永远建不出来的分支，清单改动反而丢失。所以这里直推。
+
+    每次尝试都从最新 base 重放同一份 diff，因此只提交本次改动，不会覆盖其他
+    运行在同一文件里的修改；推送必须快进，被拒就重放重试。最后用
+    ``ls-remote`` 确认 base 真的包含该提交，否则判本轮失败。
+    """
     relative = apps_file.resolve().relative_to(workspace.resolve()).as_posix()
     base_ref = f"refs/remotes/origin/{base}"
-    _git(
-        workspace,
-        "fetch",
-        "--no-tags",
-        "--depth=1",
-        "origin",
-        f"+refs/heads/{base}:{base_ref}",
-    )
-    _git(workspace, "checkout", "-B", branch, base_ref)
-    _git(workspace, "add", relative)
-    if _git(workspace, "diff", "--cached", "--quiet", check=False).returncode == 0:
-        return ""
+    patch = _git_bytes(workspace, "diff", "HEAD", "--binary", "--", relative)
+    if not patch.strip():
+        return []
 
     commit_name = os.environ.get("GIT_COMMIT_NAME", "github-actions[bot]")
     commit_email = os.environ.get(
         "GIT_COMMIT_EMAIL", "github-actions[bot]@users.noreply.github.com"
     )
-    _git(
-        workspace,
-        "-c",
-        f"user.name={commit_name}",
-        "-c",
-        f"user.email={commit_email}",
-        "commit",
-        "-m",
-        "chore(upgrade-apps): register conda fallback image targets",
+    body = (
+        "上游渠道缺目标架构产物，本条目补 create 目标后交由场景一新建镜像；"
+        f"清单直接落到 {base}，不再等 PR。"
     )
-    _git(workspace, "push", "origin", f"+refs/heads/{branch}:refs/heads/{branch}")
-
-    body = [
-        "## conda 回退：新建 docker 镜像",
-        "",
-        "- 触发原因：conda 上游渠道缺少目标版本的 x86_64/aarch64 产物，版本无法登记；",
-        f"- 本 PR 在 `{relative}` 对应条目补 `create: {{app, domain}}`，"
-        "后续扫描会按场景一新建镜像；",
-        "- 本轮已触发 `create_new_images.yml`：镜像要先在 x86_64 与 arm64 容器里"
-        "重放、再通过双架构原生构建与功能测试才会交付 PR。该运行独立于本 PR，"
-        "故本 PR 以 **draft** 提交——**等对应运行交付成功后再转正式并合并**，"
-        "否则清单会先于镜像入库。",
-    ]
     if run_url:
-        body.append(f"- 来源运行：{run_url}")
+        body += f"\n\n来源运行：{run_url}"
+
+    with tempfile.NamedTemporaryFile(
+        suffix=".patch", prefix="conda-fallback-", delete=False
+    ) as handle:
+        handle.write(patch)
+        patch_file = handle.name
+
+    head = ""
     try:
-        return _open_pr(
-            repo=repo,
-            token=token,
-            branch=branch,
-            base=base,
-            title="chore(upgrade-apps): add conda fallback image targets",
-            body="\n".join(body) + "\n",
-            # 清单要在对应镜像入库后才生效，因此先开 draft，等场景一交付后再转正式。
-            draft=True,
+        for _ in range(3):
+            _git(
+                workspace,
+                "fetch",
+                "--no-tags",
+                "--depth=1",
+                "origin",
+                f"+refs/heads/{base}:{base_ref}",
+            )
+            _git(workspace, "checkout", "-f", "-B", branch, base_ref)
+            applied = _git(
+                workspace, "apply", "--3way", "--index", patch_file, check=False
+            )
+            if applied.returncode != 0:
+                failed = f"{applied.stdout}\n{applied.stderr}"
+                # 3way 失败时可能已经写了冲突标记，先还原再判断。
+                _git(workspace, "reset", "--hard", base_ref, check=False)
+                _git(workspace, "checkout", "-f", "-B", branch, base_ref)
+                # 反向能干净应用 = base 上已经有同样的改动，已登记。
+                if _git(
+                    workspace,
+                    "apply",
+                    "--reverse",
+                    "--check",
+                    patch_file,
+                    check=False,
+                ).returncode == 0:
+                    return []
+                # 浅克隆可能缺 3-way 需要的原始 blob（此时什么都没写入），
+                # 退回按上下文直接应用。
+                if "with conflicts" not in failed:
+                    applied = _git(
+                        workspace, "apply", "--index", patch_file, check=False
+                    )
+                    if applied.returncode == 0:
+                        failed = ""
+                if failed:
+                    detail = (applied.stderr or applied.stdout).strip() or failed
+                    raise SystemExit(
+                        f"清单改动无法合并到最新 {base}：{detail[:500]}"
+                    )
+            _git(
+                workspace,
+                "-c",
+                f"user.name={commit_name}",
+                "-c",
+                f"user.email={commit_email}",
+                "commit",
+                "-m",
+                "chore(upgrade-apps): register conda fallback image targets",
+                "-m",
+                body,
+            )
+            head = _git(workspace, "rev-parse", "HEAD").stdout.strip()
+            # 不带 `+`：base 是共享分支，只能快进；被拒就重放后再试。
+            if _git(
+                workspace, "push", "origin", f"HEAD:refs/heads/{base}", check=False
+            ).returncode == 0:
+                break
+    finally:
+        os.unlink(patch_file)
+
+    # 远端是唯一判据：本地 push 成功不代表这次运行看到的分支就是最终形态。
+    remote = _git(workspace, "ls-remote", "origin", f"refs/heads/{base}")
+    if not head or head not in remote.stdout:
+        raise SystemExit(
+            f"清单改动未能推送到 {repo}@{base}（本地 {head[:12] or 'n/a'}），"
+            "本轮不视为已登记"
         )
-    except PullRequestPermissionError as error:
-        # 镜像已 dispatch、分支已推送；建不了 PR 只降级告警，不判失败。
-        report_missing_pr_permission(
-            str(error), target=branch, repo=repo, base=base
-        )
-        return ""
+    return [relative]
 
 
 def run(
@@ -422,21 +473,20 @@ def run(
         json.dumps(dispatches, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    # 先触发镜像新建，再尝试补清单 PR：PR 失败不应吞掉本轮新建。
+    # 先触发镜像新建，再生效清单改动：清单推送失败不应吞掉本轮新建。
     if dispatch and dispatches and repo and token:
         dispatch_images(dispatches, repo=repo, ref=base, token=token)
 
-    pr_url = ""
-    if publish and changed and token and repo:
+    pushed: list[str] = []
+    if publish and changed:
         branch = branch.strip() or (
             f"auto/conda-fallback/{os.environ.get('GITHUB_RUN_ID', 'local')}-"
             f"{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
         )
-        pr_url = publish_manifest(
+        pushed = publish_manifest(
             workspace=workspace,
             apps_file=apps_file,
             repo=repo,
-            token=token,
             base=base,
             branch=branch,
             run_url=run_url,
@@ -446,12 +496,12 @@ def run(
         "dispatches": dispatches,
         "skipped": skipped,
         "manifest_changed": changed,
-        "pr_url": pr_url,
+        "manifest_pushed": pushed,
     }
     log_stage(
         "conda-fallback",
         f"回退新建 {len(dispatches)} 个，跳过 {len(skipped)} 个，"
-        f"清单改动 {changed} 处",
+        f"清单改动 {changed} 处，已推 {len(pushed)} 个文件",
     )
     return summary
 

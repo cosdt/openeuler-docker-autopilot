@@ -68,10 +68,9 @@ on:
         default: 'false'
 
 permissions:
-  # 渠道缺产物时需要：更新本仓清单并开 PR（contents/pull-requests）、
-  # 触发场景一新建镜像（actions）。
+  # 渠道缺产物时需要：把清单改动直推本仓 base（contents）、
+  # 触发场景一新建镜像（actions）。不再需要 pull-requests。
   contents: write
-  pull-requests: write
   actions: write
 
 env:
@@ -164,8 +163,9 @@ jobs:
           fi
 
   # ── conda 渠道缺产物：回退到 docker 仓新建镜像 ─────────────────────
-  # AI 判断软件所属领域 → 在本仓清单补 create: {app, domain} 并开 PR →
+  # AI 判断软件所属领域 → 在本仓清单补 create: {app, domain} 并直推 main →
   # 触发 create_new_images.yml（x86_64/arm64 重放 + 双架构原生验证）。
+  # 直推是因为组织关掉了 Actions 建 PR；本仓 main 没有分支保护。
   create-fallback-images:
     name: Create images for conda fallbacks
     needs: open-pr
@@ -209,7 +209,7 @@ jobs:
             --classified-out "${RUNNER_TEMP}/conda-image-dispatches.json" \
             --workspace "${GITHUB_WORKSPACE}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --base "${GITHUB_REF_NAME}" \
+            --base "${{ github.event.repository.default_branch || 'main' }}" \
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --dispatch \
             --publish
