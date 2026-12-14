@@ -195,6 +195,11 @@ apps:
 - name: Django
   conda:
     package: django
+  create:
+    app: django
+    domain: Others
+  version: 6.1.4
+  source_url: https://github.com/django/django
 - name: ecflow
   conda:
     package: ecflow
