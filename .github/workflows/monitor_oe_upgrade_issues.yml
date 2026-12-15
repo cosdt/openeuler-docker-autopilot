@@ -70,6 +70,7 @@ jobs:
       - name: Recompute plan and advance at most one task
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           GITCODE_USERNAME: ${{ vars.GITCODE_BOT_USERNAME }}
           ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}

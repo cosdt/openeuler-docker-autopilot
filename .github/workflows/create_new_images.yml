@@ -1113,6 +1113,7 @@ jobs:
         if: ${{ always() }}
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           SOURCE_ISSUE: ${{ inputs.source_run_id }}
           OUTCOME: >-
             ${{ needs.deliver-fork-pr.result == 'success' &&

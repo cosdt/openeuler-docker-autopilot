@@ -112,6 +112,7 @@ jobs:
         id: precheck
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           GITCODE_USERNAME: ${{ vars.GITCODE_BOT_USERNAME }}
         run: |
           if [ -z "${GITCODE_USERNAME}" ]; then
@@ -521,6 +522,7 @@ jobs:
         if: ${{ needs.prepare.outputs.proceed == 'true' }}
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           GITCODE_USERNAME: ${{ vars.GITCODE_BOT_USERNAME }}
           OUTCOME: ${{ needs.deliver.result == 'success' && 'pr-created' || 'failed' }}
           REASON: >-
