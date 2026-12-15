@@ -78,7 +78,7 @@ jobs:
           ${{ github.event_name == 'workflow_dispatch' &&
               inputs.reset_issues != '' }}
         env:
-          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           RESET_ISSUES: ${{ inputs.reset_issues }}
         run: |
           python3 - <<'PY'
@@ -89,7 +89,7 @@ jobs:
           from scripts.lib.gitcode_client import GitCodeClient
 
           repo = "openeuler/openeuler-docker-images"
-          client = GitCodeClient(token=os.environ["GITCODE_ISSUE_TOKEN"])
+          client = GitCodeClient(token=os.environ["GITCODE_TOKEN"])
           failed = []
           for raw in os.environ["RESET_ISSUES"].split(","):
               raw = raw.strip()
@@ -127,7 +127,7 @@ jobs:
           ${{ github.event_name == 'workflow_dispatch' &&
               inputs.annotate_issues != '' }}
         env:
-          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           ANNOTATE_ISSUES: ${{ inputs.annotate_issues }}
         run: |
           python3 - <<'PY'
@@ -152,7 +152,7 @@ jobs:
                   raise SystemExit(f"invalid issue number: {number!r}")
               if not isinstance(comment, str) or not comment.strip():
                   raise SystemExit(f"issue {number}: comment is required")
-          client = GitCodeClient(token=os.environ["GITCODE_ISSUE_TOKEN"])
+          client = GitCodeClient(token=os.environ["GITCODE_TOKEN"])
           for entry in requests:
               number = entry["number"]
               body = entry["comment"].strip()
@@ -176,7 +176,7 @@ jobs:
           ${{ !(github.event_name == 'workflow_dispatch' &&
               inputs.annotate_issues != '') }}
         env:
-          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           MAX_ISSUES: ${{ inputs.max_issues || '3' }}
