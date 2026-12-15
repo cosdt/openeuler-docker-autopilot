@@ -503,6 +503,17 @@ jobs:
           python3 scripts/utils/collect_failed_logs.py \
             --output "${RUNNER_TEMP}/failure-log.md"
 
+      # 双架构校验耗时与测试用例结果：只读 Actions job 元数据，不下载 artifact。
+      - name: Collect dual-arch validation results
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 scripts/utils/collect_validate_results.py \
+            --output "${RUNNER_TEMP}/validate-results.md"
+
       - name: Write result back to source Issue
         env:
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
@@ -510,6 +521,7 @@ jobs:
           OUTCOME: ${{ steps.outcome.outputs.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           FAILURE_LOG: ${{ runner.temp }}/failure-log.md
+          VALIDATE_RESULTS: ${{ runner.temp }}/validate-results.md
           UPGRADE_RESULT: ${{ needs.upgrade.result }}
           CONDA_RESULT: ${{ needs.conda-upgrade.result }}
           CONDA_CASES_RESULT: ${{ needs.conda-cases.result }}
@@ -518,25 +530,30 @@ jobs:
           AUDIT_RESULT: ${{ needs.audit.result }}
           PLAN_UNREPAIRABLE: ${{ needs.plan-repairs.outputs.unrepairable }}
         run: |
-          upgrade_label="${UPGRADE_RESULT:-skipped}"
-          audit_label="${AUDIT_RESULT:-skipped}"
-          if [ "${REPAIR_RESULT}" = "success" ] &&
-             [ "${PLAN_UNREPAIRABLE:-0}" = "0" ]; then
-            if [ "${UPGRADE_RESULT}" = "failure" ]; then
-              upgrade_label="failure（已由自动修复补齐并提 PR）"
-            fi
-            if [ "${AUDIT_RESULT}" = "failure" ]; then
-              audit_label="failure（已由自动修复补齐并提 PR）"
-            fi
+          # 摘要只保留本轮真正成功的任务；skipped / failure 的 job 不写进回帖。
+          summary_lines=()
+          if [ "${UPGRADE_RESULT}" = "success" ]; then
+            summary_lines+=("- docker仓库升级任务已成功")
           fi
-          summary="$(printf '%s\n' \
-            "- 升级任务：\`${upgrade_label}\`" \
-            "- conda 登记：\`${CONDA_RESULT:-skipped}\`" \
-            "- conda 用例：\`${CONDA_CASES_RESULT:-skipped}\`" \
-            "- 新建镜像：\`${CREATE_RESULT:-skipped}\`" \
-            "- 自动修复：\`${REPAIR_RESULT:-skipped}\`" \
-            "- 审计/修复：\`${audit_label}\`" \
-            "- 跳过 / 待登记明细见运行摘要：${RUN_URL}")"
+          if [ "${CONDA_RESULT}" = "success" ]; then
+            summary_lines+=("- conda-ecopkgs已发布升级PR")
+          fi
+          if [ "${CONDA_CASES_RESULT}" = "success" ]; then
+            summary_lines+=("- conda-ecopkgs已添加该软件用例")
+          fi
+          if [ "${CREATE_RESULT}" = "success" ]; then
+            summary_lines+=("- docker仓库已新建镜像")
+          fi
+          if [ "${AUDIT_RESULT}" = "success" ]; then
+            summary_lines+=("- dockerfile审计已成功")
+          fi
+          # 双架构校验耗时与测试用例结果，由上一个 step 生成。
+          if [ -s "${VALIDATE_RESULTS}" ]; then
+            while IFS= read -r line; do
+              summary_lines+=("${line}")
+            done < "${VALIDATE_RESULTS}"
+          fi
+          summary="$(printf '%s\n' "${summary_lines[@]}")"
           failure_summary=""
           if [ -s "${FAILURE_LOG}" ]; then
             failure_summary="$(cat "${FAILURE_LOG}")"

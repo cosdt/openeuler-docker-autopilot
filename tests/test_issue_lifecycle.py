@@ -407,7 +407,7 @@ def test_trigger_issue_is_finalized_from_scenario_one_result(
     else:
         assert "package_candidate=failure" in comment
         if outcome == "needs-human-review":
-            assert "needs-human-review" in comment
+            assert "需要人工review" in comment
     assert client.issue["issue_state"] == expected_status
     assert client.issue["state"] == expected_state
 
@@ -721,7 +721,7 @@ def test_prepare_failure_comment_summarizes_completed_agents_and_blocker(tmp_pat
     )
 
     comment = client.calls[1][1]["body"]
-    assert "needs-human-review" in comment
+    assert "需要人工review" in comment
     assert "三轮自动修复" not in comment
     assert "testcase_qa" in comment
     assert "required JSON contract: issues, summary" in comment

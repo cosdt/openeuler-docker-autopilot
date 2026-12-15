@@ -699,7 +699,7 @@ def _finalize_issue(
             )
         comment = render_result_comment(
             scenario=scenario,
-            headline=f"needs-human-review: {pipeline_label}未收敛，需要人工处理。",
+            headline=f"需要人工review: {pipeline_label}任务失败，需要人工处理。",
             status="🧑‍💻 待人工处理",
             run_url=run_url,
             evidence=failure_summary,
@@ -708,7 +708,7 @@ def _finalize_issue(
         headline = (
             f"{pipeline_label}未完成，Issue 已挂起等待人工处理。"
             if target_status == "已挂起"
-            else f"{pipeline_label}未完成，需要人工处理"
+            else f"{pipeline_label}任务失败，需要人工处理"
             f"（Issue 状态保持「{target_status}」）。"
         )
         comment = render_result_comment(
