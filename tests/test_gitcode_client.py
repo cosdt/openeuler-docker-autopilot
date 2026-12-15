@@ -701,7 +701,7 @@ def test_legacy_gitcode_cli_uses_the_shared_safe_client(monkeypatch):
 
     assert result == {"ok": True}
     assert calls == [
-        ("init", {"token": "secret", "read_token": "secret"}),
+        ("init", {"token": "secret", "issue_token": "secret"}),
         (
             "request",
             "GET",
@@ -711,7 +711,7 @@ def test_legacy_gitcode_cli_uses_the_shared_safe_client(monkeypatch):
     ]
 
 
-def test_reads_use_the_issue_token_and_writes_use_the_bot_token():
+def test_issue_management_uses_the_issue_token_and_comments_prs_use_the_bot():
     from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
 
     transport = RecordingTransport(
@@ -721,11 +721,14 @@ def test_reads_use_the_issue_token_and_writes_use_the_bot_token():
             GitCodeResponse(status=201, payload={"id": 1}),
             GitCodeResponse(status=200, payload={"number": 7, "title": "t"}),
             GitCodeResponse(status=200, payload={"number": 7, "title": "t"}),
+            GitCodeResponse(status=201, payload={"number": 9, "title": "new"}),
+            GitCodeResponse(status=200, payload=[]),
+            GitCodeResponse(status=200, payload=[{"number": 7, "title": "t"}]),
         ]
     )
     client = GitCodeClient(
-        token="bot-write-token",
-        read_token="issue-read-token",
+        token="bot-token",
+        issue_token="issue-token",
         transport=transport,
     )
 
@@ -740,21 +743,38 @@ def test_reads_use_the_issue_token_and_writes_use_the_bot_token():
         body="b",
         state="open",
     )
+    client.create_issue(target_repo=TARGET_REPO, title="t", body="b")
+    client.link_pull_request_issue(
+        target_repo=TARGET_REPO, pull_number=7, issue_number=7
+    )
 
     methods = [request.method for request in transport.requests]
     tokens = [request.params["access_token"] for request in transport.requests]
-    assert methods == ["GET", "GET", "POST", "GET", "PATCH"]
-    # 只有 Issue 相关 GET 走只读 token；PR 读取和所有写操作仍用 bot token。
+    assert methods == [
+        "GET",
+        "GET",
+        "POST",
+        "GET",
+        "PATCH",
+        "POST",
+        "POST",
+        "GET",
+    ]
+    # 读 Issue、改状态/标题、新建 Issue 走 issue token；
+    # 发评论、PR 读取/关联仍走 bot token。
     assert tokens == [
-        "issue-read-token",
-        "bot-write-token",
-        "bot-write-token",
-        "issue-read-token",
-        "bot-write-token",
+        "issue-token",
+        "bot-token",
+        "bot-token",
+        "issue-token",
+        "issue-token",
+        "issue-token",
+        "bot-token",
+        "bot-token",
     ]
 
 
-def test_missing_read_token_falls_back_to_the_bot_token():
+def test_missing_issue_token_falls_back_to_the_bot_token():
     from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
 
     transport = RecordingTransport([GitCodeResponse(status=200, payload=[])])

@@ -47,8 +47,8 @@ def _token() -> str:
     return token
 
 
-def _read_token() -> str:
-    """读 Issue 用专用 token；未配置时回落到写 token。"""
+def _issue_token() -> str:
+    """Issue 读取与状态/编辑用专用 token；未配置时回落到写 token。"""
     return (
         os.environ.get("GITCODE_ISSUE_TOKEN") or _token()
     ).strip()
@@ -66,7 +66,9 @@ def _api_request(method: str, path: str, body: dict | None = None) -> dict | lis
         urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
     )
     try:
-        return GitCodeClient(token=_token(), read_token=_read_token())._request(
+        return GitCodeClient(
+            token=_token(), issue_token=_issue_token()
+        )._request(
             method,
             parsed.path,
             params=params,

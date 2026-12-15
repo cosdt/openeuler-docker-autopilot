@@ -216,7 +216,7 @@ class GitCodeClient:
         self,
         *,
         token: str,
-        read_token: str | None = None,
+        issue_token: str | None = None,
         transport: Transport | None = None,
         api_base: str = "https://api.gitcode.com/api/v5",
         timeout: float = 30,
@@ -225,10 +225,20 @@ class GitCodeClient:
         if not token:
             raise ValueError("GitCode token is required")
         self._token = token
-        # 读 Issue 的专用 token；未配置时回落到写 token，保持单 token 部署可用。
-        self._read_token = (read_token or "").strip() or token
+        # Issue 管理账号的专用 token（GITCODE_ISSUE_TOKEN）：读 Issue、改标题/状态、
+        # 新建 Issue 都用它；未配置时回落到 bot token，保持单 token 部署可用。
+        self._issue_token = (issue_token or "").strip() or token
         self._transport = transport or _UrllibTransport(api_base, timeout)
         self._sleep = sleep
+
+    def _access_token(self, method: str, path: str) -> str:
+        """Issue 读取/编辑走 Issue 管理账号；评论、PR、代码交付走 bot。"""
+        if "/issues" in path and "/pulls/" not in path:
+            if method in {"GET", "PATCH"}:
+                return self._issue_token
+            if method == "POST" and path.rstrip("/").endswith("/issues"):
+                return self._issue_token
+        return self._token
 
     def _request(
         self,
@@ -238,10 +248,7 @@ class GitCodeClient:
         params: Mapping[str, object] | None = None,
         json_body: Mapping[str, object] | list[int] | None = None,
     ) -> object:
-        # 读 Issue 用专用账号（GITCODE_ISSUE_TOKEN），其余读写统一走 bot token。
-        # 只有 Issue 相关的 GET 走只读 token，PR / 仓库内容读取仍用 bot token。
-        uses_read_token = method == "GET" and "/issues" in path
-        access_token = self._read_token if uses_read_token else self._token
+        access_token = self._access_token(method, path)
         authenticated_params = {"access_token": access_token}
         if params:
             authenticated_params.update(params)
@@ -264,8 +271,8 @@ class GitCodeClient:
         if response.status < 200 or response.status >= 300:
             detail = json.dumps(response.payload, ensure_ascii=False)[:1000]
             detail = detail.replace(self._token, "REDACTED")
-            if self._read_token != self._token:
-                detail = detail.replace(self._read_token, "REDACTED")
+            if self._issue_token != self._token:
+                detail = detail.replace(self._issue_token, "REDACTED")
             raise GitCodeAPIError(
                 f"GitCode API {method} {path} failed with status "
                 f"{response.status}: {detail}"

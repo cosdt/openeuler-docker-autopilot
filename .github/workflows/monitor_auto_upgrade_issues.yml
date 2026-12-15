@@ -92,7 +92,7 @@ jobs:
           repo = "openeuler/openeuler-docker-images"
           client = GitCodeClient(
               token=os.environ["GITCODE_TOKEN"],
-              read_token=(
+              issue_token=(
                   os.environ.get("GITCODE_ISSUE_TOKEN")
                   or os.environ["GITCODE_TOKEN"]
               ),
@@ -162,7 +162,7 @@ jobs:
                   raise SystemExit(f"issue {number}: comment is required")
           client = GitCodeClient(
               token=os.environ["GITCODE_TOKEN"],
-              read_token=(
+              issue_token=(
                   os.environ.get("GITCODE_ISSUE_TOKEN")
                   or os.environ["GITCODE_TOKEN"]
               ),
