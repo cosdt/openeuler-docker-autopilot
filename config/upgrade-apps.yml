@@ -450,6 +450,11 @@ apps:
 - name: pcre
   conda:
     package: pcre2
+  create:
+    app: pcre2
+    domain: Others
+  version: '10.50'
+  source_url: https://github.com/PCRE2Project/pcre2
 - name: phonopy
   conda:
     package: phonopy
