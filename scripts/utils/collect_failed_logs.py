@@ -126,8 +126,9 @@ def _fetch(url: str, token: str, *, follow: bool = True, timeout: int = 60) -> b
         return data
 
 
-def list_failed_jobs(repo: str, run_id: str, token: str) -> list[dict]:
-    failed: list[dict] = []
+def list_jobs(repo: str, run_id: str, token: str) -> list[dict]:
+    """返回本次运行的完整 job 列表（分页）。"""
+    jobs: list[dict] = []
     page = 1
     while True:
         payload = json.loads(
@@ -137,13 +138,19 @@ def list_failed_jobs(repo: str, run_id: str, token: str) -> list[dict]:
                 token,
             )
         )
-        jobs = payload.get("jobs") or []
-        failed.extend(
-            job for job in jobs if job.get("conclusion") in _FAILED_CONCLUSIONS
-        )
-        if len(jobs) < 100:
-            return failed
+        batch = payload.get("jobs") or []
+        jobs.extend(batch)
+        if len(batch) < 100:
+            return jobs
         page += 1
+
+
+def list_failed_jobs(repo: str, run_id: str, token: str) -> list[dict]:
+    return [
+        job
+        for job in list_jobs(repo, run_id, token)
+        if job.get("conclusion") in _FAILED_CONCLUSIONS
+    ]
 
 
 def download_job_log(repo: str, job_id: int | str, token: str) -> str:
