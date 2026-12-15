@@ -80,14 +80,13 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
     }
 
 
-def test_issue_contract_handler_prefers_the_dedicated_issue_token(
+def test_issue_contract_handler_uses_the_unified_bot_token(
     tmp_path, monkeypatch
 ):
     from scripts.harness import flow
 
     calls = []
-    monkeypatch.setenv("GITCODE_TOKEN", "pr-secret")
-    monkeypatch.setenv("GITCODE_ISSUE_TOKEN", "issue-secret")
+    monkeypatch.setenv("GITCODE_TOKEN", "bot-secret")
     monkeypatch.setattr(
         flow,
         "GitCodeClient",
@@ -108,7 +107,7 @@ def test_issue_contract_handler_prefers_the_dedicated_issue_token(
         )
     )
 
-    assert calls == [{"token": "issue-secret"}]
+    assert calls == [{"token": "bot-secret"}]
 
 
 def test_issue_contract_handler_requires_token_before_client_or_probe(
@@ -119,7 +118,6 @@ def test_issue_contract_handler_requires_token_before_client_or_probe(
 
     calls = []
     monkeypatch.delenv("GITCODE_TOKEN", raising=False)
-    monkeypatch.delenv("GITCODE_ISSUE_TOKEN", raising=False)
     monkeypatch.setattr(
         flow,
         "GitCodeClient",

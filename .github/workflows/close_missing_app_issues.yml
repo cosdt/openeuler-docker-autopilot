@@ -54,7 +54,7 @@ jobs:
 
       - name: Close missing-app issues
         env:
-          GITCODE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN || secrets.GITCODE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
           LIMIT: ${{ inputs.limit }}
           TARGET_REPO: openeuler/openeuler-docker-images

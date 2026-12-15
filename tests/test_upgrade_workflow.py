@@ -558,3 +558,22 @@ def test_audit_app_validates_both_arches_before_the_fix_pr():
         # builder 按应用隔离，避免同 run 并发应用互删
         assert '--build-key' in text
         assert 'always()' in _squash(jobs[name])
+
+
+def test_conda_delivery_uses_the_unified_bot_account():
+    """docker / conda / Issue 统一到 vars.GITCODE_BOT_USERNAME，不再硬编码账号。"""
+    text = CONDA.read_text(encoding='utf-8')
+    assert 'm0_46560176' not in text
+    assert 'GITCODE_BOT_USERNAME' in text
+    assert 'fork_repo or GITCODE_BOT_USERNAME is required' in text
+
+    trigger = _trigger(_workflow(CONDA))
+    assert trigger['workflow_call']['inputs']['fork_repo']['default'] == ''
+    assert trigger['workflow_dispatch']['inputs']['fork_repo']['default'] == ''
+
+
+def test_issue_writeback_uses_the_single_bot_token():
+    """Issue 回写与代码交付共用一个 GITCODE_TOKEN，不再有专用 issue token。"""
+    for path in (ROOT / '.github' / 'workflows').glob('*.yml'):
+        text = path.read_text(encoding='utf-8')
+        assert 'GITCODE_ISSUE_TOKEN' not in text, path.name

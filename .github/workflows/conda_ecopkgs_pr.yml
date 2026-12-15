@@ -14,10 +14,10 @@ on:
         required: true
         type: string
       fork_repo:
-        description: '推送用的 GitCode fork（owner/repo）'
+        description: '推送用的 GitCode fork（owner/repo）；留空则用仓库变量 GITCODE_BOT_USERNAME 推导 <bot>/conda-ecopkgs'
         required: false
         type: string
-        default: 'm0_46560176/conda-ecopkgs'
+        default: ''
       runner_arch:
         description: '执行 runner 架构（x64 / arm64 / any；any = 架构无关，X64 / ARM64 均可）'
         required: false
@@ -46,9 +46,9 @@ on:
         required: false
         default: '[{"package":"benchmark","version":"1.10.0","os_version":"24.03-LTS-SP4","arches":["aarch64","x86_64"]},{"package":"tesseract","version":"5.5.4","os_version":"24.03-LTS-SP4","arches":["aarch64","x86_64"]}]'
       fork_repo:
-        description: '推送用的 GitCode fork（owner/repo）'
+        description: '推送用的 GitCode fork（owner/repo）；留空则用仓库变量 GITCODE_BOT_USERNAME 推导 <bot>/conda-ecopkgs'
         required: false
-        default: 'm0_46560176/conda-ecopkgs'
+        default: ''
       runner_arch:
         description: '执行 runner 架构（x64 / arm64 / any）'
         required: false
@@ -125,7 +125,8 @@ jobs:
           GIT_COMMIT_NAME: ${{ vars.GIT_COMMIT_NAME || 'openeuler-bot' }}
           GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL || 'bot@openeuler.org' }}
           ITEMS: ${{ inputs.items }}
-          FORK: ${{ inputs.fork_repo || 'm0_46560176/conda-ecopkgs' }}
+          FORK: ${{ inputs.fork_repo }}
+          GITCODE_BOT_USERNAME: ${{ vars.GITCODE_BOT_USERNAME }}
           DRY_RUN: ${{ inputs.dry_run }}
           CASES_ONLY: ${{ inputs.cases_only || 'false' }}
           AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY }}
@@ -136,6 +137,14 @@ jobs:
             ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
           OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
         run: |
+          # 统一 bot 账号：未显式指定 fork 时，用 <GITCODE_BOT_USERNAME>/conda-ecopkgs。
+          if [ -z "${FORK}" ]; then
+            if [ -z "${GITCODE_BOT_USERNAME}" ]; then
+              echo "fork_repo or GITCODE_BOT_USERNAME is required" >&2
+              exit 2
+            fi
+            FORK="${GITCODE_BOT_USERNAME}/conda-ecopkgs"
+          fi
           ARGS=(--repo conda-repo --items "${ITEMS}" --target-repo "${TARGET_REPO}"
                 --base "${TARGET_BRANCH}" --fork-repo "${FORK}"
                 --fallback-out "${RUNNER_TEMP}/conda-fallbacks.json"
