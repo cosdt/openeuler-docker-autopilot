@@ -70,7 +70,7 @@ jobs:
           set +e
           "${RUNNER_TEMP}/phase1-venv/bin/python" \
             scripts/utils/close_missing_app_issues.py "${ARGS[@]}" \
-              --read-token "${GITCODE_ISSUE_TOKEN}" \
+              --issue-token "${GITCODE_ISSUE_TOKEN}" \
             2>&1 | tee "${RUNNER_TEMP}/close-issues.log"
           exit "${PIPESTATUS[0]}"
 

@@ -244,7 +244,7 @@ def _oe_upgrade_advance(args: argparse.Namespace) -> None:
     github_token = os.environ.get("GITHUB_TOKEN", "")
     if not gitcode_token or not github_token:
         raise UpgradeControllerError("GITCODE_TOKEN and GITHUB_TOKEN are required")
-    client = GitCodeClient(token=gitcode_token, read_token=_issue_read_token())
+    client = GitCodeClient(token=gitcode_token, issue_token=_issue_manage_token())
     if args.issue_number is None:
         raise UpgradeControllerError(
             "--issue-number is required; legacy 【oe-upgrade】 scanning is gone"
@@ -367,7 +367,7 @@ def _oe_upgrade_task_finalize(args: argparse.Namespace) -> None:
     token = os.environ.get("GITCODE_TOKEN", "")
     if not token:
         raise ActivityError("GITCODE_TOKEN is required")
-    client = GitCodeClient(token=token, read_token=_issue_read_token())
+    client = GitCodeClient(token=token, issue_token=_issue_manage_token())
     comments = client.list_issue_comments(
         target_repo=args.target_repo, number=args.issue_number
     )
@@ -419,7 +419,7 @@ def _oe_upgrade_worker_precheck(args: argparse.Namespace) -> None:
         raise UpgradeControllerError("GITCODE_TOKEN is required")
     task = _load_task(args.task_spec)
     result = verify_worker_start(
-        client=GitCodeClient(token=token, read_token=_issue_read_token()),
+        client=GitCodeClient(token=token, issue_token=_issue_manage_token()),
         target_repo=args.target_repo,
         issue_number=args.issue_number,
         request_key=args.request_key,
@@ -596,8 +596,8 @@ def _issue_token() -> str:
     return (os.environ.get("GITCODE_TOKEN") or "").strip()
 
 
-def _issue_read_token() -> str:
-    """读 Issue 用专用 token；未配置时回落到统一 bot token。"""
+def _issue_manage_token() -> str:
+    """读 Issue 与改 Issue 状态/编辑用专用 token；未配置时回落到统一 bot token。"""
     return (
         os.environ.get("GITCODE_ISSUE_TOKEN")
         or os.environ.get("GITCODE_TOKEN")
@@ -612,7 +612,7 @@ def _issue_contract_test(args: argparse.Namespace) -> None:
             "GITCODE_TOKEN is required"
         )
     resource = run_controlled_issue_probe(
-        client=GitCodeClient(token=token, read_token=_issue_read_token()),
+        client=GitCodeClient(token=token, issue_token=_issue_manage_token()),
         target_repo="openeuler/openeuler-docker-images",
         task=_load_task(args.task_spec),
         environment="test",
@@ -637,7 +637,7 @@ def _issue_finalize(args: argparse.Namespace) -> None:
             "GITCODE_TOKEN is required"
         )
     finalize_args = {
-        "client": GitCodeClient(token=token, read_token=_issue_read_token()),
+        "client": GitCodeClient(token=token, issue_token=_issue_manage_token()),
         "target_repo": args.target_repo,
         "issue_number": args.issue_number,
         "outcome": args.outcome,
@@ -736,7 +736,7 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
     for _ in range(limit):
         result = claim_routed_issue(
             client=GitCodeClient(
-                token=gitcode_token, read_token=_issue_read_token()
+                token=gitcode_token, issue_token=_issue_manage_token()
             ),
             target_repo=args.target_repo,
             issue_number=args.issue_number,
@@ -769,7 +769,7 @@ def _upgrade_issue_finalize(args: argparse.Namespace) -> None:
             "GITCODE_TOKEN is required"
         )
     finalize_upgrade_issue(
-        client=GitCodeClient(token=token, read_token=_issue_read_token()),
+        client=GitCodeClient(token=token, issue_token=_issue_manage_token()),
         target_repo=args.target_repo,
         issue_number=args.issue_number,
         outcome=args.outcome,

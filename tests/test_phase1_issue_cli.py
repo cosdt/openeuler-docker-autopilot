@@ -64,7 +64,7 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
     )
 
     assert calls[0] == (
-        "client", {"token": "secret", "read_token": "secret"}
+        "client", {"token": "secret", "issue_token": "secret"}
     )
     probe = calls[1][1]
     assert probe["client"] is client
@@ -111,7 +111,7 @@ def test_issue_contract_handler_splits_read_and_write_tokens(
         )
     )
 
-    assert calls == [{"token": "bot-secret", "read_token": "issue-secret"}]
+    assert calls == [{"token": "bot-secret", "issue_token": "issue-secret"}]
 
 
 def test_issue_contract_handler_requires_token_before_client_or_probe(

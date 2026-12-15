@@ -307,8 +307,8 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 
 | Secret | 用途 | 必需 |
 |--------|------|------|
-| `GITCODE_TOKEN` | GitCode **统一 bot 账号**的写 token：docker / conda 提交代码与建 PR、评论 / 打标签、修改 Issue 状态、回写结果评论；该账号需具备目标仓（openeuler/openeuler-docker-images、openeuler/conda-ecopkgs）的写权限 | 必填 |
-| `GITCODE_ISSUE_TOKEN` | **只读 Issue** 的专用 token：扫描 / 认领时的 Issue 列表与评论读取（Issue 相关 `GET`）。未配置时回退 `GITCODE_TOKEN`；评论、状态变更等写操作仍走 `GITCODE_TOKEN` | 建议必填 |
+| `GITCODE_TOKEN` | GitCode **统一 bot 账号**的 token：发 Issue 评论、docker / conda 提交代码与建 PR、打标签；该账号需具备目标仓（openeuler/openeuler-docker-images、openeuler/conda-ecopkgs）的协作者权限 | 必填 |
+| `GITCODE_ISSUE_TOKEN` | **Issue 管理**专用 token：扫描 / 认领时读 Issue 与评论，以及修改标题 / 正文、流转 Issue 状态、关闭或新建 Issue（Issue 相关 `GET` / `PATCH` / 新建）。未配置时回退 `GITCODE_TOKEN`；发评论、提交代码、建 PR 仍走 `GITCODE_TOKEN` | 建议必填 |
 | `AI_API_KEY` | **所有场景统一的模型 Key**（当前为火山引擎 API 网关 Key）；留空时回退 `DEEPSEEK_API_KEY` | 必填 |
 | `DEEPSEEK_API_KEY` | 兼容别名：仅在未配置 `AI_API_KEY` 时作为 Key 使用 | 可选 |
 | `DISPATCH_TOKEN` | CI 修复组件专用：触发本仓 `repository_dispatch`、读写 `ci-fix-log` 数据分支、checkout 源仓库、推送 fix 分支、创建 Fix PR（GitHub PAT，需 `repo` + `workflow` scope） | 使用 CI 修复组件时必填 |
