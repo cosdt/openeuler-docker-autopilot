@@ -572,8 +572,19 @@ def test_conda_delivery_uses_the_unified_bot_account():
     assert trigger['workflow_dispatch']['inputs']['fork_repo']['default'] == ''
 
 
-def test_issue_writeback_uses_the_single_bot_token():
-    """Issue 回写与代码交付共用一个 GITCODE_TOKEN，不再有专用 issue token。"""
-    for path in (ROOT / '.github' / 'workflows').glob('*.yml'):
-        text = path.read_text(encoding='utf-8')
-        assert 'GITCODE_ISSUE_TOKEN' not in text, path.name
+def test_issue_flows_split_read_and_write_tokens():
+    """读 Issue 用专用 GITCODE_ISSUE_TOKEN，写 Issue / 提 PR 用 GITCODE_TOKEN。"""
+    monitor = (
+        ROOT / '.github' / 'workflows' / 'monitor_auto_upgrade_issues.yml'
+    ).read_text(encoding='utf-8')
+    assert 'GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}' in monitor
+    assert 'GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}' in monitor
+    # 只读账号只用于 GET：构造 client 时作为 read_token 传入。
+    assert 'read_token=(' in monitor
+    assert 'os.environ.get("GITCODE_ISSUE_TOKEN")' in monitor
+
+    client = (
+        ROOT / 'scripts' / 'lib' / 'gitcode_client.py'
+    ).read_text(encoding='utf-8')
+    assert '_read_token = (read_token or "").strip() or token' in client
+    assert 'uses_read_token = method == "GET" and "/issues" in path' in client

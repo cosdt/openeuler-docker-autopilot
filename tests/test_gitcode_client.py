@@ -701,7 +701,7 @@ def test_legacy_gitcode_cli_uses_the_shared_safe_client(monkeypatch):
 
     assert result == {"ok": True}
     assert calls == [
-        ("init", {"token": "secret"}),
+        ("init", {"token": "secret", "read_token": "secret"}),
         (
             "request",
             "GET",
@@ -709,3 +709,57 @@ def test_legacy_gitcode_cli_uses_the_shared_safe_client(monkeypatch):
             {"params": {"state": "open", "page": "2"}, "json_body": None},
         ),
     ]
+
+
+def test_reads_use_the_issue_token_and_writes_use_the_bot_token():
+    from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
+
+    transport = RecordingTransport(
+        [
+            GitCodeResponse(status=200, payload=[]),
+            GitCodeResponse(status=200, payload=[]),
+            GitCodeResponse(status=201, payload={"id": 1}),
+            GitCodeResponse(status=200, payload={"number": 7, "title": "t"}),
+            GitCodeResponse(status=200, payload={"number": 7, "title": "t"}),
+        ]
+    )
+    client = GitCodeClient(
+        token="bot-write-token",
+        read_token="issue-read-token",
+        transport=transport,
+    )
+
+    client.list_issues(target_repo=TARGET_REPO, state="open")
+    client.list_pull_requests(target_repo=TARGET_REPO, state="open")
+    client.create_issue_comment(target_repo=TARGET_REPO, number=7, body="hi")
+    client.get_issue(target_repo=TARGET_REPO, number=7)
+    client.update_issue(
+        target_repo=TARGET_REPO,
+        number=7,
+        title="t",
+        body="b",
+        state="open",
+    )
+
+    methods = [request.method for request in transport.requests]
+    tokens = [request.params["access_token"] for request in transport.requests]
+    assert methods == ["GET", "GET", "POST", "GET", "PATCH"]
+    # 只有 Issue 相关 GET 走只读 token；PR 读取和所有写操作仍用 bot token。
+    assert tokens == [
+        "issue-read-token",
+        "bot-write-token",
+        "bot-write-token",
+        "issue-read-token",
+        "bot-write-token",
+    ]
+
+
+def test_missing_read_token_falls_back_to_the_bot_token():
+    from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
+
+    transport = RecordingTransport([GitCodeResponse(status=200, payload=[])])
+    client = GitCodeClient(token="only-token", transport=transport)
+
+    client.list_issues(target_repo=TARGET_REPO, state="open")
+
+    assert transport.requests[0].params["access_token"] == "only-token"

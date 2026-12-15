@@ -39,6 +39,7 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
     calls = []
     client = object()
     monkeypatch.setenv("GITCODE_TOKEN", "secret")
+    monkeypatch.delenv("GITCODE_ISSUE_TOKEN", raising=False)
     monkeypatch.setattr(
         flow,
         "GitCodeClient",
@@ -62,7 +63,9 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
         )
     )
 
-    assert calls[0] == ("client", {"token": "secret"})
+    assert calls[0] == (
+        "client", {"token": "secret", "read_token": "secret"}
+    )
     probe = calls[1][1]
     assert probe["client"] is client
     assert probe["target_repo"] == "openeuler/openeuler-docker-images"
@@ -80,13 +83,14 @@ def test_issue_contract_handler_is_fixed_to_explicit_test_operation(
     }
 
 
-def test_issue_contract_handler_uses_the_unified_bot_token(
+def test_issue_contract_handler_splits_read_and_write_tokens(
     tmp_path, monkeypatch
 ):
     from scripts.harness import flow
 
     calls = []
     monkeypatch.setenv("GITCODE_TOKEN", "bot-secret")
+    monkeypatch.setenv("GITCODE_ISSUE_TOKEN", "issue-secret")
     monkeypatch.setattr(
         flow,
         "GitCodeClient",
@@ -107,7 +111,7 @@ def test_issue_contract_handler_uses_the_unified_bot_token(
         )
     )
 
-    assert calls == [{"token": "bot-secret"}]
+    assert calls == [{"token": "bot-secret", "read_token": "issue-secret"}]
 
 
 def test_issue_contract_handler_requires_token_before_client_or_probe(

@@ -89,6 +89,7 @@ jobs:
       - name: Write result back to the source Issue
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           OUTCOME: ${{ inputs.outcome }}
           PR_URL: ${{ inputs.pr_url }}

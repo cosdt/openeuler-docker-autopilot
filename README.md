@@ -307,7 +307,8 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 
 | Secret | 用途 | 必需 |
 |--------|------|------|
-| `GITCODE_TOKEN` | GitCode **统一 bot 账号**的 token：docker / conda 提交代码与建 PR、评论 / 打标签、扫描认领 Issue、修改 Issue 状态、回写结果评论共用这一个凭据；该账号需同时具备目标仓（openeuler/openeuler-docker-images、openeuler/conda-ecopkgs）的写权限与 Issue 管理权限 | 必填 |
+| `GITCODE_TOKEN` | GitCode **统一 bot 账号**的写 token：docker / conda 提交代码与建 PR、评论 / 打标签、修改 Issue 状态、回写结果评论；该账号需具备目标仓（openeuler/openeuler-docker-images、openeuler/conda-ecopkgs）的写权限 | 必填 |
+| `GITCODE_ISSUE_TOKEN` | **只读 Issue** 的专用 token：扫描 / 认领时的 Issue 列表与评论读取（Issue 相关 `GET`）。未配置时回退 `GITCODE_TOKEN`；评论、状态变更等写操作仍走 `GITCODE_TOKEN` | 建议必填 |
 | `AI_API_KEY` | **所有场景统一的模型 Key**（当前为火山引擎 API 网关 Key）；留空时回退 `DEEPSEEK_API_KEY` | 必填 |
 | `DEEPSEEK_API_KEY` | 兼容别名：仅在未配置 `AI_API_KEY` 时作为 Key 使用 | 可选 |
 | `DISPATCH_TOKEN` | CI 修复组件专用：触发本仓 `repository_dispatch`、读写 `ci-fix-log` 数据分支、checkout 源仓库、推送 fix 分支、创建 Fix PR（GitHub PAT，需 `repo` + `workflow` scope） | 使用 CI 修复组件时必填 |
@@ -328,7 +329,7 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 | `MAX_PARALLEL_UPGRADES` | 场景二同一轮并发升级的应用数上限 | `2` |
 | `UPGRADE_NEUTRAL_RUNNER_LABELS` | 场景二架构无关 Job（discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
 | `UPGRADE_RUNNER_LABELS` | 场景二 `create-image` 派发 Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-image-x86"]` |
-| `GITCODE_BOT_USERNAME` | 统一 bot 账号名：docker 分支推送、conda fork（留空 `fork_repo` 时推导为 `<该账号>/conda-ecopkgs`）与 Issue 回写共用 | _(无)_ |
+| `GITCODE_BOT_USERNAME` | 统一 bot 账号名：docker 分支推送、conda fork（留空 `fork_repo` 时推导为 `<该账号>/conda-ecopkgs`）与 Issue trusted-author 共用 | _(无)_ |
 | `AI_RUNNER` | 所有场景的 AI 后端：`opencode` / `claude-code-account` | `opencode` |
 | `AI_MODEL` | 所有场景统一的模型名（`provider/model`） | `gateway/deepseek-v4-pro` |
 | `AI_PROVIDER_ID` | 自定义 OpenAI 兼容服务商的 provider id（与模型名前缀一致） | `gateway` |

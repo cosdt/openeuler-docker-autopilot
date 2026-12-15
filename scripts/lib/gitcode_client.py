@@ -216,6 +216,7 @@ class GitCodeClient:
         self,
         *,
         token: str,
+        read_token: str | None = None,
         transport: Transport | None = None,
         api_base: str = "https://api.gitcode.com/api/v5",
         timeout: float = 30,
@@ -224,6 +225,8 @@ class GitCodeClient:
         if not token:
             raise ValueError("GitCode token is required")
         self._token = token
+        # 读 Issue 的专用 token；未配置时回落到写 token，保持单 token 部署可用。
+        self._read_token = (read_token or "").strip() or token
         self._transport = transport or _UrllibTransport(api_base, timeout)
         self._sleep = sleep
 
@@ -235,7 +238,11 @@ class GitCodeClient:
         params: Mapping[str, object] | None = None,
         json_body: Mapping[str, object] | list[int] | None = None,
     ) -> object:
-        authenticated_params = {"access_token": self._token}
+        # 读 Issue 用专用账号（GITCODE_ISSUE_TOKEN），其余读写统一走 bot token。
+        # 只有 Issue 相关的 GET 走只读 token，PR / 仓库内容读取仍用 bot token。
+        uses_read_token = method == "GET" and "/issues" in path
+        access_token = self._read_token if uses_read_token else self._token
+        authenticated_params = {"access_token": access_token}
         if params:
             authenticated_params.update(params)
         request = GitCodeRequest(
@@ -257,6 +264,8 @@ class GitCodeClient:
         if response.status < 200 or response.status >= 300:
             detail = json.dumps(response.payload, ensure_ascii=False)[:1000]
             detail = detail.replace(self._token, "REDACTED")
+            if self._read_token != self._token:
+                detail = detail.replace(self._read_token, "REDACTED")
             raise GitCodeAPIError(
                 f"GitCode API {method} {path} failed with status "
                 f"{response.status}: {detail}"

@@ -517,6 +517,7 @@ jobs:
       - name: Write result back to source Issue
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           SOURCE_ISSUE: ${{ inputs.source_issue }}
           OUTCOME: ${{ steps.outcome.outputs.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

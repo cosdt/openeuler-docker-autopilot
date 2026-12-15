@@ -17,7 +17,8 @@
     python scripts/utils/close_missing_app_issues.py \
         --target-repo openeuler/openeuler-docker-images --dry-run
 
-环境: GITCODE_TOKEN（需要 Issue 管理权限）
+环境: GITCODE_TOKEN（写 Issue：评论 / 关单）；
+      GITCODE_ISSUE_TOKEN（读 Issue；留空回退 GITCODE_TOKEN）
 """
 
 from __future__ import annotations
@@ -202,23 +203,25 @@ def _patch_closed(session: requests.Session, repo: str, issue: dict) -> bool:
 
 def run(
     *,
-    session: requests.Session,
+    read_session: requests.Session,
+    write_session: requests.Session,
     repo: str,
     dry_run: bool,
     limit: int = 0,
 ) -> int:
+    """扫 Issue 用 read_session，评论/关单用 write_session。"""
     manifest = manifest_names()
     docker: set[str] = set()
     for domain in DEFAULT_DOMAINS:
-        docker |= repo_dirs(session, repo, domain)
-    conda = repo_dirs(session, CONDA_REPO, "packages")
+        docker |= repo_dirs(read_session, repo, domain)
+    conda = repo_dirs(read_session, CONDA_REPO, "packages")
 
-    issues = list_open_issues(session, repo)
+    issues = list_open_issues(read_session, repo)
     comments_cache: dict[int, list[str]] = {}
 
     def comments_of(number: int) -> list[str]:
         if number not in comments_cache:
-            comments_cache[number] = issue_comments(session, repo, number)
+            comments_cache[number] = issue_comments(read_session, repo, number)
             # GitCode 的 Issue 接口限流很紧，逐个请求之间留出间隔。
             time.sleep(0.8)
         return comments_cache[number]
@@ -250,7 +253,7 @@ def run(
         if dry_run:
             continue
         if not any(_OUR_MARKER in body for body in comments_of(number)):
-            response = session.post(
+            response = write_session.post(
                 f"{API}/repos/{repo}/issues/{number}/comments",
                 json={"body": _COMMENT_TEMPLATE.format(app=app)},
                 timeout=40,
@@ -259,7 +262,7 @@ def run(
                 failed += 1
                 print(f"#{number} comment failed: {response.status_code}")
                 continue
-        if _patch_closed(session, repo, issue):
+        if _patch_closed(write_session, repo, issue):
             closed += 1
             print(f"#{number} closed")
         else:
@@ -274,17 +277,32 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-repo", default="openeuler/openeuler-docker-images")
     parser.add_argument("--token", default=os.environ.get("GITCODE_TOKEN", ""))
+    parser.add_argument(
+        "--read-token",
+        default=os.environ.get("GITCODE_ISSUE_TOKEN", ""),
+        help="只读 Issue 的 token；留空回退 --token",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--limit", type=int, default=0, help="最多处理几个（0=不限）")
     args = parser.parse_args(argv)
 
     if not args.token:
         raise SystemExit("GITCODE_TOKEN is required")
-    session = requests.Session()
-    session.trust_env = False
-    session.headers.update({"Authorization": f"Bearer {args.token}"})
+
+    def _new_session(token: str) -> requests.Session:
+        session = requests.Session()
+        session.trust_env = False
+        session.headers.update({"Authorization": f"Bearer {token}"})
+        return session
+
+    write_session = _new_session(args.token)
+    read_token = (args.read_token or "").strip() or args.token
+    read_session = (
+        write_session if read_token == args.token else _new_session(read_token)
+    )
     return run(
-        session=session,
+        read_session=read_session,
+        write_session=write_session,
         repo=args.target_repo,
         dry_run=args.dry_run,
         limit=args.limit,
