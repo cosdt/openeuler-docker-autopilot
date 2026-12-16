@@ -604,12 +604,6 @@ jobs:
           if [ "${UPGRADE_RESULT}" = "success" ]; then
             summary_lines+=("- docker仓库升级任务已成功")
           fi
-          if [ "${CONDA_RESULT}" = "success" ]; then
-            summary_lines+=("- conda包已发布升级PR")
-          fi
-          if [ "${CONDA_CASES_RESULT}" = "success" ]; then
-            summary_lines+=("- conda包已添加该软件用例")
-          fi
           if [ "${CREATE_RESULT}" = "success" ]; then
             summary_lines+=("- docker仓库已新建镜像")
           fi
