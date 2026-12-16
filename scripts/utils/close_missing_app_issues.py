@@ -55,8 +55,8 @@ _COMMENT_TEMPLATE = """\
 ## 已关闭：应用尚未入库，升级流水线无法处理
 
 - **应用**：{app}
-- **原因**：该应用不在 `config/upgrade-apps.yml` 清单、不在目标 docker 仓，
-  也不在 `openeuler/conda-ecopkgs` 中，升级流水线在发现阶段无法定位目标目录。
+- **原因**：该应用不在 `config/upgrade-apps.yml` 清单，也不在目标 docker 仓中，
+  升级流水线在发现阶段无法定位目标目录。
 - **后续**：如需新增该镜像，请按新建镜像格式重新提交：
   `【自动升级需求】add <app> <version> docker image on openEuler <os>`。
 
