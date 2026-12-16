@@ -318,17 +318,23 @@ jobs:
           OS_VERSION: ${{ matrix.item.os_version }}
           DOMAIN: ${{ steps.target.outputs.domain || matrix.item.domain }}
           SOURCE_URL: ${{ matrix.item.source_url }}
+          SOURCE_ISSUE: ${{ inputs.source_issue }}
         run: |
           echo "dispatched_after=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-          gh workflow run create_new_images.yml \
-            --repo "${GITHUB_REPOSITORY}" \
-            --ref "${GITHUB_REF_NAME}" \
-            -f operation=scenario_one \
-            -f app="${APP}" \
-            -f version="${VERSION}" \
-            -f os_version="${OS_VERSION}" \
-            -f domain="${DOMAIN}" \
+          args=(
+            --repo "${GITHUB_REPOSITORY}"
+            --ref "${GITHUB_REF_NAME}"
+            -f operation=scenario_one
+            -f app="${APP}"
+            -f version="${VERSION}"
+            -f os_version="${OS_VERSION}"
+            -f domain="${DOMAIN}"
             -f source_url="${SOURCE_URL}"
+          )
+          if [ -n "${SOURCE_ISSUE}" ]; then
+            args+=(-f source_run_id="upgrade-issue:${SOURCE_ISSUE}")
+          fi
+          gh workflow run create_new_images.yml "${args[@]}"
 
       # 清单外软件：等场景一派发的这次运行真正成功（生成 PR）后，才写清单；
       # 失败或等待超时会让 job 失败，不会把半成品写进 config/upgrade-apps.yml。

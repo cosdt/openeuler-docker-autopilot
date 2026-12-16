@@ -1022,6 +1022,13 @@ jobs:
                 --source-issue-number "${source_issue_number}"
               )
               ;;
+            upgrade-issue:*)
+              # 场景二清单外软件转场景一：只把 PR 关联到来源 Issue，不在场景一重复回评。
+              source_issue_number="${SOURCE_RUN_ID#upgrade-issue:}"
+              source_issue_args=(
+                --source-issue-number "${source_issue_number}"
+              )
+              ;;
           esac
           result_file="${RUNNER_TEMP}/fork-delivery.jsonl"
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
