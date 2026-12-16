@@ -191,7 +191,7 @@
 
 - **docker 升级**：缺目标版本目录时补 `tests/test.sh` + AI 依证据生成 Dockerfile + 元数据落盘 + 双架构原生验证，通过后开 PR；目标版本目录已存在时不跳过，AI 审计后由修复 Agent 更新 Dockerfile 与 `doc/image-info.yml`，同样先过双架构校验再开 PR；
 - **conda 登记**：按该包 `package.yml` 的 `channel` 查询 anaconda.org，目标版本缺对应架构产物时跳过登记与建 PR，并在运行日志记录原因；缺 `tests/cases.yml` 时自动补一份通用用例；
-- **两库都没有该软件**：只有已登记为「待新建」的软件（如 `grpc-java`）会自动调用场景一新建镜像；其它软件会挂起，建议改提场景一 Issue；
+- **两库都没有该软件**：如果它不在软件清单里，会自动分类领域并调用场景一 `create_new_images.yml` 新建镜像；等待场景一新建成功后把该软件写入本仓 `config/upgrade-apps.yml`（docker 目标，存在同名 conda 包时一并写 conda 目标），之后即可正常升级；场景一失败或超时则会挂起并附失败摘要；
 - **app-notes PR**：Agent 会把本次构建经验写入 `config/app-notes/<app>.md` 并单独开一个 notes PR，评审合并与否不影响本次升级。
 
 ---

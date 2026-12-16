@@ -249,6 +249,16 @@ def _is_app_dir(path: Path) -> bool:
     )
 
 
+def _safe_new_image_app(value: str) -> str:
+    """把清单外的软件名归一化成目标仓可用的目录名。"""
+    app = re.sub(r"[^a-z0-9._-]+", "-", str(value or "").strip().lower())
+    app = app.strip("-")
+    app = re.sub(r"^[^a-z0-9]+", "", app)
+    if not app or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", app):
+        raise SystemExit(f"无法把软件名 {value!r} 转成合法的镜像目录名")
+    return app
+
+
 def _find_repo_app(repo_dir: Path, app_filter: str) -> dict | None:
     """清单外的应用：只在目标仓的镜像目录里反查 domain。"""
     key = testgen_scan.normalize_name(app_filter)
@@ -647,10 +657,14 @@ def find_updates(
             package = _find_conda_package(conda_repo, app_filter)
             if package:
                 entry["conda"] = {"package": package}
-        if "docker" not in entry and "conda" not in entry:
-            raise SystemExit(
-                f"{app_filter}: 软件清单、docker 仓与 conda 仓里都没有这个应用"
-            )
+        if "docker" not in entry:
+            # 清单外且 docker 仓没有目录的软件不再直接失败：交给场景一新建
+            # 镜像，create-image job 等场景一成功后再把它写入软件清单。
+            entry["create"] = {
+                "app": _safe_new_image_app(app_filter),
+                "domain": "Others",
+            }
+            entry["register_new_image"] = True
         entries = [entry]
 
     source_url = source_url.strip()
@@ -963,16 +977,25 @@ def find_updates(
                 }
             )
             continue
-        new_images.append(
-            {
-                "name": entry["name"],
-                "app": target["app"],
-                "domain": target["domain"],
-                "version": version,
-                "os_version": os_version,
-                "source_url": entry_source,
-            }
-        )
+        item = {
+            "name": entry["name"],
+            "app": target["app"],
+            "domain": target["domain"],
+            "version": version,
+            "os_version": os_version,
+            "source_url": entry_source,
+        }
+        if entry.get("register_new_image"):
+            item["register"] = True
+            # 清单外软件没有已知领域，create-image job 先让 AI 分类（缺凭证
+            # 时回退 Others），再触发场景一，成功后按最终领域写入清单。
+            item["classify_domain"] = True
+            conda_package = str(
+                (entry.get("conda") or {}).get("package") or ""
+            ).strip()
+            if conda_package:
+                item["conda_package"] = conda_package
+        new_images.append(item)
 
     return {
         "updates": updates,
