@@ -119,33 +119,6 @@ def _plan_preview_body(
     )
 
 
-def _update_issue_status(
-    *,
-    client: Any,
-    target_repo: str,
-    issue: Mapping[str, object],
-    status: str,
-    state: str = "open",
-) -> None:
-    detail = issue.get("issue_state_detail")
-    current_status = (
-        str(detail.get("title", "")).strip()
-        if isinstance(detail, Mapping)
-        else str(issue.get("issue_state", "") or "").strip()
-    )
-    current_state = str(issue.get("state", "") or "").strip().lower()
-    if current_status == status and (state == "open" or current_state == state):
-        return
-    client.update_issue(
-        target_repo=target_repo,
-        number=int(issue.get("number", issue.get("iid", 0))),
-        title=str(issue.get("title", "")),
-        body=str(issue.get("body", "") or ""),
-        state=state,
-        issue_status=status,
-    )
-
-
 def _validate_expected(
     *, issue: Mapping[str, object], expected_oe_version: str, expected_scope: object,
     mode: str,
@@ -454,24 +427,5 @@ def run_activity(
         marker=marker,
         trusted_author=trusted_author,
     )
-    # PR 合入后会自行关闭 Issue，因此还有待合入 PR 时保持打开；没有待合入 PR
-    # （全部已合入或无任务）时由这里收口关闭。
-    completed = not any(
-        state.status in {"failed", "pr-created"} for state in projection.states
-    ) and not plan.planning_failures
-    if completed:
-        _update_issue_status(
-            client=client,
-            target_repo=target_repo,
-            issue=issue,
-            status="已完成",
-            state="closed",
-        )
-    else:
-        _update_issue_status(
-            client=client,
-            target_repo=target_repo,
-            issue=issue,
-            status="已挂起",
-        )
+    # 不再修改/关闭 Issue 状态：PR 关联 Issue 后由合入自动关闭，这里只回写汇总评论。
     return ActivityResult("finalized", request, plan, projection.states, None)

@@ -429,11 +429,9 @@ def render_summary_comment(
         scenario=SCENARIO_OE_UPGRADE,
         headline="openEuler 版本升级处理结果：自动化已完成",
         status=(
-            # 跟踪 Issue 关联多个 PR，不能让单个 PR 合入就关掉它；收口时由控制器
-            # 按是否还有待合入 PR 决定关闭还是保持打开。
-            f"✅ 已完成（{open_pr_count} 个 PR 待合入，Issue 保持打开）"
+            f"✅ 已完成（{open_pr_count} 个 PR 待合入）"
             if open_pr_count
-            else "✅ 已完成，Issue 已关闭"
+            else "✅ 已完成"
         ),
         run_url=run_url,
         summary_lines=[
@@ -551,17 +549,7 @@ def reject_issue_request(
         marker=marker,
         trusted_author=trusted_author,
     )
-    # Repeat this idempotent write even when the marker already exists.  It
-    # repairs the state if a previous comment POST succeeded but status update
-    # failed or its response was lost.
-    client.update_issue(
-        target_repo=target_repo,
-        number=number,
-        title=title,
-        body=issue_body,
-        state="open",
-        issue_status="已拒绝",
-    )
+    # 不再修改 Issue 状态，拒绝原因仅通过回写评论表达。
 
 
 def establish_request(
@@ -589,15 +577,6 @@ def establish_request(
         marker=request_marker(request.request_key),
         trusted_author=trusted_author,
     )
-    if created:
-        client.update_issue(
-            target_repo=target_repo,
-            number=number,
-            title=str(issue.get("title", "")),
-            body=str(issue.get("body", "") or ""),
-            state="open",
-            issue_status="已接纳",
-        )
     return created
 
 

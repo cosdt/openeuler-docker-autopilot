@@ -122,7 +122,7 @@ def test_deliver_establishes_request_and_dispatches_only_first_task(tmp_path):
     assert result.next_task.mdu_path == "Database/a"
     assert len(dispatched) == 1
     assert dispatched[0]["task"].task_key == result.next_task.task_key
-    assert client.updates[0]["issue_status"] == "已接纳"
+    assert client.updates == []
     assert any("oe-upgrade-request:" in item["body"] for item in client.comments)
 
 
@@ -337,9 +337,8 @@ def test_all_terminal_tasks_write_one_summary_and_suspend_issue(tmp_path):
     )
 
     assert result.action == "finalized"
-    # PR 未合入：Issue 保持打开「已挂起」，避免跟踪 Issue 被提前关闭。
-    assert client.updates[-1]["issue_status"] == "已挂起"
-    assert client.updates[-1]["state"] == "open"
+    # 评论回写代替 Issue 状态：不更新 Issue 状态/关闭 Issue。
+    assert client.updates == []
     assert sum("oe-upgrade-summary:" in item["body"] for item in client.comments) == 1
 
     client.updates.clear()
@@ -415,14 +414,13 @@ def test_finished_tasks_without_open_prs_close_the_tracking_issue(tmp_path):
     )
 
     assert result.action == "finalized"
-    assert client.updates[-1]["issue_status"] == "已完成"
-    assert client.updates[-1]["state"] == "closed"
+    assert client.updates == []
     summary = [
         item["body"]
         for item in client.comments
         if "oe-upgrade-summary:" in item["body"]
     ]
-    assert "Issue 已关闭" in summary[-1]
+    assert summary and "✅ 已完成" in summary[-1]
 
 
 def test_worker_precheck_replans_task_and_self_retires_for_open_pr(tmp_path):

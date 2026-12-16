@@ -592,12 +592,12 @@ def _fork_deliver(args: argparse.Namespace) -> None:
 
 
 def _issue_token() -> str:
-    """写 Issue（评论 / 状态）与代码交付共用统一 bot token。"""
+    """写 Issue 评论与代码交付共用统一 bot token。"""
     return (os.environ.get("GITCODE_TOKEN") or "").strip()
 
 
 def _issue_manage_token() -> str:
-    """读 Issue 与改 Issue 状态/编辑用专用 token；未配置时回落到统一 bot token。"""
+    """只读读取 Issue 用专用 token；未配置时回落到统一 bot token。"""
     return (
         os.environ.get("GITCODE_ISSUE_TOKEN")
         or os.environ.get("GITCODE_TOKEN")

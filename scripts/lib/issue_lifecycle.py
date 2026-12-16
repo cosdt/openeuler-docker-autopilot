@@ -34,6 +34,10 @@ _CLAIMABLE_ISSUE_STATUSES = frozenset({"新建", "待办的"})
 # 已认领后可能停留的状态：需求类型用「已接纳」，任务类型没有该状态，用「进行中」。
 _CLAIMED_ISSUE_STATUSES = frozenset({"已接纳", "进行中"})
 _TASK_ISSUE_TYPE = "任务"
+# 不再修改 Issue 状态：用带标记的评论记录认领/拒绝/结果，扫描时据此避免重复认领。
+ACCEPTED_COMMENT_MARKER = "<!-- oe-autopilot:accepted -->"
+REJECTED_COMMENT_MARKER = "<!-- oe-autopilot:rejected -->"
+RESULT_COMMENT_MARKER = "<!-- oe-autopilot:result -->"
 @dataclass(frozen=True)
 class UpgradeRequest:
     """Scenario-two request parsed from one 【自动升级需求】 Issue."""
@@ -117,13 +121,6 @@ def _issue_type(issue: Mapping[str, object]) -> str:
     return str(issue.get("issue_type", "")).strip()
 
 
-def _claimed_status(issue: Mapping[str, object]) -> str:
-    # 任务类型的 Issue 状态机没有「已接纳」，认领后停在「进行中」。
-    if _issue_type(issue) == _TASK_ISSUE_TYPE:
-        return "进行中"
-    return "已接纳"
-
-
 def _issue_url(issue: Mapping[str, object]) -> str:
     return str(
         issue.get("html_url")
@@ -133,22 +130,34 @@ def _issue_url(issue: Mapping[str, object]) -> str:
     )
 
 
-def _update_source_issue(
-    *,
-    client: Any,
-    target_repo: str,
-    issue: Mapping[str, object],
-    issue_status: str,
-    state: str,
-) -> Any:
-    return client.update_issue(
-        target_repo=target_repo,
-        number=_issue_number(issue),
-        title=str(issue.get("title", "")),
-        body=str(issue.get("body", "") or ""),
-        state=state,
-        issue_status=issue_status,
-    )
+def _comment_bodies(
+    client: Any, *, target_repo: str, number: int
+) -> list[str]:
+    lister = getattr(client, "list_issue_comments", None)
+    if not callable(lister):
+        return []
+    try:
+        comments = lister(target_repo=target_repo, number=number)
+    except Exception:
+        return []
+    if not isinstance(comments, list):
+        return []
+    return [
+        str(comment.get("body") or "")
+        for comment in comments
+        if isinstance(comment, Mapping)
+    ]
+
+
+def _comment_state(bodies: list[str]) -> str:
+    text = "\n".join(bodies)
+    if REJECTED_COMMENT_MARKER in text:
+        return "rejected"
+    if RESULT_COMMENT_MARKER in text:
+        return "done"
+    if ACCEPTED_COMMENT_MARKER in text:
+        return "accepted"
+    return ""
 
 
 def _load_evidence(path: Path, label: str) -> Mapping[str, object]:
@@ -426,31 +435,41 @@ def _reject_issue(
         body=(
             "## 自动处理未启动\n\n"
             f"- **原因**：{reason}\n"
-            "- **下一步**：按原因修正标题或正文后重新提交。"
+            "- **下一步**：按原因修正标题或正文后重新提交。\n\n"
+            f"{REJECTED_COMMENT_MARKER}"
         ),
-    )
-    _update_source_issue(
-        client=client,
-        target_repo=target_repo,
-        issue=issue,
-        issue_status="已拒绝",
-        state="open",
     )
 
 
 def _select_routed_issue(
     issues: list[Mapping[str, object]],
     route: Callable[[Mapping[str, object]], tuple[str, Any]],
+    comments_by_number: Mapping[int, list[str]] | None = None,
 ) -> Mapping[str, object] | None:
     """Pick the first claimable routed Issue, honouring same app+version queueing.
 
     Only upgrade Issues whose (app, version) is already in progress are queued;
     the same app with a different version may be claimed concurrently.
+    Comment markers replace Issue status updates: accepted/rejected/result
+    comments make an Issue non-claimable on later scans.
     """
+
+    comment_map = comments_by_number or {}
+
+    def comment_state(issue: Mapping[str, object]) -> str:
+        try:
+            number = _issue_number(issue)
+        except IssueLifecycleError:
+            return ""
+        return _comment_state(comment_map.get(number, []))
 
     busy_upgrades = set()
     for issue in issues:
-        if _issue_status(issue) not in _CLAIMED_ISSUE_STATUSES:
+        state = comment_state(issue)
+        if (
+            _issue_status(issue) not in _CLAIMED_ISSUE_STATUSES
+            and state != "accepted"
+        ):
             continue
         try:
             scenario, payload = route(issue)
@@ -459,7 +478,7 @@ def _select_routed_issue(
         if scenario == SCENARIO_UPGRADE and getattr(payload, "app", None):
             busy_upgrades.add(_upgrade_key(payload))
     for issue in issues:
-        if not _is_claimable(issue):
+        if not _is_claimable(issue) or comment_state(issue):
             continue
         try:
             scenario, payload = route(issue)
@@ -500,7 +519,22 @@ def claim_routed_issue(
             state="open",
             search=AUTO_UPGRADE_TITLE_PREFIX,
         )
-        issue = _select_routed_issue(issues, route)
+        comments_by_number: dict[int, list[str]] = {}
+        for candidate in issues:
+            if _issue_status(candidate) not in (
+                _CLAIMABLE_ISSUE_STATUSES | _CLAIMED_ISSUE_STATUSES
+            ):
+                continue
+            try:
+                candidate_number = _issue_number(candidate)
+            except IssueLifecycleError:
+                continue
+            comments_by_number[candidate_number] = _comment_bodies(
+                client, target_repo=target_repo, number=candidate_number
+            )
+        issue = _select_routed_issue(
+            issues, route, comments_by_number=comments_by_number
+        )
         if issue is None:
             return None
     else:
@@ -514,7 +548,10 @@ def claim_routed_issue(
         return None
 
     number = _issue_number(issue)
-    original_status = _issue_status(issue)
+    if _comment_state(
+        _comment_bodies(client, target_repo=target_repo, number=number)
+    ):
+        return None
     try:
         scenario, payload = route(issue)
     except ValueError as error:
@@ -526,34 +563,18 @@ def claim_routed_issue(
         )
         return None
 
-    _update_source_issue(
-        client=client,
-        target_repo=target_repo,
-        issue=issue,
-        issue_status=_claimed_status(issue),
-        state="open",
-    )
     try:
         dispatch(scenario, payload, number)
     except Exception as error:
-        try:
-            _update_source_issue(
-                client=client,
-                target_repo=target_repo,
-                issue=issue,
-                issue_status=original_status,
-                state="open",
-            )
-        except Exception as rollback_error:
-            raise IssueLifecycleError(
-                "workflow dispatch and Issue claim rollback both failed"
-            ) from rollback_error
         raise IssueLifecycleError(f"workflow dispatch failed: {error}") from error
 
+    comment = accepted_comments[scenario]
+    if ACCEPTED_COMMENT_MARKER not in comment:
+        comment = f"{comment.rstrip()}\n\n{ACCEPTED_COMMENT_MARKER}"
     client.create_issue_comment(
         target_repo=target_repo,
         number=number,
-        body=accepted_comments[scenario],
+        body=comment,
     )
     return ClaimedRoutedIssue(
         number=number,
@@ -622,52 +643,15 @@ def _finalize_issue(
     # 已经关闭的 Issue 不再改写：重复收口（含手动 finalize 传入已合入 PR）是空操作。
     if str(issue.get("state", "")).strip().lower() in {"closed", "close"}:
         return None
-    claimed_status = _claimed_status(issue)
-    current_status = _issue_status(issue)
-    # GitCode couples 已完成 to a closed Issue. A successful run that produced a
-    # docker PR leaves the Issue open: the PR closes it on merge, and closing it
-    # earlier would hide the review that still has to happen. Successful runs
-    # without a docker PR (e.g. conda-only upgrades) still close it here.
+    # 不再修改 Issue 状态，也不由流水线关闭 Issue：PR 在创建时关联 Issue，
+    # 合入后由 GitCode 自动关闭；本流程只回写结果评论。
     pending_pr_url = ""
-    write_status = True
     if outcome == "success":
         pending_pr_url = pr_url or _open_docker_pull_request(
             client=client,
             target_repo=target_repo,
             issue_number=issue_number,
         )
-    if outcome == "success" and pending_pr_url:
-        target_status = claimed_status
-        target_state = "open"
-        # 「已挂起」/「已拒绝」不一定允许状态机回到「已接纳」：这类 Issue 只补
-        # 结果评论，状态保持原样，继续等 PR 合入后关闭。
-        write_status = (
-            current_status in _CLAIMABLE_ISSUE_STATUSES
-            or current_status == claimed_status
-        )
-    elif outcome == "success":
-        target_status = "已完成"
-        target_state = "closed"
-    elif _issue_type(issue) == _TASK_ISSUE_TYPE:
-        # 任务类型的状态机没有「已挂起」：失败时保持「进行中」并补说明，
-        # 既不会被轮询重新认领，也保持 Issue 打开等待人工。
-        target_status = claimed_status
-        target_state = "open"
-    else:
-        target_status = "已挂起"
-        target_state = "open"
-    if current_status == target_status and current_status != claimed_status:
-        return None
-    # 手动重跑一个已挂起的 Issue 也可能这次成功：GitCode 允许
-    # 「已挂起」→「已完成」+ close，此时应正常收口而不是拒绝。
-    finalizable = {claimed_status}
-    if current_status == "已挂起" and outcome == "success":
-        finalizable.add("已挂起")
-    if current_status not in finalizable:
-        raise IssueLifecycleError(
-            f"cannot finalize Issue in {current_status!r} status"
-        )
-
     if outcome == "success":
         if pending_pr_url:
             headline = (
@@ -676,7 +660,7 @@ def _finalize_issue(
             )
             status = "✅ 已生成 PR（等待合入后自动关闭）"
         else:
-            headline = f"{pipeline_label}已完成，Issue 已关闭。"
+            headline = f"{pipeline_label}已完成，结果已回写评论。"
             status = "✅ 已完成"
         comment = render_result_comment(
             scenario=scenario,
@@ -705,20 +689,11 @@ def _finalize_issue(
             evidence=failure_summary,
         )
     else:
-        headline = (
-            f"{pipeline_label}未完成，Issue 已挂起等待人工处理。"
-            if target_status == "已挂起"
-            else f"{pipeline_label}任务失败，需要人工处理"
-            f"（Issue 状态保持「{target_status}」）。"
-        )
+        headline = f"{pipeline_label}未完成，需要人工处理；结果已回写评论。"
         comment = render_result_comment(
             scenario=scenario,
             headline=headline,
-            status=(
-                "⚠️ 已挂起"
-                if target_status == "已挂起"
-                else f"⚠️ 待处理（Issue 保持「{target_status}」）"
-            ),
+            status="⚠️ 需要人工处理",
             run_url=run_url,
             summary_lines=_summary_lines(summary),
             failure_summary=failure_summary,
@@ -726,17 +701,9 @@ def _finalize_issue(
     client.create_issue_comment(
         target_repo=target_repo,
         number=issue_number,
-        body=comment,
+        body=f"{comment.rstrip()}\n\n{RESULT_COMMENT_MARKER}",
     )
-    if not write_status or target_status == current_status:
-        return None
-    return _update_source_issue(
-        client=client,
-        target_repo=target_repo,
-        issue=issue,
-        issue_status=target_status,
-        state=target_state,
-    )
+    return None
 
 
 def finalize_new_image_issue(

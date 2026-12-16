@@ -355,27 +355,20 @@ def _new_trigger_issue(**overrides):
 
 
 @pytest.mark.parametrize(
-    ("outcome", "pr_url", "expected_status", "expected_state", "expected_calls"),
+    ("outcome", "pr_url", "expected_status", "expected_state"),
     [
         (
             "success",
             "https://gitcode.com/openeuler/openeuler-docker-images/pull/4000",
             "已接纳",
             "open",
-            ["get", "comment"],
         ),
-        ("failure", "", "已挂起", "open", ["get", "comment", "update"]),
-        (
-            "needs-human-review",
-            "",
-            "已挂起",
-            "open",
-            ["get", "comment", "update"],
-        ),
+        ("failure", "", "已接纳", "open"),
+        ("needs-human-review", "", "已接纳", "open"),
     ],
 )
 def test_trigger_issue_is_finalized_from_scenario_one_result(
-    outcome, pr_url, expected_status, expected_state, expected_calls
+    outcome, pr_url, expected_status, expected_state
 ):
     from scripts.lib.issue_lifecycle import finalize_new_image_issue
 
@@ -396,7 +389,7 @@ def test_trigger_issue_is_finalized_from_scenario_one_result(
         failure_summary="package_candidate=failure",
     )
 
-    assert [name for name, _ in client.calls] == expected_calls
+    assert [name for name, _ in client.calls] == ["get", "comment"]
     comment = client.calls[1][1]["body"]
     assert "actions/runs/123" in comment
     if outcome == "success":
@@ -439,8 +432,8 @@ def test_already_closed_issue_is_left_alone_after_pr_merge():
     assert [name for name, _ in client.calls] == ["get"]
 
 
-def test_successful_run_without_a_docker_pr_closes_the_issue():
-    """没有 docker PR 的成功结果（如仅 conda 登记）仍由流水线关闭 Issue。"""
+def test_successful_run_without_a_docker_pr_only_comments_the_issue():
+    """没有 PR 时只回写评论，不修改或关闭 Issue 状态。"""
     from scripts.lib.issue_lifecycle import finalize_upgrade_issue
 
     client = TriggerIssueClient(
@@ -459,9 +452,10 @@ def test_successful_run_without_a_docker_pr_closes_the_issue():
         run_url=GITHUB_RUN_URL,
     )
 
-    assert client.issue["state"] == "closed"
-    assert client.issue["issue_state"] == "已完成"
-    assert "Issue 已关闭" in client.calls[2][1]["body"]
+    assert client.issue["state"] == "open"
+    assert client.issue["issue_state"] == "已接纳"
+    assert [name for name, _ in client.calls] == ["get", "pulls", "comment"]
+    assert "结果已回写评论" in client.calls[2][1]["body"]
 
 
 def test_linked_open_docker_pr_keeps_a_pr_less_success_open():
@@ -502,8 +496,8 @@ def test_linked_open_docker_pr_keeps_a_pr_less_success_open():
     assert "Issue 保持打开" in comment
 
 
-def test_closed_docker_pr_does_not_keep_the_issue_open():
-    """已关闭未合入的 PR 不再代表待评审，Issue 应正常收口关闭。"""
+def test_closed_docker_pr_does_not_close_the_issue():
+    """已关闭未合入的 PR 不再代表待评审，但流水线也不修改/关闭 Issue 状态。"""
     from scripts.lib.issue_lifecycle import finalize_upgrade_issue
 
     client = TriggerIssueClient(
@@ -532,8 +526,8 @@ def test_closed_docker_pr_does_not_keep_the_issue_open():
         run_url=GITHUB_RUN_URL,
     )
 
-    assert client.issue["state"] == "closed"
-    assert client.issue["issue_state"] == "已完成"
+    assert client.issue["state"] == "open"
+    assert client.issue["issue_state"] == "已接纳"
 
 
 def test_needs_human_comment_summarizes_stages_fixer_and_blocker(tmp_path):
@@ -949,20 +943,18 @@ def test_suspended_issue_success_is_finalized_after_rerun():
 
 
 @pytest.mark.parametrize(
-    ("outcome", "pr_url", "expected_status", "expected_state"),
+    ("outcome", "pr_url"),
     [
-        ("success", "", "已完成", "closed"),
+        ("success", ""),
         (
             "success",
             "https://gitcode.com/openeuler/openeuler-docker-images/pull/4100",
-            "已接纳",
-            "open",
         ),
-        ("failure", "", "已挂起", "open"),
+        ("failure", ""),
     ],
 )
 def test_upgrade_issue_is_finalized_from_scenario_two_result(
-    outcome, pr_url, expected_status, expected_state
+    outcome, pr_url
 ):
     from scripts.lib.issue_lifecycle import finalize_upgrade_issue
 
@@ -987,8 +979,6 @@ def test_upgrade_issue_is_finalized_from_scenario_two_result(
     if outcome == "success" and not pr_url:
         expected_calls.append("pulls")
     expected_calls.append("comment")
-    if outcome != "success" or not pr_url:
-        expected_calls.append("update")
     assert [name for name, _ in client.calls] == expected_calls
     comment = client.calls[expected_calls.index("comment")][1]["body"]
     assert "actions/runs/456" in comment
@@ -998,17 +988,14 @@ def test_upgrade_issue_is_finalized_from_scenario_two_result(
             assert pr_url in comment
             assert "Issue 保持打开" in comment
         else:
-            assert "Issue 已关闭" in comment
+            assert "结果已回写评论" in comment
             assert "Pull request" not in comment
     else:
         assert "自动升级流水线未完成" in comment
         assert "discover failed" in comment
-    if "update" in expected_calls:
-        update = client.calls[expected_calls.index("update")][1]
-        assert update["issue_status"] == expected_status
-        assert update["state"] == expected_state
-    assert client.issue["issue_state"] == expected_status
-    assert client.issue["state"] == expected_state
+    # 不回写 Issue 状态：状态保持 Issue 原始值。
+    assert client.issue["issue_state"] == "已接纳"
+    assert client.issue["state"] == "open"
 
 
 def test_upgrade_comment_uses_the_shared_result_layout():

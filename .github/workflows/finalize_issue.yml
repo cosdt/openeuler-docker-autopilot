@@ -5,8 +5,8 @@ name: Finalize GitCode Issue
 # 用途：补跑成功但 Issue 没刷新时一次性收口。手动 dispatch
 # upgrade_upstream_versions.yml 时没有 source_issue，finalize-issue 会被跳过；
 # Issue 已进入「进行中」也不会被轮询重新认领，于是 PR 都合了 Issue 还挂着。
-# 这里直接调用 flow.py upgrade-issue-finalize 追加结果评论：成功时把 Issue 置
-# 「已完成」并关闭（附带 PR 链接），失败时保持「进行中」并补失败说明。
+# 这里直接调用 flow.py upgrade-issue-finalize 追加结果评论：不再修改 Issue 状态，
+# PR 创建时关联 Issue，PR 合入后由 GitCode 自动关闭；失败结果也只用评论回写。
 #
 # 触发：workflow_dispatch，一次只处理一个 Issue。
 

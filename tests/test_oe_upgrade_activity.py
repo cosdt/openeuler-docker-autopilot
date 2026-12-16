@@ -185,10 +185,7 @@ def test_reject_issue_request_comments_once_and_sets_rejected_status():
     )
 
     assert len(client.comments) == 1
-    assert [update["issue_status"] for update in client.updates] == [
-        "已拒绝",
-        "已拒绝",
-    ]
+    assert client.updates == []
 
 
 def test_worker_result_validates_success_and_failure_shapes():
@@ -423,4 +420,4 @@ def test_deliver_entry_establishes_one_request_but_plan_is_read_only(tmp_path):
         trusted_author="oe-bot",
     )
     assert len(deliver_client.comments) == 1
-    assert deliver_client.updates[0]["issue_status"] == "已接纳"
+    assert deliver_client.updates == []

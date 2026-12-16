@@ -116,10 +116,10 @@ def test_claim_routed_issue_dispatches_the_auto_upgrade_scenario():
     assert number == 51
     list_call = client.calls[0][1]
     assert list_call["search"] == "【自动升级需求】"
-    update_call = next(call for name, call in client.calls if name == "update")
-    assert update_call["issue_status"] == "已接纳"
+    assert not any(name == "update" for name, _ in client.calls)
     comment = next(call for name, call in client.calls if name == "comment")
-    assert comment["body"] == _comments()[SCENARIO_UPGRADE]
+    assert _comments()[SCENARIO_UPGRADE] in comment["body"]
+    assert "oe-autopilot:accepted" in comment["body"]
 
 
 def test_claim_routed_issue_rejects_a_legacy_title():
@@ -139,10 +139,10 @@ def test_claim_routed_issue_rejects_a_legacy_title():
 
     assert claimed is None
     assert dispatched == []
-    update_call = next(call for name, call in client.calls if name == "update")
-    assert update_call["issue_status"] == "已拒绝"
+    assert not any(name == "update" for name, _ in client.calls)
     comment = next(call for name, call in client.calls if name == "comment")
     assert "无法判断场景" in comment["body"]
+    assert "oe-autopilot:rejected" in comment["body"]
 
 
 def test_claim_routed_issue_rejects_an_unroutable_title():
@@ -162,10 +162,10 @@ def test_claim_routed_issue_rejects_an_unroutable_title():
 
     assert claimed is None
     assert dispatched == []
-    update_call = next(call for name, call in client.calls if name == "update")
-    assert update_call["issue_status"] == "已拒绝"
+    assert not any(name == "update" for name, _ in client.calls)
     comment = next(call for name, call in client.calls if name == "comment")
     assert "无法判断场景" in comment["body"]
+    assert "oe-autopilot:rejected" in comment["body"]
 
 
 def test_explicit_new_image_issue_number_routes_to_scenario_one():

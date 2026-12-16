@@ -1,8 +1,8 @@
 name: Close Missing-App Upgrade Issues
 
 # 关闭「应用尚未入库」的【自动升级需求】Issue：这类请求在 discover 阶段就会
-# 因 upgrade_scan 找不到目标目录而失败，永远不会收敛。脚本会回帖说明原因
-# （建议改提新建镜像请求）后关闭；dry_run 为 true 时只列出候选，不改动 Issue。
+# 因 upgrade_scan 找不到目标目录而失败，永远不会收敛。脚本只回帖说明原因
+# （建议改提新建镜像请求），不修改/关闭 Issue 状态；dry_run 为 true 时只列出候选。
 
 on:
   workflow_dispatch:

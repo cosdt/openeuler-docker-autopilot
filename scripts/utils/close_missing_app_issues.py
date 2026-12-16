@@ -49,7 +49,7 @@ _UPGRADE_RE = re.compile(
     re.IGNORECASE,
 )
 _PIPELINE_FAILURE_MARKER = "自动升级流水线未完成"
-_OUR_MARKER = "本 Issue 由维护脚本自动关闭"
+_OUR_MARKER = "本评论由维护脚本自动回写"
 
 _COMMENT_TEMPLATE = """\
 ## 已关闭：应用尚未入库，升级流水线无法处理
@@ -60,7 +60,7 @@ _COMMENT_TEMPLATE = """\
 - **后续**：如需新增该镜像，请按新建镜像格式重新提交：
   `【自动升级需求】add <app> <version> docker image on openEuler <os>`。
 
-> 本 Issue 由维护脚本自动关闭。
+> 本评论由维护脚本自动回写；Issue 状态保持不变。
 """
 
 
@@ -173,34 +173,6 @@ def is_missing(app: str, *, manifest: set[str], docker: set[str], conda: set[str
     return key not in manifest and key not in docker and key not in conda
 
 
-def _patch_closed(session: requests.Session, repo: str, issue: dict) -> bool:
-    owner, name = repo.split("/", 1)
-    payload = {
-        "repo": name,
-        "title": issue.get("title"),
-        "body": issue.get("body") or "",
-        "state": "closed",
-    }
-    # GitCode 把「已完成」与 closed 绑定；个别仓库允许「已拒绝」，依次回退。
-    for status in ("已完成", "已拒绝", ""):
-        body = dict(payload)
-        if status:
-            body["status"] = status
-        for attempt in range(3):
-            response = session.patch(
-                f"{API}/repos/{owner}/{name}/issues/{issue['number']}",
-                json=body,
-                timeout=40,
-            )
-            if response.status_code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(5 * (attempt + 1))
-                continue
-            if response.ok:
-                return True
-            break
-    return False
-
-
 def run(
     *,
     issue_session: requests.Session,
@@ -246,30 +218,28 @@ def run(
     for issue, app in candidates:
         print(f"#{issue['number']}\t{app}")
 
-    closed = 0
+    commented = 0
     failed = 0
     for issue, app in candidates:
         number = int(issue["number"])
         if dry_run:
             continue
-        if not any(_OUR_MARKER in body for body in comments_of(number)):
-            response = comment_session.post(
-                f"{API}/repos/{repo}/issues/{number}/comments",
-                json={"body": _COMMENT_TEMPLATE.format(app=app)},
-                timeout=40,
-            )
-            if not response.ok:
-                failed += 1
-                print(f"#{number} comment failed: {response.status_code}")
-                continue
-        if _patch_closed(issue_session, repo, issue):
-            closed += 1
-            print(f"#{number} closed")
+        if any(_OUR_MARKER in body for body in comments_of(number)):
+            print(f"#{number} already commented")
+            continue
+        response = comment_session.post(
+            f"{API}/repos/{repo}/issues/{number}/comments",
+            json={"body": _COMMENT_TEMPLATE.format(app=app)},
+            timeout=40,
+        )
+        if response.ok:
+            commented += 1
+            print(f"#{number} commented")
         else:
             failed += 1
-            print(f"#{number} close failed")
+            print(f"#{number} comment failed: {response.status_code}")
 
-    print(f"done: candidates={len(candidates)} closed={closed} failed={failed} dry_run={dry_run}")
+    print(f"done: candidates={len(candidates)} commented={commented} failed={failed} dry_run={dry_run}")
     return 1 if failed else 0
 
 
@@ -280,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--issue-token",
         default=os.environ.get("GITCODE_ISSUE_TOKEN", ""),
-        help="Issue 读取 / 关单用的 token；留空回退 --token",
+        help="Issue 读取用的 token；留空回退 --token",
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--limit", type=int, default=0, help="最多处理几个（0=不限）")
