@@ -437,6 +437,59 @@ class FindUpdatesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             upgrade_scan.find_updates(repo_dir=self.repo, app_filter="nope")
 
+    def test_unlisted_unknown_app_becomes_new_image_to_register(self) -> None:
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="new-app",
+            forced_version="1.2.3",
+            forced_os="24.03-lts-sp4",
+            source_url="https://github.com/example/new-app",
+            apps=[{"name": "kvrocks", "app": "kvrocks", "domain": "Database"}],
+        )
+
+        self.assertEqual(result["updates"], [])
+        self.assertEqual(
+            result["new_images"],
+            [
+                {
+                    "name": "new-app",
+                    "app": "new-app",
+                    "domain": "Others",
+                    "version": "1.2.3",
+                    "os_version": "24.03-lts-sp4",
+                    "source_url": "https://github.com/example/new-app",
+                    "register": True,
+                    "classify_domain": True,
+                }
+            ],
+        )
+
+    def test_unlisted_unknown_app_name_is_sanitized_for_new_image(self) -> None:
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="Spring Boot",
+            forced_version="3.4.0",
+            forced_os="24.03-lts-sp4",
+            source_url="https://github.com/spring-projects/spring-boot",
+            apps=[{"name": "kvrocks", "app": "kvrocks", "domain": "Database"}],
+        )
+
+        self.assertEqual(result["new_images"][0]["name"], "Spring Boot")
+        self.assertEqual(result["new_images"][0]["app"], "spring-boot")
+        self.assertTrue(result["new_images"][0]["register"])
+
+    def test_unlisted_app_without_os_is_skipped_not_raised(self) -> None:
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="new-app",
+            forced_version="1.2.3",
+            source_url="https://github.com/example/new-app",
+            apps=[{"name": "kvrocks", "app": "kvrocks", "domain": "Database"}],
+        )
+
+        self.assertEqual(result["new_images"], [])
+        self.assertIn("--os-version", result["skipped"][0]["reason"])
+
     def test_limit_stops_after_n_updates(self) -> None:
         _make_app(self.repo, "Database", "redis", versions=("1.0.0",))
         result = self._scan(

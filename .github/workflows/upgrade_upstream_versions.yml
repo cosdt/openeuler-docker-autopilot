@@ -275,17 +275,51 @@ jobs:
     runs-on: >-
       ${{ fromJSON(inputs.runner_labels || vars.UPGRADE_RUNNER_LABELS ||
           '["self-hosted","Linux","X64","oe-image-x86"]') }}
-    timeout-minutes: 10
+    # 清单外软件要等场景一新建成功后再写入清单，单次等待预算覆盖场景一的
+    # prepare + 多轮双架构验证 + 交付，不再按纯派发 job 的 10 分钟设置。
+    timeout-minutes: 1500
     steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Resolve image target
+        id: target
+        env:
+          ITEM: ${{ toJSON(matrix.item) }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_new_image.py resolve \
+            --item "${ITEM}" \
+            --github-output
+
       - name: Dispatch Create New Images
+        id: dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ matrix.item.app }}
           VERSION: ${{ matrix.item.version }}
           OS_VERSION: ${{ matrix.item.os_version }}
-          DOMAIN: ${{ matrix.item.domain }}
+          DOMAIN: ${{ steps.target.outputs.domain || matrix.item.domain }}
           SOURCE_URL: ${{ matrix.item.source_url }}
         run: |
+          echo "dispatched_after=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           gh workflow run create_new_images.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref "${GITHUB_REF_NAME}" \
@@ -295,6 +329,40 @@ jobs:
             -f os_version="${OS_VERSION}" \
             -f domain="${DOMAIN}" \
             -f source_url="${SOURCE_URL}"
+
+      # 清单外软件：等场景一派发的这次运行真正成功（生成 PR）后，才写清单；
+      # 失败或等待超时会让 job 失败，不会把半成品写进 config/upgrade-apps.yml。
+      - name: Wait for scenario one success
+        if: ${{ matrix.item.register == true }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ITEM: ${{ toJSON(matrix.item) }}
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_new_image.py wait \
+            --item "${ITEM}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --workflow create_new_images.yml \
+            --dispatched-after "${{ steps.dispatch.outputs.dispatched_after }}" \
+            --run-url-out "${RUNNER_TEMP}/scenario-one-run-url.txt"
+
+      - name: Register app in software manifest
+        if: ${{ matrix.item.register == true }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ITEM: ${{ toJSON(matrix.item) }}
+          TARGET_DOMAIN: ${{ steps.target.outputs.domain }}
+          GIT_COMMIT_NAME: ${{ vars.GIT_COMMIT_NAME }}
+          GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL }}
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_new_image.py register \
+            --item "${ITEM}" \
+            --domain "${TARGET_DOMAIN}" \
+            --apps-file config/upgrade-apps.yml \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --base "${{ github.event.repository.default_branch || 'main' }}" \
+            --branch "auto/upgrade-register/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
   # ── 自动修复：只挑重放/验证失败的应用，在原分支上修一轮 ─────────────
   plan-repairs:

@@ -322,6 +322,8 @@ def publish_manifest(
     base: str,
     branch: str,
     run_url: str = "",
+    commit_subject: str = "",
+    commit_body: str = "",
 ) -> list[str]:
     """把清单改动直接推到 base；没有改动（或已在 base 上）时返回空列表。
 
@@ -342,12 +344,17 @@ def publish_manifest(
     commit_email = os.environ.get(
         "GIT_COMMIT_EMAIL", "github-actions[bot]@users.noreply.github.com"
     )
-    body = (
-        "上游渠道缺目标架构产物，本条目补 create 目标后交由场景一新建镜像；"
-        f"清单直接落到 {base}，不再等 PR。"
+    subject = commit_subject.strip() or (
+        "chore(upgrade-apps): register conda fallback image targets"
     )
-    if run_url:
-        body += f"\n\n来源运行：{run_url}"
+    body = commit_body.strip()
+    if not body:
+        body = (
+            "上游渠道缺目标架构产物，本条目补 create 目标后交由场景一新建镜像；"
+            f"清单直接落到 {base}，不再等 PR。"
+        )
+        if run_url:
+            body += f"\n\n来源运行：{run_url}"
 
     with tempfile.NamedTemporaryFile(
         suffix=".patch", prefix="conda-fallback-", delete=False
@@ -406,7 +413,7 @@ def publish_manifest(
                 f"user.email={commit_email}",
                 "commit",
                 "-m",
-                "chore(upgrade-apps): register conda fallback image targets",
+                subject,
                 "-m",
                 body,
             )

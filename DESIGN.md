@@ -306,6 +306,9 @@ GitCode Issue 创建（标题 `【自动升级需求】add ...`）
           validate-x86_64 ∥ validate-aarch64：原生构建 + 功能测试
           open-pr：两个架构都通过 → 跨仓 PR
       → 目标版本已存在：_audit_app.yml 审计 → 修复 Agent → 双架构复验 → 修复 PR
+      → 清单外且 docker 仓没有的软件：AI 分类领域 → 调用场景一 create_new_images.yml 新建镜像
+           └─ 等待本次场景一运行成功（生成 PR）→ 写入 config/upgrade-apps.yml 并直推 main
+              （失败或超时则整轮失败，不写清单）
       → conda-ecopkgs：校验 anaconda.org 产物 → 登记 supported-versions.yml → PR
          └─ 渠道缺目标架构产物 → 在 config/upgrade-apps.yml 补 create:{app,domain}
               （直接推到本仓 main，不开 PR）→ 触发场景一新建镜像
