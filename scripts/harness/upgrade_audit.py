@@ -58,6 +58,7 @@ from scripts.lib.ci_gitcode_api import (  # noqa: E402
     find_any_pr_by_head_branch,
     link_pull_request_issue,
 )
+from scripts.lib.pr_template import render_pr_body  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -899,6 +900,7 @@ def build_fix_pr_body(
     audit_payload: dict,
     fix_payload: dict,
     run_url: str = "",
+    issue_number: int | None = None,
 ) -> str:
     lines = [
         f"本 PR 修复 **{context['app']} {context['version']}** 的审计问题，"
@@ -939,7 +941,18 @@ def build_fix_pr_body(
             "",
             f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
         ]
-    return "\n".join(lines)
+    prompt_context = (
+        f"场景二 Dockerfile 审计与修复（app={context.get('app')}, "
+        f"version={context.get('version')}, "
+        f"os_version={context.get('os_version')}, "
+        f"domain={context.get('domain')}）、Issue 证据包与确定性审计结果；"
+        "由 Upgrade Auditor/Fixer 修复并验证。"
+    )
+    return render_pr_body(
+        "\n".join(lines),
+        prompt_context=prompt_context,
+        issue_number=issue_number,
+    )
 
 
 def push_fix(
@@ -1065,6 +1078,7 @@ def open_fix_pr(
             audit_payload,
             fix_payload,
             run_url=run_url or os.environ.get("RUN_URL", ""),
+            issue_number=issue_number,
         ),
         token,
         issue_number=issue_number,

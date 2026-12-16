@@ -58,6 +58,7 @@ from scripts.lib.conda_test_contract import (  # noqa: E402
     is_auto_generated,
     is_baseline_only,
 )
+from scripts.lib.pr_template import render_pr_body  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -377,6 +378,7 @@ def pr_body(
     registered: bool = True,
     register_skipped: str = "",
     run_url: str = "",
+    issue_number: int | None = None,
 ) -> str:
     arches = "、".join(str(arch) for arch in item.get("arches") or [])
     if registered:
@@ -418,7 +420,17 @@ def pr_body(
             f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
         ]
     lines.append("")
-    return "\n".join(lines)
+    prompt_context = (
+        f"场景二 conda-ecopkgs 版本登记/用例补齐"
+        f"（package={item.get('package')}, version={item.get('version')}, "
+        f"os_version={item.get('os_version')}）；由确定性登记与 Testgen Agent "
+        "生成用例。"
+    )
+    return render_pr_body(
+        "\n".join(lines),
+        prompt_context=prompt_context,
+        issue_number=issue_number,
+    )
 
 
 def _write_pr(

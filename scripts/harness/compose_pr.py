@@ -35,6 +35,7 @@ from scripts.lib.pr_delivery import (  # noqa: E402
     deliver_validated_candidate,
     deliver_promoted_candidate,
 )
+from scripts.lib.pr_template import render_pr_body  # noqa: E402
 
 
 def _target_dir() -> Path:
@@ -248,6 +249,14 @@ def compose_pr_body(scenario: str, oe_version: str = "") -> str:
     ]
 
     body = "\n".join(parts)
+    body = render_pr_body(
+        body,
+        prompt_context=(
+            f"场景一 TaskSpec（app={app_name}, version={app_version}, "
+            f"os_version={os_version}）、仓库目录与元数据规范、上游源码；"
+            "由 Image Creator/Testcase Creator/Testcase QA/Fixer 生成与验证。"
+        ),
+    )
     Path("/tmp/pr-body.md").write_text(body, encoding="utf-8")
     return body
 

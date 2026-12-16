@@ -24,6 +24,7 @@ from scripts.lib.gitcode_client import (
     GitCodeResource,
 )
 from scripts.lib.oe_upgrade_activity import task_marker
+from scripts.lib.pr_template import render_pr_body
 from scripts.lib.target_contract import native_checks_pass
 
 
@@ -608,7 +609,11 @@ def _patch_changes(bundle: CandidateBundle) -> tuple[tuple[str, str], ...]:
     return tuple(changes)
 
 
-def compose_pull_request(bundle: CandidateBundle) -> PullRequestContent:
+def compose_pull_request(
+    bundle: CandidateBundle,
+    *,
+    issue_number: int | None = None,
+) -> PullRequestContent:
     task = bundle.task
     architectures = (
         task.architectures
@@ -773,7 +778,28 @@ def compose_pull_request(bundle: CandidateBundle) -> PullRequestContent:
             "- [x] Candidate integrity was verified before delivery",
         )
     )
-    return PullRequestContent(title=title, body=body + "\n")
+    if task.scenario == "oe-upgrade":
+        prompt_context = (
+            f"场景三 openEuler 版本升级 TaskSpec（app={task.app}, "
+            f"mdu_path={task.mdu_path}, version={task.version}, "
+            f"derive_from={task.derive_from}, os_version={task.os_version}）、"
+            "仓库元数据与测试契约；由升级 Agent/Fixer 生成候选并验证。"
+        )
+    else:
+        prompt_context = (
+            f"场景一新增镜像 TaskSpec（app={task.app}, version={task.version}, "
+            f"os_version={task.os_version}, domain={task.domain}, "
+            f"source_url={task.source_url}）、仓库目录与元数据规范、上游源码；"
+            "由 Image Creator/Testcase Creator/Testcase QA/Fixer 生成与验证。"
+        )
+    return PullRequestContent(
+        title=title,
+        body=render_pr_body(
+            body,
+            prompt_context=prompt_context,
+            issue_number=issue_number,
+        ),
+    )
 
 
 def deliver_promoted_candidate(
@@ -947,7 +973,7 @@ def deliver_validated_candidate(
         workspace=workspace,
         branch=delivery_branch,
     )
-    content = compose_pull_request(bundle)
+    content = compose_pull_request(bundle, issue_number=source_issue_number)
     client = client_factory(token=token)
     return deliver(
         repo=workspace.path,

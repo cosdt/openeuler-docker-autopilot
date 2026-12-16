@@ -11,6 +11,7 @@ sys.path.insert(0, PROJECT_ROOT)
 
 from scripts.lib import upstream_evidence  # noqa: E402
 from scripts.lib.ci_gitcode_api import create_pull_request  # noqa: E402
+from scripts.lib.pr_template import render_pr_body  # noqa: E402
 from scripts.lib.stage_common import log_stage, normalize_repo  # noqa: E402
 
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
@@ -40,7 +41,12 @@ def build_title(item: dict) -> str:
     return f"【自动升级】[kunpeng-install:{mode}] {item['app']} {item['version']}"
 
 
-def build_body(item: dict, test_status: str, run_url: str = "") -> str:
+def build_body(
+    item: dict,
+    test_status: str,
+    run_url: str = "",
+    issue_number: int = 0,
+) -> str:
     app = item["app"]
     version = item["version"]
     domain = item["domain"]
@@ -67,7 +73,16 @@ def build_body(item: dict, test_status: str, run_url: str = "") -> str:
             f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
         ]
     lines.append("")
-    return "\n".join(lines)
+    prompt_context = (
+        f"场景二应用升级 Item（app={app}, version={version}, "
+        f"os_version={os_version}, domain={domain}）、Issue 提供的上游证据、"
+        "旧版本 Dockerfile 与仓库元数据规范；由升级/修复 Agent 生成并验证。"
+    )
+    return render_pr_body(
+        "\n".join(lines),
+        prompt_context=prompt_context,
+        issue_number=issue_number or None,
+    )
 
 
 def main() -> int:
@@ -111,7 +126,12 @@ def main() -> int:
         head,
         args.base,
         build_title(item),
-        build_body(item, args.test_status, args.run_url),
+        build_body(
+            item,
+            args.test_status,
+            args.run_url,
+            issue_number=args.issue_number,
+        ),
         token,
         issue_number=args.issue_number or None,
     )
