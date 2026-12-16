@@ -927,6 +927,7 @@ def test_jobs_and_run_have_readable_display_names():
         "release-arm-builders": "Clean Environment (aarch64)",
         "deliver-fork-pr": "Create fork PR from candidate",
         "finalize-trigger-issue": "Finalize trigger Issue",
+        "register-upgrade-manifest": "Register app in software manifest",
     }
     assert {
         job_id: job["name"] for job_id, job in data["jobs"].items()

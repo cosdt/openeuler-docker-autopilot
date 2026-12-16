@@ -26,7 +26,7 @@ on:
           - resume
           - fork_pr
       source_run_id:
-        description: "Resume Run ID, or Issue number as issue:<number>"
+        description: "Resume Run ID, or Issue number as issue:<number> / upgrade-issue:<number>"
         required: false
         type: string
       resume_from:
@@ -1066,7 +1066,8 @@ jobs:
     if: >-
       ${{ always() &&
           inputs.operation == 'scenario_one' &&
-          startsWith(inputs.source_run_id, 'issue:') }}
+          (startsWith(inputs.source_run_id, 'issue:') ||
+           startsWith(inputs.source_run_id, 'upgrade-issue:')) }}
     needs:
       - prepare
       - replay-aarch64
@@ -1157,12 +1158,71 @@ jobs:
             package=${{ needs.package-candidate.result }},
             delivery=${{ needs.deliver-fork-pr.result }}
         run: |
+          issue_number="${SOURCE_ISSUE#issue:}"
+          issue_number="${issue_number#upgrade-issue:}"
           python3 scripts/harness/flow.py \
             issue-finalize \
             --target-repo openeuler/openeuler-docker-images \
-            --issue-number "${SOURCE_ISSUE#issue:}" \
+            --issue-number "${issue_number}" \
             --outcome "${OUTCOME}" \
             --run-url "${RUN_URL}" \
             --pr-url "${PR_URL}" \
             --failure-summary "${FAILURE_SUMMARY}" \
             --failure-evidence-dir "${RUNNER_TEMP}/needs-human"
+
+  # 场景二清单外软件转场景一：PR 提交成功后才写软件清单，不占用场景二 Runner 等待。
+  register-upgrade-manifest:
+    name: Register app in software manifest
+    needs:
+      - deliver-fork-pr
+    if: >-
+      ${{ always() &&
+          inputs.operation == 'scenario_one' &&
+          startsWith(inputs.source_run_id, 'upgrade-issue:') &&
+          needs.deliver-fork-pr.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64, oe-image-x86]
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Register app in software manifest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+          OS_VERSION: ${{ inputs.os_version }}
+          TARGET_DOMAIN: ${{ inputs.domain }}
+          SOURCE_URL: ${{ inputs.source_url }}
+          GIT_COMMIT_NAME: ${{ vars.GIT_COMMIT_NAME }}
+          GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL }}
+        run: |
+          item="$("${RUNNER_TEMP}/phase1-venv/bin/python" - <<'PY'
+          import json
+          import os
+
+          print(json.dumps({
+              "name": os.environ["APP"],
+              "app": os.environ["APP"],
+              "domain": os.environ["TARGET_DOMAIN"],
+              "version": os.environ["VERSION"],
+              "os_version": os.environ["OS_VERSION"],
+              "source_url": os.environ["SOURCE_URL"],
+              "register": True,
+          }, ensure_ascii=False))
+          PY
+          )"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_new_image.py register \
+            --item "${item}" \
+            --domain "${TARGET_DOMAIN}" \
+            --apps-file config/upgrade-apps.yml \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --base "${{ github.event.repository.default_branch || 'main' }}" \
+            --branch "auto/upgrade-register/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

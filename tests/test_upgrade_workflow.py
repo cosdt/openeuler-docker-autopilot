@@ -162,21 +162,25 @@ def test_missing_apps_dispatch_create_new_images():
     assert 'operation=scenario_one' in text
     assert 'permissions' in data
     assert data['permissions']['actions'] == 'write'
-    # 清单外软件：派发前分类领域，等待场景一成功后再写入清单；job 预算要覆盖等待
-    assert job['timeout-minutes'] >= 1440
+    # 清单外软件：派发前分类领域，把 Issue 号传给场景一后立即结束，不等待占 Runner
+    assert job['timeout-minutes'] <= 60
     assert 'actions/checkout' in text
     assert 'upgrade_new_image.py resolve' in text
-    assert 'upgrade_new_image.py wait' in text
-    assert 'upgrade_new_image.py register' in text
-    assert 'matrix.item.register' in text
+    assert 'upgrade_new_image.py wait' not in text
+    assert 'upgrade_new_image.py register' not in text
+    assert 'source_run_id="upgrade-issue:${SOURCE_ISSUE}"' in text
     steps = job['steps']
     names = [step['name'] for step in steps]
-    assert names.index('Dispatch Create New Images') < names.index(
-        'Wait for scenario one success'
-    )
-    assert names.index('Wait for scenario one success') < names.index(
-        'Register app in software manifest'
-    )
+    assert 'Wait for scenario one success' not in names
+    assert 'Register app in software manifest' not in names
+
+    upgrade = _workflow(ROOT / '.github' / 'workflows' / 'create_new_images.yml')
+    register = upgrade['jobs']['register-upgrade-manifest']
+    assert register['needs'] == ['deliver-fork-pr']
+    assert register['permissions'] == {'contents': 'write'}
+    register_text = _squash(register['steps'])
+    assert 'upgrade_new_image.py register' in register_text
+    assert 'startsWith(inputs.source_run_id, \'upgrade-issue:\')' in _squash(register['if'])
 
 
 def test_arch_neutral_jobs_use_the_shared_oe_any_label():
