@@ -2487,3 +2487,8 @@ apps:
     app: pillow
     domain: Others
   source_url: https://github.com/python-pillow/Pillow
+- name: ptyprocess
+  docker:
+    app: ptyprocess
+    domain: Others
+  source_url: https://github.com/pexpect/ptyprocess
