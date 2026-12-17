@@ -46,7 +46,7 @@ def render_pr_body(
         description.strip(),
         "",
         "### 该PR关联的issue   ",
-        "*(格式为fixes #<issue号>, 或者resolves #<issue号>)*: " + linked,
+        ": " + linked,
         "",
     ]
     return "\n".join(lines)
