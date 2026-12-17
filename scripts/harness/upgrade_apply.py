@@ -44,6 +44,7 @@ from scripts.lib import (  # noqa: E402
 )
 from scripts.lib.agent_policy import build_policy  # noqa: E402
 from scripts.lib.agent_runtime import run_agent  # noqa: E402
+from scripts.lib.pr_template import with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -863,7 +864,7 @@ def run(
         repo_dir,
         "-c", f"user.name={commit_name}",
         "-c", f"user.email={commit_email}",
-        "commit", "-m", f"feat: upgrade {app} to {dir_version}",
+        "commit", "-m", with_ai_coauthor(f"feat: upgrade {app} to {dir_version}"),
     )
 
     token = _env("GITCODE_TOKEN")

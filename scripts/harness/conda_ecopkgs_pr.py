@@ -58,7 +58,7 @@ from scripts.lib.conda_test_contract import (  # noqa: E402
     is_auto_generated,
     is_baseline_only,
 )
-from scripts.lib.pr_template import render_pr_body  # noqa: E402
+from scripts.lib.pr_template import render_pr_body, with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -566,6 +566,7 @@ def _write_pr(
     )
     if changed and write_cases:
         subject += " with tests"
+    subject = with_ai_coauthor(subject)
     _git(
         repo_dir,
         "-c", f"user.name={_env('GIT_COMMIT_NAME', 'openeuler-bot')}",

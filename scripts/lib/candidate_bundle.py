@@ -381,6 +381,9 @@ def _merge_image_list(workspace: TargetWorkspace, task: TaskSpec) -> None:
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
+from scripts.lib.pr_template import with_ai_coauthor
+
+
 def promote_candidate(
     *,
     candidate_dir: Path,
@@ -410,6 +413,7 @@ def promote_candidate(
             f"feat: add {bundle.task.app} {bundle.task.version} image "
             f"for openEuler {bundle.task.os_version}"
         )
+    message = with_ai_coauthor(message)
     commit_sha = workspace.commit_candidate(
         branch=delivery_branch,
         message=message,

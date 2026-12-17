@@ -58,7 +58,7 @@ from scripts.lib.ci_gitcode_api import (  # noqa: E402
     find_any_pr_by_head_branch,
     link_pull_request_issue,
 )
-from scripts.lib.pr_template import render_pr_body  # noqa: E402
+from scripts.lib.pr_template import render_pr_body, with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -1002,7 +1002,7 @@ def push_fix(
         "-c", f"user.name={commit_name}",
         "-c", f"user.email={commit_email}",
         "commit", "-m",
-        f"fix: audit {context['app']} {context['version']}",
+        with_ai_coauthor(f"fix: audit {context['app']} {context['version']}"),
         check=True,
     )
 

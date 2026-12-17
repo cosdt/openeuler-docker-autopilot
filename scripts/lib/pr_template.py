@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import re
+
 AI_PLATFORM = "openeuler-docker-autopilot / OpenCode"
 AI_MODEL = "deepseek-v4.1-flash"
+AI_COAUTHOR_TRAILER = f"Co-Authored-By: {AI_MODEL}"
 AI_POLICY_LINK = (
     "https://www.openeuler.org/zh/community/ai-coding-assistants/"
 )
+
+
+def with_ai_coauthor(message: str) -> str:
+    """为提交信息追加与 PR 正文一致的 AI Co-Authored-By trailer。"""
+    text = str(message or "").rstrip()
+    if re.search(r"(?im)^Co-Authored-By:\s*", text):
+        return text
+    return f"{text}\n\n{AI_COAUTHOR_TRAILER}"
 
 
 def render_pr_body(

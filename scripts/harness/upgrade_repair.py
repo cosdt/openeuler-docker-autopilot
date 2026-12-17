@@ -69,6 +69,7 @@ from scripts.lib.container_replay import (  # noqa: E402
     run_container_rounds,
     validate_test_script,
 )
+from scripts.lib.pr_template import with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -733,7 +734,7 @@ def run(
         commit_email = _env(
             "GIT_COMMIT_EMAIL", "github-actions[bot]@users.noreply.github.com"
         )
-        message = (
+        message = with_ai_coauthor(
             f"fix: replay {task.app} {task.version} on {arch}"
             if mode == "replay"
             else f"fix: repair {task.app} {task.version} upgrade branch"

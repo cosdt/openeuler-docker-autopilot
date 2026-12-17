@@ -20,6 +20,7 @@ from typing import Callable, Mapping
 
 from scripts.lib import ai_provider
 from scripts.lib.agent_runtime import run_agent
+from scripts.lib.pr_template import with_ai_coauthor
 from scripts.lib.stage_common import log_stage
 
 _SUPPORTED_ARCHES = ("x86_64", "aarch64")
@@ -330,7 +331,7 @@ def commit_and_push_branch(
             f"user.email={email}",
             "commit",
             "-m",
-            message,
+            with_ai_coauthor(message),
         )
         committed = True
     else:

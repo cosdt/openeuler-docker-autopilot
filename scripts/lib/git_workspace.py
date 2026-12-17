@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from scripts.lib.pr_template import with_ai_coauthor
 from scripts.lib.progress import log
 
 
@@ -224,7 +225,7 @@ class TargetWorkspace:
             "commit",
             "--no-verify",
             "-m",
-            message,
+            with_ai_coauthor(message),
         )
         parent_sha = _run(self.path, "rev-parse", "HEAD^").stdout.strip()
         if parent_sha != self.base_sha:

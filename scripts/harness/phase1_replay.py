@@ -44,6 +44,7 @@ from scripts.lib.container_replay import (  # noqa: E402
     run_container_rounds,
     validate_test_script,
 )
+from scripts.lib.pr_template import with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -292,8 +293,10 @@ def run(
             ),
             "commit",
             "-m",
-            f"chore: stage {task.app} {task.version} on openEuler "
-            f"{task.os_version}",
+            with_ai_coauthor(
+                f"chore: stage {task.app} {task.version} on openEuler "
+                f"{task.os_version}"
+            ),
         )
 
     dockerfile_path = repo / _dockerfile_rel(task)
