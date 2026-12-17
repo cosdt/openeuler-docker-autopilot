@@ -322,6 +322,10 @@ class WritePrTest(unittest.TestCase):
         body = self.create.call_args.args[4]
         self.assertIn("`conda-forge` 渠道确认", body)
         self.assertIn("tests/cases.yml", body)
+        self.assertIn("## 概览", body)
+        self.assertIn("| 场景 | ② conda 版本登记 |", body)
+        self.assertIn("## 变更", body)
+        self.assertIn("## 验证", body)
 
     def test_pr_body_links_run_and_drops_generated_footer(self) -> None:
         run_url = "https://github.com/example/autopilot/actions/runs/1"
@@ -384,6 +388,7 @@ class WritePrTest(unittest.TestCase):
         body = self.create.call_args.args[4]
         self.assertIn("本次未登记版本", body)
         self.assertIn("aarch64", body)
+        self.assertIn("| 场景 | ② conda 用例补齐 |", body)
 
     def test_missing_channel_artifact_records_docker_fallback(self) -> None:
         # 已有手工用例时不会建 cases PR，但缺产物仍要记录为 docker 回退项。

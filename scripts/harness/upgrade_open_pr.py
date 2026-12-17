@@ -11,7 +11,12 @@ sys.path.insert(0, PROJECT_ROOT)
 
 from scripts.lib import upstream_evidence  # noqa: E402
 from scripts.lib.ci_gitcode_api import create_pull_request  # noqa: E402
-from scripts.lib.pr_template import render_pr_body  # noqa: E402
+from scripts.lib.pr_template import (  # noqa: E402
+    SCENARIO_LABELS,
+    render_footer,
+    render_pr_body,
+    render_section,
+)
 from scripts.lib.stage_common import log_stage, normalize_repo  # noqa: E402
 
 DEFAULT_TARGET_REPO = "openeuler/openeuler-docker-images"
@@ -51,35 +56,63 @@ def build_body(
     version = item["version"]
     domain = item["domain"]
     os_version = item["os_version"]
-    lines = [
+    app_path = f"{domain}/{app}"
+    test_text = _TEST_STATUS_TEXT.get(test_status, test_status or "unknown")
+    sections = [
         f"本 PR 把 **{app}** 升级到上游 **{version}**（openEuler `{os_version}`）。",
         "",
-        "## 变更",
+        render_section(
+            "概览",
+            ("项目", "内容"),
+            [
+                ("场景", SCENARIO_LABELS["upgrade"]),
+                ("应用", f"`{app_path}`"),
+                ("版本", f"`{version}`"),
+                ("openEuler", f"`{os_version}`"),
+                ("目标目录", f"`{app_path}/{version}/{os_version}/`"),
+            ],
+        ),
         "",
-        f"- 新增镜像目录：`{domain}/{app}/{version}/{os_version}/`",
-        f"- 复用上一版本目录结构；Dockerfile 由 AI 结合上游证据包与固定 tag 源码重新生成"
-        f"`{domain}/{app}/<旧版本>/{os_version}` → 新版本",
-        f"- `doc/image-info.yml` 与 `meta.yml` 追加 `{version}` 条目",
+        render_section(
+            "变更",
+            ("文件", "变更"),
+            [
+                (
+                    f"`{app_path}/{version}/{os_version}/Dockerfile`",
+                    "由 AI 结合上游证据包与固定 tag 源码重新生成",
+                ),
+                (
+                    f"`{app_path}/doc/image-info.yml`",
+                    f"追加 `{version}` 版本登记",
+                ),
+                (f"`{app_path}/meta.yml`", f"追加 `{version}` 条目"),
+            ],
+        ),
         "",
-        f"## 功能测试",
+        render_section(
+            "验证",
+            ("检查项", "结果"),
+            [
+                ("双架构原生构建", "通过（x86_64、aarch64）"),
+                ("功能测试", test_text),
+            ],
+        ),
         "",
-        f"- {_TEST_STATUS_TEXT.get(test_status, test_status or 'unknown')}",
-        "",
-        "> 本 PR 由场景二（应用自动升级）生成；双架构原生构建 + 功能测试已在自托管 Runner 上通过。",
+        render_footer(
+            [
+                "本 PR 由场景二（应用自动升级）生成；"
+                "双架构原生构建 + 功能测试已在自托管 Runner 上通过。"
+            ],
+            run_url,
+        ),
     ]
-    if run_url:
-        lines += [
-            "",
-            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
-        ]
-    lines.append("")
     prompt_context = (
         f"场景二应用升级 Item（app={app}, version={version}, "
         f"os_version={os_version}, domain={domain}）、Issue 提供的上游证据、"
         "旧版本 Dockerfile 与仓库元数据规范；由升级/修复 Agent 生成并验证。"
     )
     return render_pr_body(
-        "\n".join(lines),
+        "\n".join(sections),
         prompt_context=prompt_context,
         issue_number=issue_number or None,
     )

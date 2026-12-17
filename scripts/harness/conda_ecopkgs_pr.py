@@ -58,7 +58,13 @@ from scripts.lib.conda_test_contract import (  # noqa: E402
     is_auto_generated,
     is_baseline_only,
 )
-from scripts.lib.pr_template import render_pr_body, with_ai_coauthor  # noqa: E402
+from scripts.lib.pr_template import (  # noqa: E402
+    SCENARIO_LABELS,
+    render_footer,
+    render_pr_body,
+    render_section,
+    with_ai_coauthor,
+)
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -381,45 +387,80 @@ def pr_body(
     issue_number: int | None = None,
 ) -> str:
     arches = "、".join(str(arch) for arch in item.get("arches") or [])
+    package = item["package"]
+    version = str(item.get("version") or "")
+    os_version = item["os_version"]
+    overview_rows = [
+        (
+            "场景",
+            SCENARIO_LABELS["conda-register" if registered else "conda-cases"],
+        ),
+        ("包名", f"`{package}`"),
+    ]
+    if version:
+        overview_rows.append(("版本", f"`{version}`"))
+    overview_rows.extend(
+        [
+            ("openEuler", f"`{os_version}`"),
+            ("架构", arches or "-"),
+        ]
+    )
+    validation_rows: list[tuple[str, str]] = []
     if registered:
-        lines = [
-            f"本 PR 把 **{item['package']}** 升级到上游 **{item['version']}**"
-            f"（openEuler `{item['os_version']}`）。",
-            "",
-            "## 变更",
-            "",
-            f"- 在 `packages/{item['package']}/supported-versions.yml` 新增 "
-            f"`{item['version']}` 版本记录（{arches}）；",
+        intro = (
+            f"本 PR 把 **{package}** 升级到上游 **{version}**"
+            f"（openEuler `{os_version}`）。"
+        )
+        change_rows = [
+            (
+                f"`packages/{package}/supported-versions.yml`",
+                f"新增 `{version}` 版本记录（{arches or '全部架构'}）。",
+            )
         ]
         if channel:
-            lines.append(f"- 已在 `{channel}` 渠道确认该版本存在 {arches} 产物；")
-        lines.append("- 仅新增版本记录，不删除任何已有版本信息。")
+            validation_rows.append(
+                (
+                    "上游渠道",
+                    f"已在 `{channel}` 渠道确认该版本存在 {arches} 产物。",
+                )
+            )
+        validation_rows.append(
+            ("变更范围", "仅新增版本记录，不删除任何已有版本信息。")
+        )
     else:
-        lines = [
-            f"本 PR 为 **{item['package']}** 补充功能测试"
-            f"（openEuler `{item['os_version']}`）。",
-            "",
-            "## 变更",
-            "",
-            f"- 新增/更新 `packages/{item['package']}/tests/cases.yml`，"
-            "不改动 `supported-versions.yml`；",
+        intro = (
+            f"本 PR 为 **{package}** 补充功能测试"
+            f"（openEuler `{os_version}`）。"
+        )
+        change_rows = [
+            (
+                f"`packages/{package}/tests/cases.yml`",
+                "新增/更新功能测试用例，不改动 `supported-versions.yml`。",
+            )
         ]
         if register_skipped:
-            lines.append(f"- 本次未登记版本：{register_skipped}；")
-    lines += ["", "## 功能测试", ""]
+            validation_rows.append(
+                ("版本登记", f"本次未登记版本：{register_skipped}")
+            )
     if with_cases:
-        lines.append(
-            "- 补充 `tests/cases.yml`：由 Agent 依据 package.yml 与上游行为生成包级"
+        cases_text = (
+            "补充 `tests/cases.yml`：由 Agent 依据 package.yml 与上游行为生成包级"
             "功能用例；生成失败时回退为「安装版本核对 + 包文件完整性」通用用例。"
         )
     else:
-        lines.append("- 本次未改动 `tests/cases.yml`，沿用已有功能测试用例。")
-    if run_url:
-        lines += [
-            "",
-            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
-        ]
-    lines.append("")
+        cases_text = "本次未改动 `tests/cases.yml`，沿用已有功能测试用例。"
+    validation_rows.append(("功能测试用例", cases_text))
+    sections = [
+        intro,
+        "",
+        render_section("概览", ("项目", "内容"), overview_rows),
+        "",
+        render_section("变更", ("文件", "变更"), change_rows),
+        "",
+        render_section("验证", ("检查项", "结果"), validation_rows),
+        "",
+        render_footer((), run_url),
+    ]
     prompt_context = (
         f"场景二 conda-ecopkgs 版本登记/用例补齐"
         f"（package={item.get('package')}, version={item.get('version')}, "
@@ -427,7 +468,7 @@ def pr_body(
         "生成用例。"
     )
     return render_pr_body(
-        "\n".join(lines),
+        "\n".join(sections),
         prompt_context=prompt_context,
         issue_number=issue_number,
     )
