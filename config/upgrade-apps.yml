@@ -2502,3 +2502,8 @@ apps:
     app: clamav
     domain: Others
   source_url: https://github.com/Cisco-Talos/clamav
+- name: libsndfile
+  docker:
+    app: libsndfile
+    domain: Others
+  source_url: https://github.com/libsndfile/libsndfile
