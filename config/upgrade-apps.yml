@@ -546,11 +546,11 @@ apps:
   version: 1.13.1
   source_url: https://github.com/scverse/scanpy
 - name: SKLearn
-  conda:
-    package: scikit-learn
   docker:
     app: sklearn
     domain: AI
+  conda:
+    package: scikit-learn
   source_url: https://github.com/scikit-learn/scikit-learn
 - name: SCons
   conda:
@@ -2322,3 +2322,8 @@ apps:
     app: graphiti
     domain: AI
   source_url: https://github.com/getzep/graphiti
+- name: tokenizers
+  docker:
+    app: tokenizers
+    domain: AI
+  source_url: https://github.com/huggingface/tokenizers
