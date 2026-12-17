@@ -2317,3 +2317,8 @@ apps:
     app: openhands
     domain: AI
   source_url: https://github.com/OpenHands/openhands
+- name: graphiti
+  docker:
+    app: graphiti
+    domain: AI
+  source_url: https://github.com/getzep/graphiti
