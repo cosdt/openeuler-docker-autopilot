@@ -2467,3 +2467,8 @@ apps:
     app: fastokens
     domain: AI
   source_url: https://github.com/crusoecloud/fastokens
+- name: python-pptx
+  docker:
+    app: python-pptx
+    domain: Others
+  source_url: https://github.com/scanny/python-pptx
