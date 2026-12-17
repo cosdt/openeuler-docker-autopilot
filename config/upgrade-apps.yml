@@ -2432,3 +2432,8 @@ apps:
     app: uadk
     domain: Others
   source_url: https://github.com/Linaro/uadk
+- name: pggraph
+  docker:
+    app: pggraph
+    domain: Database
+  source_url: https://github.com/Evokoa/pgGraph
