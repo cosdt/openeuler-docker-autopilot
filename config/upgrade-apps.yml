@@ -548,6 +548,10 @@ apps:
 - name: SKLearn
   conda:
     package: scikit-learn
+  docker:
+    app: sklearn
+    domain: AI
+  source_url: https://github.com/scikit-learn/scikit-learn
 - name: SCons
   conda:
     package: scons
