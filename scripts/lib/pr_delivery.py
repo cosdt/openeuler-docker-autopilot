@@ -340,13 +340,12 @@ def _hadolint_lines(root: Path) -> tuple[str, ...]:
         if re.search(r"\b(?:DL|SC)[0-9]{4}\b", line)
     ]
     if not finding_lines:
-        return ("- Hadolint: `0` advisory findings.",)
-    lines = [f"- Hadolint: `{len(finding_lines)}` advisory findings."]
+        return ("- Hadolint：无提示（`0` 条）。",)
+    lines = [f"- Hadolint：`{len(finding_lines)}` 条提示（advisory）。"]
     lines.extend(f"  - `{_brief(line)}`" for line in finding_lines[:3])
     if len(finding_lines) > 3:
         lines.append(
-            f"  - {len(finding_lines) - 3} more findings are preserved in "
-            "the candidate artifact."
+            f"  - 其余 {len(finding_lines) - 3} 条提示保留在候选产物中。"
         )
     return tuple(lines)
 
@@ -371,7 +370,7 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
         (root / "reports" / "agents").glob(f"{prefix}-round*.json"),
         key=round_number,
     )
-    lines = [f"### {label} review", ""]
+    lines = [f"### {label}审查", ""]
     if not paths:
         raise PRDeliveryError(f"{prefix} QA evidence is required")
 
@@ -394,14 +393,18 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
 
     final_status = reports[-1][1]
     rounds = len(reports)
-    suffix = "round" if rounds == 1 else "rounds"
-    lines.append(f"- Final result: `{final_status}` after {rounds} {suffix}.")
+    qa_status_cn = {"approved": "通过", "needs_fix": "需修复"}
+    lines.append(
+        f"- 最终结果：{qa_status_cn.get(final_status, final_status)}"
+        f"（共 {rounds} 轮）。"
+    )
     coverage = reports[-1][2].get("coverage_score")
     if coverage is not None:
-        lines.append(f"- Coverage score: `{coverage}`.")
+        lines.append(f"- 覆盖率评分：`{coverage}`。")
     for number, status, report in reports:
         lines.append(
-            f"- Round {number}: `{status}` — {_brief(report.get('summary'))}"
+            f"- 第 {number} 轮：{qa_status_cn.get(status, status)} — "
+            f"{_brief(report.get('summary'))}"
         )
         harness = report.get("harness")
         if not isinstance(harness, dict):
@@ -413,14 +416,14 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
                 binaries = snapshot.get("hashed_binary_files")
                 if isinstance(binaries, list) and binaries:
                     lines.append(
-                        "  - Review input: `full text`; "
-                        f"`{len(binaries)}` binary file(s) were hash-only."
+                        "  - 审查输入：完整（`full`）；"
+                        f"`{len(binaries)}` 个二进制文件仅做哈希。"
                     )
                 else:
-                    lines.append("  - Review input: `full`.")
+                    lines.append("  - 审查输入：`full`。")
             elif snapshot_status:
                 lines.append(
-                    f"  - Review input: `{snapshot_status}` (partial)."
+                    f"  - 审查输入：`{snapshot_status}`（部分）。"
                 )
                 compacted = snapshot.get("compacted_files")
                 if isinstance(compacted, list) and compacted:
@@ -428,7 +431,7 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
                         f"`{_brief(path, limit=120)}`"
                         for path in compacted[:3]
                     )
-                    lines.append(f"  - Compacted files: {visible}.")
+                    lines.append(f"  - 已压缩文件：{visible}。")
         warnings = harness.get("protocol_warnings")
         if isinstance(warnings, list):
             for warning in warnings:
@@ -436,7 +439,7 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
                     continue
                 message = _brief(warning.get("message"), limit=300)
                 if message:
-                    lines.append(f"  - Protocol warning — {message}")
+                    lines.append(f"  - 协议告警 — {message}")
         issues = report.get("issues")
         if not isinstance(issues, list):
             continue
@@ -454,15 +457,16 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
             lines.append(f"  - `{severity}` — {location}{description}")
         if len(issues) > 3:
             lines.append(
-                f"  - {len(issues) - 3} more findings are preserved in "
-                "the validation artifact."
+                f"  - 其余 {len(issues) - 3} 条问题保留在验证产物中。"
             )
     lines.append("")
     return tuple(lines)
 
 
 def _fixer_process_lines(
-    root: Path, *, architectures: Sequence[str] = ("x86_64", "aarch64")
+    root: Path,
+    *,
+    architectures: Sequence[str] = ("x86_64", "aarch64"),
 ) -> tuple[str, ...]:
     pattern = re.compile(
         r"^fixer-native-(?P<architecture>[A-Za-z0-9_]+)"
@@ -485,18 +489,18 @@ def _fixer_process_lines(
         key=report_order,
     )
     lines = [
-        "## Fixer process",
+        "## 修复过程",
         "",
-        f"- Native Fixer invocations: `{len(paths)}`.",
+        f"- 原生 Fixer 调用次数：`{len(paths)}`。",
     ]
+    arch_text = "、".join(
+        f"`{architecture}`" for architecture in architectures
+    )
     if not paths:
         return (
             *lines,
-            "- No native repair was required.",
-            "- Final outcome: the candidate passed sealed native validation "
-            "on "
-            + " and ".join(f"`{architecture}`" for architecture in architectures)
-            + ".",
+            "- 无需原生修复。",
+            f"- 最终结果：候选已通过 {arch_text} 封存原生验证。",
             "",
         )
 
@@ -515,7 +519,7 @@ def _fixer_process_lines(
         round_number = int(match.group("round"))
         attempt = int(match.group("attempt") or 1)
         lines.append(
-            f"- Round {round_number}, attempt {attempt}: `{status}` — "
+            f"- 第 {round_number} 轮，第 {attempt} 次尝试：`{status}` — "
             f"{_brief(report.get('summary'))}"
         )
 
@@ -539,11 +543,9 @@ def _fixer_process_lines(
                 f"`{_brief(name, limit=30)}`"
                 for name in failed_architectures
             )
-            lines.append(
-                f"  - Trigger: `{kind}`; failed architectures: {failed}."
-            )
+            lines.append(f"  - 触发原因：`{kind}`；失败架构：{failed}。")
         else:
-            lines.append(f"  - Trigger: `{kind}`.")
+            lines.append(f"  - 触发原因：`{kind}`。")
 
         changes = report.get("changes")
         if not isinstance(changes, list):
@@ -555,21 +557,17 @@ def _fixer_process_lines(
                 location = (
                     f"`{_brief(file, limit=200)}` — " if file else ""
                 )
-                lines.append(f"  - Change: {location}{description}")
+                lines.append(f"  - 变更：{location}{description}")
             else:
-                lines.append(f"  - Change: {_brief(change)}")
+                lines.append(f"  - 变更：{_brief(change)}")
         if len(changes) > 3:
             lines.append(
-                f"  - {len(changes) - 3} more changes are preserved in "
-                "the validation artifact."
+                f"  - 其余 {len(changes) - 3} 项变更保留在验证产物中。"
             )
 
     lines.extend(
         (
-            "- Final outcome: the repaired candidate passed sealed native "
-            "validation on "
-            + " and ".join(f"`{architecture}`" for architecture in architectures)
-            + ".",
+            f"- 最终结果：修复后的候选已通过 {arch_text} 封存原生验证。",
             "",
         )
     )
@@ -665,15 +663,13 @@ def compose_pull_request(
     testcase_review = _qa_review_lines(
         bundle.root,
         "testcase-qa",
-        "Testcase",
+        "测试用例",
     )
     fixer_process = _fixer_process_lines(
         bundle.root, architectures=architectures
     )
     hadolint_lines = _hadolint_lines(bundle.root)
     hadolint_violations = _hadolint_violation_count(bundle.root)
-    # The confidence score is descriptive PR evidence. Missing architectures
-    # are neutral for a TaskSpec that intentionally declares a smaller set.
     effective_build = {
         "amd64": build_success.get("amd64", True),
         "arm64": build_success.get("arm64", True),
@@ -688,97 +684,23 @@ def compose_pull_request(
         hadolint_violations,
         True,
     )
-    candidate_origin = (
-        f"- Promoted from validated run "
-        f"`{bundle.manifest.validated_run_id}`."
-    )
     if task.scenario == "oe-upgrade":
         title = (
             f"[oe-upgrade] {task.mdu_path} {task.version} "
             f"for openEuler {task.os_version}"
         )
         summary = (
-            f"Upgrade `{task.mdu_path}` application version `{task.version}` "
-            f"from openEuler `{task.derive_from.split('/', 1)[1]}` to "
-            f"`{task.os_version}`."
+            f"将 `{task.mdu_path}` 应用从 openEuler "
+            f"`{task.derive_from.split('/', 1)[1]}` 升级到 "
+            f"`{task.os_version}`（应用版本 `{task.version}`）。"
         )
         origin_lines = (
             task_marker(task.task_key or ""),
-            f"- Derived from `{task.derive_from}`.",
-            f"- Declared architectures: "
-            + ", ".join(f"`{value}`" for value in architectures)
-            + ".",
+            f"- 派生自 `{task.derive_from}`。",
+            "- 声明架构："
+            + "、".join(f"`{value}`" for value in architectures)
+            + "。",
         )
-    else:
-        title = (
-            f"[New Image] Add {task.app} {task.version} "
-            f"for openEuler {task.os_version}"
-        )
-        summary = (
-            f"Add `{task.app}` `{task.version}` built from "
-            f"[the pinned upstream source]({task.source_url}) for openEuler "
-            f"{task.os_version}."
-        )
-        origin_lines = ()
-    body = "\n".join(
-        (
-            "## Summary",
-            "",
-            summary,
-            "",
-            *origin_lines,
-            f"- Validated run: `{bundle.manifest.validated_run_id}`.",
-            f"- Candidate SHA256: `{bundle.manifest.content_sha256}`.",
-            "",
-            "## Changes",
-            "",
-            "| Status | File |",
-            "|---|---|",
-            *(f"| {status} | `{path}` |" for status, path in changes),
-            "",
-            "## Adversarial review",
-            "",
-            *testcase_review,
-            *fixer_process,
-            "## Repository checks",
-            "",
-            "| Architecture | Platform | Image ID | Duration | Passed checks |",
-            "|---|---|---|---:|---|",
-            *rows,
-            "",
-            candidate_origin,
-            f"- Deterministic target contract: {gates.get('status')}",
-            *hadolint_lines,
-            "",
-            "### Confidence Score",
-            "",
-            f"- Score: `{confidence['score']}` (`{confidence['level']}`).",
-            "- Inputs: all declared native builds passed; all required "
-            f"runtime test sets passed; Hadolint advisories: "
-            f"`{hadolint_violations}`; final metadata "
-            "contract passed.",
-            f"- Target base SHA: `{bundle.manifest.base_sha}`.",
-            f"- Task ID: `{bundle.manifest.task_id}`.",
-            "- Target evidence: `version_info.json`, "
-            + ", ".join(f"`{value}.junit.xml`" for value in architectures)
-            + ".",
-            "- Production candidate evidence: `reports/results.json`.",
-            "- Candidate integrity: verified before delivery.",
-            "",
-            "## Checklist",
-            "",
-            "- [x] Version and upstream source are pinned",
-            "- [x] Changed files are restricted to the task scope",
-            *(
-                f"- [x] {architecture} native validation passed"
-                for architecture in architectures
-            ),
-            "- [x] Adversarial review records are preserved",
-            "- [x] Native Fixer process is recorded",
-            "- [x] Candidate integrity was verified before delivery",
-        )
-    )
-    if task.scenario == "oe-upgrade":
         prompt_context = (
             f"场景三 openEuler 版本升级 TaskSpec（app={task.app}, "
             f"mdu_path={task.mdu_path}, version={task.version}, "
@@ -786,12 +708,92 @@ def compose_pull_request(
             "仓库元数据与测试契约；由升级 Agent/Fixer 生成候选并验证。"
         )
     else:
+        title = (
+            f"[New Image] Add {task.app} {task.version} "
+            f"for openEuler {task.os_version}"
+        )
+        summary = (
+            f"新增 `{task.app}` `{task.version}` 镜像，基于 "
+            f"[上游源码固定地址]({task.source_url}) 构建，目标 openEuler "
+            f"版本为 `{task.os_version}`。"
+        )
+        origin_lines = ()
         prompt_context = (
             f"场景一新增镜像 TaskSpec（app={task.app}, version={task.version}, "
             f"os_version={task.os_version}, domain={task.domain}, "
             f"source_url={task.source_url}）、仓库目录与元数据规范、上游源码；"
             "由 Image Creator/Testcase Creator/Testcase QA/Fixer 生成与验证。"
         )
+    change_status_cn = {
+        "Added": "新增",
+        "Modified": "修改",
+        "Deleted": "删除",
+        "Renamed": "重命名",
+    }
+    body = "\n".join(
+        (
+            "## 摘要",
+            "",
+            summary,
+            "",
+            *origin_lines,
+            f"- 已验证运行：`{bundle.manifest.validated_run_id}`。",
+            f"- 候选包 SHA256：`{bundle.manifest.content_sha256}`。",
+            "",
+            "## 变更",
+            "",
+            "| 状态 | 文件 |",
+            "|---|---|",
+            *(
+                f"| {change_status_cn.get(status, status)} | `{path}` |"
+                for status, path in changes
+            ),
+            "",
+            "## 对抗性审查",
+            "",
+            *testcase_review,
+            *fixer_process,
+            "## 仓库校验",
+            "",
+            "| 架构 | 平台 | 镜像 ID | 耗时 | 通过的检查 |",
+            "|---|---|---|---:|---|",
+            *rows,
+            "",
+            f"- 由已验证运行 `{bundle.manifest.validated_run_id}` 晋级。",
+            "- 确定性目标契约："
+            + (
+                "通过"
+                if gates.get("status") == "passed"
+                else str(gates.get("status"))
+            ),
+            *hadolint_lines,
+            "",
+            "### 置信度评分",
+            "",
+            f"- 评分：`{confidence['score']}`（`{confidence['level']}`）。",
+            "- 评分依据：所有声明的原生构建均通过；所有必需的运行时测试集均通过；"
+            f"Hadolint 提示：`{hadolint_violations}` 条；最终元数据契约通过。",
+            f"- 目标基准 SHA：`{bundle.manifest.base_sha}`。",
+            f"- 任务 ID：`{bundle.manifest.task_id}`。",
+            "- 目标证据：`version_info.json`、"
+            + "、".join(f"`{value}.junit.xml`" for value in architectures)
+            + "。",
+            "- 生产候选证据：`reports/results.json`。",
+            "- 候选包完整性：交付前已验证。",
+            "",
+            "## 检查清单",
+            "",
+            "- [x] 版本与上游源码已固定",
+            "- [x] 变更文件限定在任务范围内",
+            *(
+                f"- [x] {architecture} 原生验证通过"
+                for architecture in architectures
+            ),
+            "- [x] 已保留对抗性审查记录",
+            "- [x] 已记录原生 Fixer 过程",
+            "- [x] 交付前已验证候选包完整性",
+        )
+    )
     return PullRequestContent(
         title=title,
         body=render_pr_body(
