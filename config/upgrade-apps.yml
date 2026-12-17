@@ -2407,3 +2407,8 @@ apps:
     app: valkey
     domain: Database
   source_url: https://github.com/valkey-io/valkey
+- name: lmcache-ascend
+  docker:
+    app: lmcache-ascend
+    domain: AI
+  source_url: https://github.com/LMCache/LMCache-Ascend
