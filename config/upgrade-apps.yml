@@ -2462,3 +2462,8 @@ apps:
     app: optee_os
     domain: Others
   source_url: https://github.com/OP-TEE/optee_os
+- name: fastokens
+  docker:
+    app: fastokens
+    domain: AI
+  source_url: https://github.com/crusoecloud/fastokens
