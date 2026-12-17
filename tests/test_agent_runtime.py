@@ -1192,6 +1192,7 @@ def _run_image_creator(tmp_path, identity_decision, evidence=None):
         "success": True,
         "files_created": ["Database/kvrocks/meta.yml"],
         "identity_decision": identity_decision,
+        "install_mode": "source",
         "evidence": evidence or [],
     }
     event = {"type": "text", "part": {"text": json.dumps(payload)}}
@@ -1206,6 +1207,7 @@ def _run_image_creator(tmp_path, identity_decision, evidence=None):
             "success",
             "files_created",
             "identity_decision",
+            "install_mode",
         ),
         runner=runner,
     )
@@ -1224,6 +1226,43 @@ def test_image_contract_accepts_dynamic_identity_decision(tmp_path):
     result = _run_image_creator(tmp_path, decision)
 
     assert result.payload["identity_decision"] == decision
+
+
+def test_image_contract_rejects_invalid_install_mode(tmp_path):
+    from scripts.lib.agent_runtime import AgentContractError, run_agent
+
+    executable = _executable(tmp_path)
+    workspace = tmp_path / "target"
+    workspace.mkdir()
+    payload = {
+        "success": True,
+        "files_created": ["Database/kvrocks/meta.yml"],
+        "identity_decision": {
+            "mode": "dynamic",
+            "user": "kvrocks",
+            "group": "kvrocks",
+            "uid": None,
+            "gid": None,
+        },
+        "install_mode": "source/binary",
+    }
+    event = {"type": "text", "part": {"text": json.dumps(payload)}}
+    runner = SequenceRunner([_completed(stdout=json.dumps(event) + "\n")])
+    with pytest.raises(AgentContractError, match="install_mode must be source or binary"):
+        run_agent(
+            executable=executable,
+            role="image_creator",
+            prompt="Write the image.",
+            workspace=workspace,
+            api_key="deepseek-secret",
+            required_keys=(
+                "success",
+                "files_created",
+                "identity_decision",
+                "install_mode",
+            ),
+            runner=runner,
+        )
 
 
 def test_generation_runtime_keys_leave_creator_contract_for_the_gate(

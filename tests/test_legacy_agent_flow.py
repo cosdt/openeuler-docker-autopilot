@@ -31,6 +31,7 @@ def test_legacy_image_command_runs_one_creator_pass_without_qa(
                         "uid": None,
                         "gid": None,
                     },
+                    "install_mode": "source",
                 }
             )
         ),

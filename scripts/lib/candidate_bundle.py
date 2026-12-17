@@ -16,6 +16,7 @@ from scripts.lib.target_contract import (
     junit_pass_rate as _strict_junit_pass_rate,
     native_checks_pass,
 )
+from scripts.lib.upstream_evidence import normalize_install_mode
 
 
 class CandidateBundleError(ValueError):
@@ -88,6 +89,35 @@ def _architectures(task: TaskSpec) -> tuple[str, ...]:
         "x86_64",
         "aarch64",
     )
+
+
+def _image_install_mode(root: Path, task: TaskSpec) -> str:
+    """读取场景一 Image Creator 最终判定的安装方式（source/binary）。"""
+    if task.scenario == "oe-upgrade":
+        return ""
+    agents = root / "reports" / "agents"
+    for name in (
+        "image-creator-precheck-repair.json",
+        "image-creator.json",
+    ):
+        path = agents / name
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CandidateBundleError(f"{name} is invalid") from exc
+        if not isinstance(payload, dict):
+            raise CandidateBundleError(f"{name} is invalid")
+        if "install_mode" not in payload:
+            continue
+        mode = normalize_install_mode(payload.get("install_mode"))
+        if not mode:
+            raise CandidateBundleError(
+                f"{name} install_mode must be source or binary"
+            )
+        return mode
+    return "source"
 
 
 def _validate_reports(root: Path, *, task: TaskSpec) -> None:
@@ -177,6 +207,7 @@ class CandidateManifest:
     task_key: str | None = None
     architectures: tuple[str, ...] = ()
     scenario: str = ""
+    install_mode: str = ""
     request_key: str = ""
     mdu_path: str = ""
     derive_from: str = ""
@@ -269,6 +300,7 @@ class CandidateBundle:
             task_key=task.task_key,
             architectures=_architectures(task),
             scenario=task.scenario,
+            install_mode=_image_install_mode(root, task),
             request_key=request_key,
             mdu_path=task.mdu_path or "",
             derive_from=task.derive_from or "",
@@ -311,6 +343,12 @@ class CandidateBundle:
 
         if manifest.schema_version != 1:
             raise CandidateBundleError("candidate schema version is unsupported")
+        if manifest.install_mode and not normalize_install_mode(
+            manifest.install_mode
+        ):
+            raise CandidateBundleError(
+                "candidate manifest install_mode is invalid"
+            )
         _validate_sha(manifest.base_sha, "base_sha")
         if expected_run_id is not None and manifest.validated_run_id != expected_run_id:
             raise CandidateBundleError("validated run ID does not match candidate")

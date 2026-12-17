@@ -176,6 +176,7 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple <pack
 ### 步骤 10：输出结构化结果
 
 - **`identity_decision`**：`mode` 只能是 `dynamic` 或 `reuse_existing`，`uid`/`gid` 必须为 `null`。不得输出或实现固定数字 UID/GID
+- **`install_mode`**：只能是 `source` 或 `binary`，必须与最终 Dockerfile 实际采用的安装方式一致：从源码构建填 `source`，直接下载/解压/安装预编译产物填 `binary`
 - **输出方式**：默认只向 stdout 返回一个 JSON 对象；只有追加的任务契约明确允许时，才在指定位置写入 `ai-result.json`
 
 ```json
@@ -191,6 +192,7 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple <pack
     "uid": null,
     "gid": null
   },
+  "install_mode": "source|binary",
   "assumptions": [
     {
       "claim": "未能在本轮确认的事实",
@@ -214,6 +216,7 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple <pack
 ### ✅ 版本与路径
 
 - [ ] 精确锁定任务指定源码版本，不使用 latest 或可变分支
+- [ ] `install_mode` 为 `source` 或 `binary`，与最终 Dockerfile 的实际安装方式一致
 - [ ] 源码版本与 TaskSpec 和 meta.yml 一致，不限定等价的 Dockerfile 变量写法
 - [ ] meta.yml path 与实际路径一致
 - [ ] image-list.yml 格式正确且保留全部既有条目

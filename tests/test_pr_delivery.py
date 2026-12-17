@@ -47,6 +47,7 @@ def _candidate(
     hadolint_output="",
     gate_delivery_allowed=True,
     task=None,
+    image_install_mode="",
 ):
     from scripts.lib.candidate_bundle import CandidateBundle
 
@@ -226,6 +227,23 @@ def _candidate(
                 sort_keys=True,
             )
         )
+    if image_install_mode:
+        (root / "reports" / "agents" / "image-creator.json").write_text(
+            json.dumps(
+                {
+                    "success": True,
+                    "files_created": [],
+                    "identity_decision": {
+                        "mode": "dynamic",
+                        "user": "kvrocks",
+                        "group": "kvrocks",
+                        "uid": None,
+                        "gid": None,
+                    },
+                    "install_mode": image_install_mode,
+                }
+            )
+        )
     return CandidateBundle.create(
         root,
         task=task,
@@ -354,6 +372,20 @@ def test_pr_content_footer_links_validation_run(tmp_path):
     assert "流水线运行记录" in content.body
     assert run_url in content.body
     assert "本 PR 由场景一（新增镜像）生成" in content.body
+
+
+def test_pr_title_uses_the_image_creator_install_mode(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    bundle = _candidate(tmp_path, image_install_mode="binary")
+
+    content = compose_pull_request(bundle)
+
+    assert bundle.manifest.install_mode == "binary"
+    assert content.title == (
+        "【自动升级】[kunpeng-install:binary] add kvrocks 2.16.0 "
+        "on openEuler 24.03-lts-sp4"
+    )
 
 
 def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_path):

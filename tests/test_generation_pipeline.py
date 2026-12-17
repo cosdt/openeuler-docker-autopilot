@@ -108,6 +108,7 @@ def _image_creator_output(**overrides):
             "uid": None,
             "gid": None,
         },
+        "install_mode": "source",
     }
     payload.update(overrides)
     return payload
@@ -1191,6 +1192,7 @@ def test_image_precheck_repair_flows_directly_to_testcase_generation(
             "uid": None,
             "gid": None,
         },
+        "install_mode": "source",
     }
     repaired = {
         "success": True,
@@ -1203,6 +1205,7 @@ def test_image_precheck_repair_flows_directly_to_testcase_generation(
             "uid": None,
             "gid": None,
         },
+        "install_mode": "source",
     }
     agent = StubAgent(
         {
@@ -1263,6 +1266,7 @@ def test_image_creator_contract_error_joins_the_existing_precheck_repair(
             "uid": None,
             "gid": None,
         },
+        "install_mode": "source",
     }
     repaired = {
         **initial,
@@ -1327,6 +1331,7 @@ def test_missing_image_creator_contract_joins_existing_precheck_repair(tmp_path)
             "uid": None,
             "gid": None,
         },
+        "install_mode": "source",
     }
     agent = StubAgent(
         {
@@ -2030,6 +2035,7 @@ def test_generation_accepts_a_task_it_has_never_seen(tmp_path):
                 "gid": None,
                 "requirement_evidence_ids": [],
             },
+            "install_mode": "source",
             "evidence": [],
         }
     ]
@@ -2124,7 +2130,8 @@ def test_phase1_prompts_pin_task_paths_without_injecting_app_implementation():
     assert "downloads, archives and temporary files" in prompt
     assert "Your final response MUST be exactly one JSON object" in prompt
     assert (
-        "documented `success`, `files_created`, and `identity_decision` keys"
+        "documented `success`, `files_created`, `identity_decision`, and "
+        "`install_mode` keys"
     ) in prompt
     assert "tool output is not the final response" in prompt
     assert "deepseek-secret" not in prompt
