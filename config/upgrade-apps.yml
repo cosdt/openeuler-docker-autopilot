@@ -2382,3 +2382,8 @@ apps:
     app: engram
     domain: AI
   source_url: https://github.com/deepseek-ai/Engram
+- name: imagej2
+  docker:
+    app: imagej2
+    domain: Others
+  source_url: https://github.com/imagej/imagej2
