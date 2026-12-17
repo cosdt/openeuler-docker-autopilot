@@ -2512,3 +2512,8 @@ apps:
     app: gigatoken
     domain: AI
   source_url: https://github.com/marcelroed/gigatoken
+- name: swe-rex
+  docker:
+    app: swe-rex
+    domain: AI
+  source_url: https://github.com/SWE-agent/SWE-ReX
