@@ -2402,3 +2402,8 @@ apps:
     app: openvino
     domain: AI
   source_url: https://github.com/openvinotoolkit/openvino
+- name: valkey
+  docker:
+    app: valkey
+    domain: Database
+  source_url: https://github.com/valkey-io/valkey
