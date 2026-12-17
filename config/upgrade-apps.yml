@@ -2397,3 +2397,8 @@ apps:
     app: deepagents
     domain: AI
   source_url: https://github.com/langchain-ai/deepagents
+- name: openvino
+  docker:
+    app: openvino
+    domain: AI
+  source_url: https://github.com/openvinotoolkit/openvino
