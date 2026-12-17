@@ -2492,3 +2492,8 @@ apps:
     app: ptyprocess
     domain: Others
   source_url: https://github.com/pexpect/ptyprocess
+- name: abseil-cpp
+  docker:
+    app: abseil-cpp
+    domain: Others
+  source_url: https://github.com/abseil/abseil-cpp
