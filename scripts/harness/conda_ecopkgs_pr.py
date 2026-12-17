@@ -628,11 +628,11 @@ def _write_pr(
     head = f"{fork_repo.split('/')[0]}:{branch}" if fork_repo != target_repo else branch
     if changed:
         title = render_pr_title(
-            "add", package, version, os_version, install_mode="source"
+            "add", package, version, os_version, install_mode=""
         )
     else:
         title = render_pr_title(
-            "add", f"{package} test cases", "", os_version, install_mode="source"
+            "add", f"{package} test cases", "", os_version, install_mode=""
         )
     pr = None
     for attempt in range(3):

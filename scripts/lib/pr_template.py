@@ -35,14 +35,14 @@ def render_pr_title(
 
     ``action`` 为 ``add``（新增镜像 / 新增版本登记）或 ``upgrade``（升级）；
     ``install_mode`` 为安装方式（默认 ``source``，场景二取 Agent 实际采用的
-    ``source`` / ``binary``）。
+    ``source`` / ``binary``）；为空时不输出 ``[kunpeng-install:...]`` 标记
+    （场景二 conda 登记/用例补齐使用）。
     """
 
-    parts = [
-        "【自动升级】",
-        f"[kunpeng-install:{install_mode}] ",
-        f"{action} {app}",
-    ]
+    parts = ["【自动升级】"]
+    if install_mode:
+        parts.append(f"[kunpeng-install:{install_mode}] ")
+    parts.append(f"{action} {app}")
     if version:
         parts.append(f" {version}")
     if os_version:
