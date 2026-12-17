@@ -44,8 +44,9 @@ from scripts.utils.scrape_upgrade_apps import write_yaml  # noqa: E402
 
 _APP_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 # 新建镜像只允许普通业务域：Base / Distroless 是基础镜像专用目录，
-# 不在候选范围内；AI 返回这两个或无法确定时统一落到 Others。
-_EXCLUDED_DOMAINS = {"Base", "Distroless"}
+# Security 不是可新建镜像的业务域，均不在候选范围内；AI 返回这些或
+# 无法确定时统一落到 Others。
+_EXCLUDED_DOMAINS = {"Base", "Distroless", "Security"}
 _DOMAIN_MAP = {
     value.lower(): value
     for value in _DOMAINS.values()

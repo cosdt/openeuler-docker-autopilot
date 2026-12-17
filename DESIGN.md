@@ -130,7 +130,6 @@ openeuler-docker-images/
 ├── Cloud/               # 云原生
 ├── Distroless/          # 无发行版
 ├── HPC/                 # 高性能计算
-├── Security/            # 安全相关
 ├── Others/              # 其他
 ├── config/              # 仓库配置
 └── tests/               # 历史测试套件（不再新增，新应用用 <app>/tests/）

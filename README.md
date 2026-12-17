@@ -188,7 +188,6 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | 云计算、云原生、虚拟化、网络、cloud | `Cloud/` |
 | 高性能计算、HPC | `HPC/` |
 | 存储、storage | `Storage/` |
-| 安全、security | `Security/` |
 | distroless | `Distroless/` |
 | 其他、others | `Others/` |
 

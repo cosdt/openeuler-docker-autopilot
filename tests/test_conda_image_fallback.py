@@ -118,6 +118,7 @@ class PlanDispatchesTest(unittest.TestCase):
         allowed = set(conda_image_fallback._SUPPORTED_DOMAINS.split(", "))
         self.assertNotIn("Base", allowed)
         self.assertNotIn("Distroless", allowed)
+        self.assertNotIn("Security", allowed)
         self.assertEqual(
             allowed,
             {
@@ -127,11 +128,10 @@ class PlanDispatchesTest(unittest.TestCase):
                 "Database",
                 "HPC",
                 "Others",
-                "Security",
                 "Storage",
             },
         )
-        for domain in ("NotADomain", "Base", "Distroless", ""):
+        for domain in ("NotADomain", "Base", "Distroless", "Security", ""):
             with self.subTest(domain=domain):
                 with tempfile.TemporaryDirectory() as tmp:
                     apps = Path(tmp) / "upgrade-apps.yml"

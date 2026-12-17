@@ -126,10 +126,9 @@ def parse_issue_body(body: str) -> dict:
         "人工智能": "AI", "大数据": "Bigdata", "存储": "Storage",
         "数据库": "Database", "云计算": "Cloud", "高性能计算": "HPC",
         "其他": "Others", "虚拟化": "Cloud", "云原生": "Cloud",
-        "网络": "Cloud", "机器学习": "AI", "安全": "Security",
+        "网络": "Cloud", "机器学习": "AI",
         "virtualization": "Cloud", "cloudnative": "Cloud",
         "network": "Cloud", "ml": "AI", "db": "Database",
-        "security": "Security",
     }
     if "domain" in fields:
         fields["domain"] = domain_map.get(

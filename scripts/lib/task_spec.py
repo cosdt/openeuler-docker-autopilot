@@ -24,7 +24,6 @@ _DOMAINS = {
     "distroless": "Distroless",
     "hpc": "HPC",
     "others": "Others",
-    "security": "Security",
     "storage": "Storage",
 }
 _APP_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
