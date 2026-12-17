@@ -2522,3 +2522,8 @@ apps:
     app: svt-av1
     domain: Others
   source_url: https://github.com/AOMediaCodec/SVT-AV1
+- name: swe-agent
+  docker:
+    app: swe-agent
+    domain: AI
+  source_url: https://github.com/SWE-agent/SWE-agent
