@@ -127,6 +127,56 @@ def test_candidate_bundle_verifies_untouched_payload(tmp_path):
     assert verified.manifest.task_id == _task().task_id
 
 
+def test_candidate_bundle_records_agent_install_mode(tmp_path):
+    from scripts.lib.candidate_bundle import CandidateBundle
+
+    _payload(tmp_path)
+    (tmp_path / "reports" / "agents" / "image-creator.json").write_text(
+        json.dumps(
+            {
+                "success": True,
+                "files_created": [],
+                "identity_decision": {
+                    "mode": "dynamic",
+                    "user": "kvrocks",
+                    "group": "kvrocks",
+                    "uid": None,
+                    "gid": None,
+                },
+                "install_mode": "binary",
+            }
+        )
+    )
+
+    bundle = CandidateBundle.create(
+        tmp_path,
+        task=_task(),
+        base_sha=BASE_SHA,
+        validated_run_id="123456",
+    )
+
+    assert bundle.manifest.install_mode == "binary"
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["install_mode"] == "binary"
+
+
+def test_candidate_bundle_rejects_invalid_agent_install_mode(tmp_path):
+    from scripts.lib.candidate_bundle import CandidateBundle, CandidateBundleError
+
+    _payload(tmp_path)
+    (tmp_path / "reports" / "agents" / "image-creator.json").write_text(
+        json.dumps({"success": True, "install_mode": "source/binary"})
+    )
+
+    with pytest.raises(CandidateBundleError, match="install_mode"):
+        CandidateBundle.create(
+            tmp_path,
+            task=_task(),
+            base_sha=BASE_SHA,
+            validated_run_id="123456",
+        )
+
+
 def test_oe_upgrade_candidate_requires_only_declared_architecture(tmp_path):
     from scripts.lib.candidate_bundle import CandidateBundle
 

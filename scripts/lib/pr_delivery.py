@@ -643,11 +643,12 @@ def compose_pull_request(
     _fixer_process_lines(bundle.root, architectures=architectures)
     _hadolint_violation_count(bundle.root)
     app_path = task.mdu_path or f"{task.domain}/{task.app}"
+    install_mode = bundle.manifest.install_mode or "source"
     markers: tuple[str, ...] = ()
     if task.scenario == "oe-upgrade":
         source_oe = task.derive_from.split("/", 1)[1]
         title = render_pr_title(
-            "upgrade", task.app, task.version, task.os_version
+            "upgrade", task.app, task.version, task.os_version, install_mode=install_mode
         )
         intro = (
             f"本 PR 将 `{app_path}` 应用从 openEuler `{source_oe}` 升级到 "
@@ -669,7 +670,7 @@ def compose_pull_request(
         )
     else:
         title = render_pr_title(
-            "add", task.app, task.version, task.os_version
+            "add", task.app, task.version, task.os_version, install_mode=install_mode
         )
         intro = (
             f"本 PR 新增 `{task.app}` `{task.version}` 镜像，基于 "

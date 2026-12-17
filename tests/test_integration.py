@@ -131,8 +131,11 @@ class TestPRComposition:
         assert "nginx" in title
         assert "1.28.0" in title
         assert "24.03-lts" in title
-        assert title.startswith("【自动升级】add")
-        assert title == "【自动升级】add nginx 1.28.0 on openEuler 24.03-lts"
+        assert title.startswith("【自动升级】[kunpeng-install:source] add")
+        assert title == (
+            "【自动升级】[kunpeng-install:source] add nginx 1.28.0 "
+            "on openEuler 24.03-lts"
+        )
 
     def test_pr_body_structure(self):
         import tempfile

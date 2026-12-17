@@ -49,7 +49,7 @@ def build_title(item: dict) -> str:
         item["app"],
         item["version"],
         str(item.get("os_version") or ""),
-        prefix=f"kunpeng-install:{mode}",
+        install_mode=mode,
     )
 
 

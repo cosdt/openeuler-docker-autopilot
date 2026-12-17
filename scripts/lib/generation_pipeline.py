@@ -67,6 +67,7 @@ _REQUIRED_KEYS = {
         "success",
         "files_created",
         "identity_decision",
+        "install_mode",
     ),
     "testcase_creator": (
         "success",
@@ -1325,32 +1326,34 @@ def run_generation_pipeline(
         testcase_contract_failed = False
         for owner, payload in creator_payloads.items():
             if owner == "image_creator":
-                contract_key = "identity_decision"
-                code = "agent.identity_decision"
+                contracts = (
+                    ("identity_decision", "agent.identity_decision"),
+                    ("install_mode", "agent.install_mode"),
+                )
             else:
-                contract_key = "command_evidence"
-                code = "agent.command_evidence"
-            try:
-                validate_agent_payload(
-                    payload,
-                    required_keys=(contract_key,),
-                )
-            except RuntimeError as error:
-                if not is_agent_error(error):
-                    raise
-                if owner == "testcase_creator":
-                    testcase_contract_failed = True
-                message = str(error)
-                findings.append(
-                    {
-                        "code": code,
-                        "level": "delivery_stop",
-                        "owner": owner,
-                        "source": "agent_output_contract",
-                        "message": message,
-                    }
-                )
-                errors.append(message)
+                contracts = (("command_evidence", "agent.command_evidence"),)
+            for contract_key, code in contracts:
+                try:
+                    validate_agent_payload(
+                        payload,
+                        required_keys=(contract_key,),
+                    )
+                except RuntimeError as error:
+                    if not is_agent_error(error):
+                        raise
+                    if owner == "testcase_creator":
+                        testcase_contract_failed = True
+                    message = str(error)
+                    findings.append(
+                        {
+                            "code": code,
+                            "level": "delivery_stop",
+                            "owner": owner,
+                            "source": "agent_output_contract",
+                            "message": message,
+                        }
+                    )
+                    errors.append(message)
         if len(findings) != initial_finding_count:
             merged["delivery_allowed"] = False
             if testcase_contract_failed:

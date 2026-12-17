@@ -517,6 +517,7 @@ def _validated_contract(
 
 _COMMAND_EVIDENCE_FIELDS = ("command", "semantics")
 _IDENTITY_MODES = {"dynamic", "reuse_existing"}
+_INSTALL_MODES = {"source", "binary"}
 _LINUX_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*\$?$")
 
 
@@ -596,6 +597,15 @@ def _validate_contract(
         _validate_command_evidence(payload["command_evidence"])
     if "identity_decision" in required_keys:
         _validate_identity_decision(payload["identity_decision"])
+    if "install_mode" in required_keys:
+        mode = payload["install_mode"]
+        if (
+            not isinstance(mode, str)
+            or mode.strip().lower() not in _INSTALL_MODES
+        ):
+            raise AgentRuntimeError(
+                "Agent contract install_mode must be source or binary"
+            )
     if "status" in required_keys:
         status = payload["status"]
         if not isinstance(status, str) or status not in {

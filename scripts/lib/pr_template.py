@@ -29,16 +29,19 @@ def render_pr_title(
     version: str = "",
     os_version: str = "",
     *,
-    prefix: str = "",
+    install_mode: str = "source",
 ) -> str:
-    """统一的自动 PR 标题：``【自动升级】[<prefix> ]<action> <app> <version> on openEuler <os>``。
+    """统一的自动 PR 标题：``【自动升级】[kunpeng-install:<mode>] <action> <app> <version> on openEuler <os>``。
 
-    ``action`` 为 ``add``（新增镜像 / 新增版本登记）或 ``upgrade``（升级）。
+    ``action`` 为 ``add``（新增镜像 / 新增版本登记）或 ``upgrade``（升级）；
+    ``install_mode`` 为安装方式（默认 ``source``，场景二取 Agent 实际采用的
+    ``source`` / ``binary``）；为空时不输出 ``[kunpeng-install:...]`` 标记
+    （场景二 conda 登记/用例补齐使用）。
     """
 
     parts = ["【自动升级】"]
-    if prefix:
-        parts.append(f"[{prefix}] ")
+    if install_mode:
+        parts.append(f"[kunpeng-install:{install_mode}] ")
     parts.append(f"{action} {app}")
     if version:
         parts.append(f" {version}")

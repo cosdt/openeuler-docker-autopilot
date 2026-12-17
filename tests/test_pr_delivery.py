@@ -47,6 +47,7 @@ def _candidate(
     hadolint_output="",
     gate_delivery_allowed=True,
     task=None,
+    image_install_mode="",
 ):
     from scripts.lib.candidate_bundle import CandidateBundle
 
@@ -226,6 +227,23 @@ def _candidate(
                 sort_keys=True,
             )
         )
+    if image_install_mode:
+        (root / "reports" / "agents" / "image-creator.json").write_text(
+            json.dumps(
+                {
+                    "success": True,
+                    "files_created": [],
+                    "identity_decision": {
+                        "mode": "dynamic",
+                        "user": "kvrocks",
+                        "group": "kvrocks",
+                        "uid": None,
+                        "gid": None,
+                    },
+                    "install_mode": image_install_mode,
+                }
+            )
+        )
     return CandidateBundle.create(
         root,
         task=task,
@@ -307,7 +325,7 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
     content = compose_pull_request(bundle)
 
     assert content.title == (
-        "【自动升级】add kvrocks 2.16.0 on openEuler 24.03-lts-sp4"
+        "【自动升级】[kunpeng-install:source] add kvrocks 2.16.0 on openEuler 24.03-lts-sp4"
     )
     assert [line for line in content.body.splitlines() if line.startswith("## ")] == [
         "## 概览",
@@ -356,6 +374,20 @@ def test_pr_content_footer_links_validation_run(tmp_path):
     assert "本 PR 由场景一（新增镜像）生成" in content.body
 
 
+def test_pr_title_uses_the_image_creator_install_mode(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    bundle = _candidate(tmp_path, image_install_mode="binary")
+
+    content = compose_pull_request(bundle)
+
+    assert bundle.manifest.install_mode == "binary"
+    assert content.title == (
+        "【自动升级】[kunpeng-install:binary] add kvrocks 2.16.0 "
+        "on openEuler 24.03-lts-sp4"
+    )
+
+
 def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_path):
     from scripts.harness.compose_pr import compose_pull_request
     from scripts.lib.oe_upgrade_activity import task_marker
@@ -366,7 +398,7 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     content = compose_pull_request(bundle)
 
     assert content.title == (
-        "【自动升级】upgrade redis 8.2.1 on openEuler 26.03-lts"
+        "【自动升级】[kunpeng-install:source] upgrade redis 8.2.1 on openEuler 26.03-lts"
     )
     assert task_marker(task.task_key) in content.body
     assert "| 派生自 | `8.2.1/24.03-lts-sp4` |" in content.body
