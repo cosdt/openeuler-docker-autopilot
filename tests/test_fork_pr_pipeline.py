@@ -201,7 +201,8 @@ def test_replays_exact_validated_base_then_promotes_and_delivers(tmp_path):
     assert delivery["client"] is client
     assert delivery["promotion"].branch == events[1][1]["branch"]
     assert delivery["issue_number"] == 72
-    assert bundle.manifest.content_sha256 in delivery["body"]
+    assert "## 概览" in delivery["body"]
+    assert "Database/kvrocks" in delivery["body"]
     assert delivery["title"].startswith("[New Image] Add kvrocks")
 
 

@@ -24,7 +24,13 @@ from scripts.lib.gitcode_client import (
     GitCodeResource,
 )
 from scripts.lib.oe_upgrade_activity import task_marker
-from scripts.lib.pr_template import render_pr_body
+from scripts.lib.pr_template import (
+    SCENARIO_LABELS,
+    render_footer,
+    render_pr_body,
+    render_section,
+)
+from scripts.lib.task_spec import _os_tag
 from scripts.lib.target_contract import native_checks_pass
 
 
@@ -329,27 +335,6 @@ def _brief(value: object, *, limit: int = 300) -> str:
     return text[: limit - 3].rstrip() + "..."
 
 
-def _hadolint_lines(root: Path) -> tuple[str, ...]:
-    path = root / "reports" / "hadolint.txt"
-    if not path.is_file():
-        raise PRDeliveryError("Hadolint evidence is required")
-    output = path.read_text(errors="replace", encoding="utf-8")
-    finding_lines = [
-        line.strip()
-        for line in output.splitlines()
-        if re.search(r"\b(?:DL|SC)[0-9]{4}\b", line)
-    ]
-    if not finding_lines:
-        return ("- Hadolint：无提示（`0` 条）。",)
-    lines = [f"- Hadolint：`{len(finding_lines)}` 条提示（advisory）。"]
-    lines.extend(f"  - `{_brief(line)}`" for line in finding_lines[:3])
-    if len(finding_lines) > 3:
-        lines.append(
-            f"  - 其余 {len(finding_lines) - 3} 条提示保留在候选产物中。"
-        )
-    return tuple(lines)
-
-
 def _hadolint_violation_count(root: Path) -> int:
     path = root / "reports" / "hadolint.txt"
     if not path.is_file():
@@ -611,6 +596,7 @@ def compose_pull_request(
     bundle: CandidateBundle,
     *,
     issue_number: int | None = None,
+    run_url: str = "",
 ) -> PullRequestContent:
     task = bundle.task
     architectures = (
@@ -619,9 +605,8 @@ def compose_pull_request(
         else ("x86_64", "aarch64")
     )
     changes = _patch_changes(bundle)
-    rows = []
-    build_success: dict[str, bool] = {}
-    test_pass_rates: dict[str, float] = {}
+    rows: list[tuple[str, str, str, str, str]] = []
+    image_tag = f"{task.version}-{_os_tag(task.os_version)}"
     for architecture in architectures:
         report = _load_json(
             bundle.root / "reports" / f"{architecture}.json",
@@ -634,72 +619,47 @@ def compose_pull_request(
             checks, oe_upgrade=task.scenario == "oe-upgrade"
         ):
             raise PRDeliveryError(f"{architecture} checks are incomplete")
-        confidence_architecture = (
-            "amd64" if architecture == "x86_64" else "arm64"
-        )
-        build_success[confidence_architecture] = True
-        test_pass_rates[confidence_architecture] = junit_pass_rate(
+        junit_pass_rate(
             bundle.root / "reports" / f"{architecture}.junit.xml",
             architecture,
         )
         rows.append(
-            "| "
-            + " | ".join(
-                (
-                    architecture,
-                    str(report.get("platform", "")),
-                    str(report.get("image_id", "")),
-                    f"{report.get('duration_seconds', '')}s",
-                    ", ".join(sorted(checks)),
-                )
+            (
+                architecture,
+                str(report.get("platform", "")),
+                image_tag,
+                f"{report.get('duration_seconds', '')}s",
+                ", ".join(sorted(checks)),
             )
-            + " |"
         )
     gates = _load_json(bundle.root / "reports" / "gates.json", "target gates")
     if gates.get("status") != "passed":
         raise PRDeliveryError("deterministic target gates did not pass")
     if gates.get("delivery_allowed") is not True:
         raise PRDeliveryError("deterministic delivery contract did not pass")
-    testcase_review = _qa_review_lines(
-        bundle.root,
-        "testcase-qa",
-        "测试用例",
-    )
-    fixer_process = _fixer_process_lines(
-        bundle.root, architectures=architectures
-    )
-    hadolint_lines = _hadolint_lines(bundle.root)
-    hadolint_violations = _hadolint_violation_count(bundle.root)
-    effective_build = {
-        "amd64": build_success.get("amd64", True),
-        "arm64": build_success.get("arm64", True),
-    }
-    effective_tests = {
-        "amd64": test_pass_rates.get("amd64", 1.0),
-        "arm64": test_pass_rates.get("arm64", 1.0),
-    }
-    confidence = calculate_confidence(
-        effective_build,
-        effective_tests,
-        hadolint_violations,
-        True,
-    )
+    # QA / 原生 Fixer / Hadolint 证据仍做完整性校验，但 PR 正文只给摘要，不再展开内部过程。
+    _qa_review_lines(bundle.root, "testcase-qa", "测试用例")
+    _fixer_process_lines(bundle.root, architectures=architectures)
+    _hadolint_violation_count(bundle.root)
+    app_path = task.mdu_path or f"{task.domain}/{task.app}"
+    markers: tuple[str, ...] = ()
     if task.scenario == "oe-upgrade":
+        source_oe = task.derive_from.split("/", 1)[1]
         title = (
             f"[oe-upgrade] {task.mdu_path} {task.version} "
             f"for openEuler {task.os_version}"
         )
-        summary = (
-            f"将 `{task.mdu_path}` 应用从 openEuler "
-            f"`{task.derive_from.split('/', 1)[1]}` 升级到 "
+        intro = (
+            f"本 PR 将 `{app_path}` 应用从 openEuler `{source_oe}` 升级到 "
             f"`{task.os_version}`（应用版本 `{task.version}`）。"
         )
-        origin_lines = (
-            task_marker(task.task_key or ""),
-            f"- 派生自 `{task.derive_from}`。",
-            "- 声明架构："
-            + "、".join(f"`{value}`" for value in architectures)
-            + "。",
+        scenario_label = SCENARIO_LABELS["oe-upgrade"]
+        oe_cell = f"`{source_oe}` → `{task.os_version}`"
+        origin_row = ("派生自", f"`{task.derive_from}`")
+        markers = (task_marker(task.task_key or ""),)
+        scenario_note = (
+            "本 PR 由场景三（openEuler 版本升级）生成；"
+            "已声明架构的原生构建 + 功能测试已在自托管 Runner 上通过。"
         )
         prompt_context = (
             f"场景三 openEuler 版本升级 TaskSpec（app={task.app}, "
@@ -712,12 +672,21 @@ def compose_pull_request(
             f"[New Image] Add {task.app} {task.version} "
             f"for openEuler {task.os_version}"
         )
-        summary = (
-            f"新增 `{task.app}` `{task.version}` 镜像，基于 "
-            f"[上游源码固定地址]({task.source_url}) 构建，目标 openEuler "
-            f"版本为 `{task.os_version}`。"
+        intro = (
+            f"本 PR 新增 `{task.app}` `{task.version}` 镜像，基于 "
+            f"[上游源码固定地址]({task.source_url}) 构建，目标 openEuler 版本为 "
+            f"`{task.os_version}`。"
         )
-        origin_lines = ()
+        scenario_label = SCENARIO_LABELS["new-image"]
+        oe_cell = f"`{task.os_version}`"
+        origin_row = (
+            "上游源码",
+            f"[上游源码固定地址]({task.source_url})",
+        )
+        scenario_note = (
+            "本 PR 由场景一（新增镜像）生成；"
+            "双架构原生构建 + 功能测试已在自托管 Runner 上通过。"
+        )
         prompt_context = (
             f"场景一新增镜像 TaskSpec（app={task.app}, version={task.version}, "
             f"os_version={task.os_version}, domain={task.domain}, "
@@ -730,70 +699,43 @@ def compose_pull_request(
         "Deleted": "删除",
         "Renamed": "重命名",
     }
-    body = "\n".join(
+    overview_rows = [
+        ("场景", scenario_label),
+        ("应用", f"`{app_path}`"),
+        ("版本", f"`{task.version}`"),
+        ("openEuler", oe_cell),
+        ("目标目录", f"`{app_path}/{task.version}/{task.os_version}/`"),
+        origin_row,
         (
-            "## 摘要",
-            "",
-            summary,
-            "",
-            *origin_lines,
-            f"- 已验证运行：`{bundle.manifest.validated_run_id}`。",
-            f"- 候选包 SHA256：`{bundle.manifest.content_sha256}`。",
-            "",
-            "## 变更",
-            "",
-            "| 状态 | 文件 |",
-            "|---|---|",
-            *(
-                f"| {change_status_cn.get(status, status)} | `{path}` |"
-                for status, path in changes
-            ),
-            "",
-            "## 对抗性审查",
-            "",
-            *testcase_review,
-            *fixer_process,
-            "## 仓库校验",
-            "",
-            "| 架构 | 平台 | 镜像 ID | 耗时 | 通过的检查 |",
-            "|---|---|---|---:|---|",
-            *rows,
-            "",
-            f"- 由已验证运行 `{bundle.manifest.validated_run_id}` 晋级。",
-            "- 确定性目标契约："
-            + (
-                "通过"
-                if gates.get("status") == "passed"
-                else str(gates.get("status"))
-            ),
-            *hadolint_lines,
-            "",
-            "### 置信度评分",
-            "",
-            f"- 评分：`{confidence['score']}`（`{confidence['level']}`）。",
-            "- 评分依据：所有声明的原生构建均通过；所有必需的运行时测试集均通过；"
-            f"Hadolint 提示：`{hadolint_violations}` 条；最终元数据契约通过。",
-            f"- 目标基准 SHA：`{bundle.manifest.base_sha}`。",
-            f"- 任务 ID：`{bundle.manifest.task_id}`。",
-            "- 目标证据：`version_info.json`、"
-            + "、".join(f"`{value}.junit.xml`" for value in architectures)
-            + "。",
-            "- 生产候选证据：`reports/results.json`。",
-            "- 候选包完整性：交付前已验证。",
-            "",
-            "## 检查清单",
-            "",
-            "- [x] 版本与上游源码已固定",
-            "- [x] 变更文件限定在任务范围内",
-            *(
-                f"- [x] {architecture} 原生验证通过"
-                for architecture in architectures
-            ),
-            "- [x] 已保留对抗性审查记录",
-            "- [x] 已记录原生 Fixer 过程",
-            "- [x] 交付前已验证候选包完整性",
-        )
-    )
+            "声明架构",
+            "、".join(f"`{value}`" for value in architectures),
+        ),
+    ]
+    change_rows = [
+        (change_status_cn.get(status, status), f"`{path}`")
+        for status, path in changes
+    ]
+    sections = [
+        intro,
+        "",
+        *(
+            [*markers, ""]
+            if markers
+            else []
+        ),
+        render_section("概览", ("项目", "内容"), overview_rows),
+        "",
+        render_section("变更", ("状态", "文件"), change_rows),
+        "",
+        render_section(
+            "验证",
+            ("架构", "平台", "Tag", "耗时", "通过的检查"),
+            rows,
+        ),
+        "",
+        render_footer((scenario_note,), run_url),
+    ]
+    body = "\n".join(sections)
     return PullRequestContent(
         title=title,
         body=render_pr_body(
@@ -905,6 +847,19 @@ def deliver_promoted_candidate(
         raise
 
 
+def _github_run_url(run_id: str) -> str:
+    """由环境里的仓库信息拼出 GitHub Actions 运行链接；缺信息时返回空串。"""
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    value = str(run_id or "").strip()
+    if not repository or not value.isdigit():
+        return ""
+    server = (
+        os.environ.get("GITHUB_SERVER_URL", "https://github.com").strip()
+        or "https://github.com"
+    )
+    return f"{server}/{repository}/actions/runs/{value}"
+
+
 def deliver_validated_candidate(
     *,
     candidate_dir: Path,
@@ -975,7 +930,11 @@ def deliver_validated_candidate(
         workspace=workspace,
         branch=delivery_branch,
     )
-    content = compose_pull_request(bundle, issue_number=source_issue_number)
+    content = compose_pull_request(
+        bundle,
+        issue_number=source_issue_number,
+        run_url=_github_run_url(bundle.manifest.validated_run_id),
+    )
     client = client_factory(token=token)
     return deliver(
         repo=workspace.path,

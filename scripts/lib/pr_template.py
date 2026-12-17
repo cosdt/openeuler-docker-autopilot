@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 AI_PLATFORM = "openeuler-docker-autopilot / OpenCode"
 AI_MODEL = "deepseek-v4.1-flash"
@@ -10,6 +11,56 @@ AI_COAUTHOR_TRAILER = f"Co-Authored-By: {AI_MODEL}"
 AI_POLICY_LINK = (
     "https://www.openeuler.org/zh/community/ai-coding-assistants/"
 )
+
+# 三个场景的结果 PR 共用同一套表格版式，标题文案集中在这里维护。
+SCENARIO_LABELS = {
+    "new-image": "① 新增镜像",
+    "upgrade": "② 应用自动升级",
+    "audit": "② 应用审计修复",
+    "conda-register": "② conda 版本登记",
+    "conda-cases": "② conda 用例补齐",
+    "oe-upgrade": "③ openEuler 版本升级",
+}
+
+
+def render_table(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[object]],
+) -> str:
+    """渲染 Markdown 表格；单元格内的换行和竖线会被转义/压平。"""
+
+    def cell(value: object) -> str:
+        text = " ".join(str(value if value is not None else "").split())
+        return text.replace("|", "\\|")
+
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    lines.extend(
+        "| " + " | ".join(cell(value) for value in row) + " |"
+        for row in rows
+    )
+    return "\n".join(lines)
+
+
+def render_section(
+    title: str,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[object]],
+) -> str:
+    """带二级标题的表格小节（``## 概览`` / ``## 变更`` / ``## 验证`` 等）。"""
+    return f"## {title}\n\n{render_table(headers, rows)}"
+
+
+def render_footer(lines: Sequence[str], run_url: str = "") -> str:
+    """统一的场景说明 + 运行记录链接引用块。"""
+    parts = [f"> {line}" for line in (str(item).strip() for item in lines) if line]
+    if run_url:
+        parts.append(
+            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})"
+        )
+    return "\n\n".join(parts)
 
 
 def with_ai_coauthor(message: str) -> str:
@@ -41,12 +92,12 @@ def render_pr_body(
         "",
         f"参考：openEuler社区[《生成式AI工具使用与开源贡献政策》]({AI_POLICY_LINK})",
         "",
-        "### PR功能描述 / 为什么需要这个合入**:  ",
+        "### PR功能描述:  ",
         "",
         description.strip(),
         "",
         "### 该PR关联的issue   ",
-        ": " + linked,
+        linked,
         "",
     ]
     return "\n".join(lines)

@@ -707,6 +707,11 @@ class UpgradePrBodyTest(unittest.TestCase):
         self.assertIn("本 PR 由场景二（应用自动升级）生成", body)
         self.assertIn("流水线运行记录", body)
         self.assertIn(run_url, body)
+        # 统一表格版式
+        self.assertIn("## 概览", body)
+        self.assertIn("| 场景 | ② 应用自动升级 |", body)
+        self.assertIn("## 变更", body)
+        self.assertIn("| 检查项 | 结果 |", body)
 
     def test_body_without_run_url_has_no_run_link(self) -> None:
         from scripts.harness import upgrade_open_pr

@@ -310,38 +310,50 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
         "[New Image] Add kvrocks 2.16.0 for openEuler 24.03-lts-sp4"
     )
     assert [line for line in content.body.splitlines() if line.startswith("## ")] == [
-        "## 摘要",
+        "## 概览",
         "## 变更",
-        "## 对抗性审查",
-        "## 修复过程",
-        "## 仓库校验",
-        "## 检查清单",
+        "## 验证",
     ]
+    assert "| 场景 | ① 新增镜像 |" in content.body
+    assert "| 应用 | `Database/kvrocks` |" in content.body
+    assert "| 版本 | `2.16.0` |" in content.body
+    assert "| openEuler | `24.03-lts-sp4` |" in content.body
+    assert "| 目标目录 | `Database/kvrocks/2.16.0/24.03-lts-sp4/` |" in content.body
+    assert "已验证运行" not in content.body
+    assert "候选包 SHA256" not in content.body
+    assert "## 结论" not in content.body
+    assert "| 架构 | 平台 | Tag | 耗时 | 通过的检查 |" in content.body
+    assert "| 场景 | ① 新增镜像 |" in content.body
     assert "| 修改 | `Database/image-list.yml` |" in content.body
     assert (
         "| 新增 | "
         "`Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile` |"
     ) in content.body
-    assert "x86_64" in content.body
-    assert "aarch64" in content.body
-    assert "runtime_test" in content.body
-    assert bundle.manifest.content_sha256 in content.body
-    assert "已验证运行：`123456`" in content.body
-    assert "最终结果：通过（共 1 轮）。" in content.body
-    assert "### Image review" not in content.body
     assert (
-        "目标证据：`version_info.json`、`x86_64.junit.xml`、"
-        "`aarch64.junit.xml`" in content.body
-    )
-    assert "生产候选证据：`reports/results.json`" in content.body
+        "| x86_64 | linux/amd64 | 2.16.0-oe2403sp4 | 12s |"
+    ) in content.body
+    assert (
+        "| aarch64 | linux/arm64 | 2.16.0-oe2403sp4 | 12s |"
+    ) in content.body
+    assert "native_build, runtime_test" in content.body
+    assert "对抗性审查" not in content.body
+    assert "检查清单" not in content.body
+    assert "Image review" not in content.body
     assert "https://github.com/apache/kvrocks/tree/v2.16.0" in content.body
-    assert "### 置信度评分" in content.body
-    assert "`1.0`（`auto-merge`）" in content.body
     assert "Apache Kvrocks" not in content.body
     assert "Redis-protocol" not in content.body
-    assert "`Database/image-list.yml`" not in content.body.split(
-        "## 仓库校验", 1
-    )[1]
+    assert "流水线运行记录" not in content.body
+
+
+def test_pr_content_footer_links_validation_run(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    run_url = "https://github.com/example/repo/actions/runs/123456"
+    content = compose_pull_request(_candidate(tmp_path), run_url=run_url)
+
+    assert "流水线运行记录" in content.body
+    assert run_url in content.body
+    assert "本 PR 由场景一（新增镜像）生成" in content.body
 
 
 def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_path):
@@ -357,69 +369,47 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
         "[oe-upgrade] Database/redis 8.2.1 for openEuler 26.03-lts"
     )
     assert task_marker(task.task_key) in content.body
-    assert "派生自 `8.2.1/24.03-lts-sp4`。" in content.body
+    assert "| 派生自 | `8.2.1/24.03-lts-sp4` |" in content.body
+    assert "| openEuler | `24.03-lts-sp4` → `26.03-lts` |" in content.body
+    assert "| 声明架构 | `x86_64` |" in content.body
+    assert "| 场景 | ③ openEuler 版本升级 |" in content.body
+    assert "| 应用 | `Database/redis` |" in content.body
     assert "x86_64" in content.body
     assert "aarch64" not in content.body
     assert "os_identity" in content.body
+    assert "| x86_64 | linux/amd64 | 8.2.1-oe2603lts | 12s |" in content.body
+    assert "## 结论" not in content.body
+    assert "已验证运行" not in content.body
+    assert "候选包 SHA256" not in content.body
 
 
-def test_pr_content_records_native_fixer_process(tmp_path):
+def test_pr_content_hides_internal_fixer_details(tmp_path):
     from scripts.harness.compose_pr import compose_pull_request
 
     bundle = _candidate(tmp_path, native_fixer=True)
 
     content = compose_pull_request(bundle)
 
-    assert "## 修复过程" in content.body
-    assert "- 原生 Fixer 调用次数：`1`。" in content.body
-    assert (
-        "- 第 1 轮，第 1 次尝试：`fixed` — "
-        "Adjusted the build flags for both architectures."
-    ) in content.body
-    assert (
-        "  - 触发原因：`native_validation_failure`；失败架构："
-        "`x86_64`, `aarch64`。"
-    ) in content.body
-    assert (
-        "  - 变更："
-        "`Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile` — "
-        "Disabled unavailable static libstdc++ linkage."
-    ) in content.body
-    assert (
-        "- 最终结果：修复后的候选已通过 `x86_64`、`aarch64` "
-        "封存原生验证。"
-    ) in content.body
+    assert "## 修复过程" not in content.body
+    assert "Adjusted the build flags for both architectures." not in content.body
+    assert "无需原生修复" not in content.body
+    assert "## 概览" in content.body
+    assert "已验证运行" not in content.body
+    assert "候选包 SHA256" not in content.body
 
 
-def test_pr_content_records_when_native_fixer_was_not_needed(tmp_path):
-    from scripts.harness.compose_pr import compose_pull_request
-
-    content = compose_pull_request(_candidate(tmp_path))
-
-    assert "## 修复过程" in content.body
-    assert "- 原生 Fixer 调用次数：`0`。" in content.body
-    assert "- 无需原生修复。" in content.body
-
-
-def test_pr_content_summarizes_qa_rounds_and_findings(tmp_path):
+def test_pr_content_hides_internal_qa_review_details(tmp_path):
     from scripts.harness.compose_pr import compose_pull_request
 
     bundle = _candidate(tmp_path, testcase_repaired=True)
 
     content = compose_pull_request(bundle)
 
-    assert "### 测试用例审查" in content.body
-    assert "最终结果：通过（共 2 轮）。" in content.body
-    assert "第 1 轮：需修复" in content.body
-    assert "The version check can produce a false positive." in content.body
-    assert (
-        "`major` — `Database/kvrocks/tests/test.sh`: "
-        "Version assertion is too weak."
-    ) in content.body
-    assert "第 2 轮：通过" in content.body
-    assert "The repaired tests now verify the exact application version." in (
-        content.body
-    )
+    assert "### 测试用例审查" not in content.body
+    assert "Version assertion is too weak." not in content.body
+    assert "第 1 轮：需修复" not in content.body
+    assert "## 概览" in content.body
+    assert "## 结论" not in content.body
 
 
 def test_pr_content_reports_hadolint_findings_as_advisory(tmp_path):
@@ -436,11 +426,11 @@ def test_pr_content_reports_hadolint_findings_as_advisory(tmp_path):
 
     content = compose_pull_request(bundle)
 
-    assert "Hadolint：`3` 条提示（advisory）。" in content.body
-    assert "DL3041" in content.body
-    assert "DL3002" in content.body
-    assert "SC2086" in content.body
-    assert "`0.94`（`auto-merge`）" in content.body
+    assert "Hadolint" not in content.body
+    assert "`0.94`" not in content.body
+    assert "DL3041" not in content.body
+    assert "DL3002" not in content.body
+    assert "SC2086" not in content.body
 
 
 def test_pr_content_does_not_require_image_qa_evidence(tmp_path):
@@ -454,8 +444,9 @@ def test_pr_content_does_not_require_image_qa_evidence(tmp_path):
 
     content = compose_pull_request(bundle)
 
-    assert "### Image review" not in content.body
-    assert "### 测试用例审查" in content.body
+    assert "Image review" not in content.body
+    assert "测试用例审查" not in content.body
+    assert "## 概览" in content.body
 
 
 def test_pr_content_rejects_missing_testcase_qa_evidence(tmp_path):
@@ -512,11 +503,13 @@ def test_pr_content_accepts_normalized_non_actionable_qa_warning(tmp_path):
 
     content = compose_pull_request(bundle)
 
-    assert "最终结果：通过（共 1 轮）。" in content.body
-    assert "QA status was invalid." in content.body
+    assert "## 概览" in content.body
+    assert "## 结论" not in content.body
+    assert "QA status was invalid." not in content.body
+    assert "测试用例审查" not in content.body
 
 
-def test_pr_content_discloses_partial_qa_snapshot(tmp_path):
+def test_pr_content_hides_partial_qa_snapshot_details(tmp_path):
     from scripts.harness.compose_pr import compose_pull_request
 
     bundle = _candidate(tmp_path)
@@ -537,8 +530,9 @@ def test_pr_content_discloses_partial_qa_snapshot(tmp_path):
 
     content = compose_pull_request(bundle)
 
-    assert "审查输入：`compacted`（部分）。" in content.body
-    assert "Dockerfile" in content.body
+    assert "compacted" not in content.body
+    assert "审查输入" not in content.body
+    assert "## 概览" in content.body
 
 
 def test_pr_content_rejects_noncanonical_native_check_set(tmp_path):
@@ -588,9 +582,9 @@ def test_pr_content_records_non_blocking_qa_disagreement(tmp_path):
     content = compose_pull_request(bundle)
 
     assert "### Image review" not in content.body
-    assert "### 测试用例审查" in content.body
-    assert "最终结果：需修复（共 2 轮）。" in content.body
-    assert "`major` — coverage gap" in content.body
+    assert "### 测试用例审查" not in content.body
+    assert "coverage gap" not in content.body
+    assert "## 概览" in content.body
 
 
 def test_delivery_pushes_then_creates_cross_repository_pr(tmp_path):

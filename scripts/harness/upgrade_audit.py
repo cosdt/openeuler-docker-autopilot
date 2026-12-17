@@ -58,7 +58,13 @@ from scripts.lib.ci_gitcode_api import (  # noqa: E402
     find_any_pr_by_head_branch,
     link_pull_request_issue,
 )
-from scripts.lib.pr_template import render_pr_body, with_ai_coauthor  # noqa: E402
+from scripts.lib.pr_template import (  # noqa: E402
+    SCENARIO_LABELS,
+    render_footer,
+    render_pr_body,
+    render_section,
+    with_ai_coauthor,
+)
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
     log_stage,
@@ -902,45 +908,76 @@ def build_fix_pr_body(
     run_url: str = "",
     issue_number: int | None = None,
 ) -> str:
-    lines = [
-        f"本 PR 修复 **{context['app']} {context['version']}** 的审计问题，"
-        f"并同步 `meta.yml`、`README.md` 与 `doc/image-info.yml` 的版本登记"
-        f"（openEuler `{context['os_version']}`）。",
-        "",
-        "## 审计结论",
-        "",
-        f"- AI verdict：`{audit_payload.get('verdict')}`",
-        f"- 摘要：{audit_payload.get('summary')}",
-        "",
+    app = str(context.get("app", ""))
+    version = str(context.get("version", ""))
+    os_version = str(context.get("os_version", ""))
+    domain = str(context.get("domain", "") or "")
+    app_path = f"{domain}/{app}" if domain else app
+    overview_rows = [
+        ("场景", SCENARIO_LABELS["audit"]),
+        ("应用", f"`{app_path}`"),
+        ("版本", f"`{version}`"),
+        ("openEuler", f"`{os_version}`"),
+        (
+            "AI 审计结论",
+            f"`{audit_payload.get('verdict')}`：{audit_payload.get('summary')}",
+        ),
     ]
+    conclusion_rows: list[tuple[str, str]] = []
     for issue in audit_payload.get("dockerfile_issues") or []:
-        lines.append(
-            f"- **{issue.get('severity', 'unknown')}** {issue.get('message', '')}"
+        conclusion_rows.append(
+            (
+                f"`{issue.get('severity', 'unknown')}`",
+                str(issue.get("message", "")),
+            )
         )
     for finding in findings:
-        lines.append(
-            f"- **{finding['severity']}** `{finding['code']}`：{finding['message']}"
+        conclusion_rows.append(
+            (
+                f"`{finding['severity']}` `{finding['code']}`",
+                str(finding["message"]),
+            )
         )
-    lines += ["", "## 变更", ""]
-    for change in fix_payload.get("changes") or []:
-        lines.append(f"- {change}")
-    if context["test_scripts"]:
-        lines += ["", "## 测试脚本依据", ""]
-        for script in context["test_scripts"]:
-            lines.append(f"- `{script['path']}`")
-        commands = _test_commands(context["test_scripts"])
-        if commands:
-            lines.append(f"- 测试实际使用命令：`{commands}`")
-    lines += [
+    if not conclusion_rows:
+        conclusion_rows.append(("-", "未发现额外问题"))
+    change_rows = [
+        (str(index), str(change))
+        for index, change in enumerate(fix_payload.get("changes") or [], 1)
+    ] or [("-", "无变更说明")]
+    sections = [
+        f"本 PR 修复 **{app} {version}** 的审计问题，"
+        f"并同步 `meta.yml`、`README.md` 与 `doc/image-info.yml` 的版本登记"
+        f"（openEuler `{os_version}`）。",
         "",
-        "> 本 PR 由场景二审计链路生成；`doc/image-info.yml` 的 usage "
-        "与功能测试脚本保持一致，Dockerfile 依据看板 tag/commit 与上游源码修复。",
+        render_section("概览", ("项目", "内容"), overview_rows),
+        "",
+        render_section("审计结论", ("级别/规则", "说明"), conclusion_rows),
+        "",
+        render_section("变更", ("序号", "变更"), change_rows),
     ]
-    if run_url:
-        lines += [
-            "",
-            f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})",
+    if context["test_scripts"]:
+        commands = _test_commands(context["test_scripts"])
+        test_rows = [
+            (
+                f"`{script['path']}`",
+                f"`{commands}`" if commands else "-",
+            )
+            for script in context["test_scripts"]
         ]
+        sections += [
+            "",
+            render_section("测试脚本依据", ("文件", "测试实际使用命令"), test_rows),
+        ]
+    sections += [
+        "",
+        render_footer(
+            [
+                "本 PR 由场景二审计链路生成；`doc/image-info.yml` 的 usage "
+                "与功能测试脚本保持一致，Dockerfile 依据看板 tag/commit 与上游源码修复。"
+            ],
+            run_url,
+        ),
+    ]
     prompt_context = (
         f"场景二 Dockerfile 审计与修复（app={context.get('app')}, "
         f"version={context.get('version')}, "
@@ -949,7 +986,7 @@ def build_fix_pr_body(
         "由 Upgrade Auditor/Fixer 修复并验证。"
     )
     return render_pr_body(
-        "\n".join(lines),
+        "\n".join(sections),
         prompt_context=prompt_context,
         issue_number=issue_number,
     )

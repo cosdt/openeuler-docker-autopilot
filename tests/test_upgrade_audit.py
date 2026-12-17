@@ -483,6 +483,9 @@ class FixValidationTest(unittest.TestCase):
         self.assertIn("srun", body)
         self.assertNotIn("上游证据", body)
         self.assertIn("流水线运行记录", body)
+        self.assertIn("## 概览", body)
+        self.assertIn("| 场景 | ② 应用审计修复 |", body)
+        self.assertIn("| 级别/规则 | 说明 |", body)
         self.assertIn(
             "https://github.com/example/autopilot/actions/runs/1", body
         )
