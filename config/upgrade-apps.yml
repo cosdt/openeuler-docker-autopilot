@@ -240,6 +240,11 @@ apps:
 - name: fcgi
   conda:
     package: fcgi2
+  create:
+    app: fcgi
+    domain: Others
+  version: 2.4.9
+  source_url: https://github.com/FastCGI-Archives/fcgi2
 - name: FFTW
   conda:
     package: fftw
