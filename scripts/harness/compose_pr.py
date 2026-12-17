@@ -267,15 +267,25 @@ def compose_pr_title(scenario: str) -> str:
     os_version = os.environ.get("OS_VERSION", "")
 
     if scenario == "new-image":
-        title = render_pr_title("add", app_name, app_version, os_version)
+        title = render_pr_title(
+            "add", app_name, app_version, os_version, install_mode="source"
+        )
     elif scenario == "version-update":
-        title = render_pr_title("upgrade", app_name, app_version, os_version)
+        title = render_pr_title(
+            "upgrade", app_name, app_version, os_version, install_mode="source"
+        )
     elif scenario == "oe-upgrade":
         title = render_pr_title(
-            "upgrade", app_name or "all images", app_version, os_version
+            "upgrade",
+            app_name or "all images",
+            app_version,
+            os_version,
+            install_mode="source",
         )
     else:
-        title = render_pr_title("add", app_name, app_version, os_version)
+        title = render_pr_title(
+            "add", app_name, app_version, os_version, install_mode="source"
+        )
 
     Path("/tmp/pr-title").write_text(title, encoding="utf-8")
     return title

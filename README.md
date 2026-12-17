@@ -520,7 +520,7 @@ plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支
 
 - **Dockerfile 生成**（[`upgrade_apply.py`](scripts/harness/upgrade_apply.py)）：把旧版本 Dockerfile、目标版本、上游地址与 Issue 提供的证据包（`support_level`、`check_id`、`test_depth`、`ci_workflows`、`install_candidates` 等）一起注入升级 Agent，参考上游源码重新生成完整 Dockerfile；**不做版本串机械替换**，生成结果缺目标版本号或 `FROM` 即失败。
 - **安装方式**（`install_candidates`）：候选安装方式，供 Dockerfile 生成参考；最终采用 `binary` 还是 `source` 由 Agent 根据该版本实际可用的产物和最终 Dockerfile 决定。选择只作用于 Dockerfile，不改测试脚本与元数据。
-- **PR 元数据**：PR 标题统一为 `【自动升级】add|upgrade <app> <version> on openEuler <os>`（场景二升级/审计修复保留 `[kunpeng-install:<source|binary>]` 标记，放在 `【自动升级】` 之后），`add` 用于场景一新增镜像与 conda 版本登记，`upgrade` 用于应用升级、审计修复与场景三 openEuler 升级；commit message 为 `feat: upgrade <app> to <version>`，含软件与版本。
+- **PR 元数据**：PR 标题统一为 `【自动升级】[kunpeng-install:<source|binary>] add|upgrade <app> <version> on openEuler <os>`，标记放在 `【自动升级】` 之后；场景二升级/审计修复取 Agent 根据最终 Dockerfile 返回的 `install_mode`，场景一新增镜像、conda 登记/用例补齐与场景三 openEuler 升级默认 `source`。`add` 用于场景一新增镜像与 conda 版本登记，`upgrade` 用于应用升级、审计修复与场景三 openEuler 升级；commit message 为 `feat: upgrade <app> to <version>`，含软件与版本。
 - **双架构容器重放**：首次升级时，生成阶段先在 x86_64 容器里把候选 Dockerfile 逐条跑通，随后在 arm64 Runner 上用同一份文件再做一次完整重放（[`upgrade_repair.py --mode replay`](scripts/harness/upgrade_repair.py)）；只修架构相关问题，没有差异时不产生空提交。repair 模式只修一轮，修复本身已在 x64 prepare 里做过容器重放，不再重复 arm64 重放。
 - **确定性落盘**（[`version_upgrade.py`](scripts/lib/version_upgrade.py)）：把该应用最新的 `{old_version}/{os}/` 复制为 `{new_version}/{os}/`，写入 AI 生成的 Dockerfile，更新应用根目录 `README.md` / `doc/image-info.yml` 的版本号，并向 `meta.yml` 追加 `{new_version}-{oe_tag}` 条目。失败时清理半成品目录。
 

@@ -1111,7 +1111,7 @@ def open_fix_pr(
             str(context["app"]),
             str(context["version"]),
             str(context.get("os_version") or ""),
-            prefix=f"kunpeng-install:{install_mode}",
+            install_mode=install_mode,
         ),
         build_fix_pr_body(
             context,

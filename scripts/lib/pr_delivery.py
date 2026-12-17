@@ -647,7 +647,7 @@ def compose_pull_request(
     if task.scenario == "oe-upgrade":
         source_oe = task.derive_from.split("/", 1)[1]
         title = render_pr_title(
-            "upgrade", task.app, task.version, task.os_version
+            "upgrade", task.app, task.version, task.os_version, install_mode="source"
         )
         intro = (
             f"本 PR 将 `{app_path}` 应用从 openEuler `{source_oe}` 升级到 "
@@ -669,7 +669,7 @@ def compose_pull_request(
         )
     else:
         title = render_pr_title(
-            "add", task.app, task.version, task.os_version
+            "add", task.app, task.version, task.os_version, install_mode="source"
         )
         intro = (
             f"本 PR 新增 `{task.app}` `{task.version}` 镜像，基于 "

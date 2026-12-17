@@ -318,7 +318,7 @@ class WritePrTest(unittest.TestCase):
         self.assertEqual(self._case_names(), ["installed-version", "package-integrity"])
         self.assertEqual(
             self.create.call_args.args[3],
-            "【自动升级】add demo 1.5.4 on openEuler 24.03-LTS-SP4",
+            "【自动升级】[kunpeng-install:source] add demo 1.5.4 on openEuler 24.03-LTS-SP4",
         )
         body = self.create.call_args.args[4]
         self.assertIn("`conda-forge` 渠道确认", body)
@@ -387,7 +387,7 @@ class WritePrTest(unittest.TestCase):
         title = self.create.call_args.args[3]
         self.assertEqual(
             title,
-            "【自动升级】add demo test cases on openEuler 24.03-LTS-SP4",
+            "【自动升级】[kunpeng-install:source] add demo test cases on openEuler 24.03-LTS-SP4",
         )
         body = self.create.call_args.args[4]
         self.assertIn("本次未登记版本", body)
@@ -438,7 +438,7 @@ class WritePrTest(unittest.TestCase):
         self.assertTrue(self.cases_path.is_file())
         self.assertEqual(
             self.create.call_args.args[3],
-            "【自动升级】add demo test cases on openEuler 24.03-LTS-SP4",
+            "【自动升级】[kunpeng-install:source] add demo test cases on openEuler 24.03-LTS-SP4",
         )
 
     def test_cases_only_leaves_supported_versions_untouched(self) -> None:
