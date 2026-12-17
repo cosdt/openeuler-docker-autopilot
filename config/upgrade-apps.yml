@@ -2447,3 +2447,8 @@ apps:
     app: openzl
     domain: Others
   source_url: https://github.com/meta/openzl
+- name: pypdf
+  docker:
+    app: pypdf
+    domain: Others
+  source_url: https://github.com/py-pdf/pypdf
