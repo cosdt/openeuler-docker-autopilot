@@ -38,6 +38,9 @@ _TASK_ISSUE_TYPE = "任务"
 ACCEPTED_COMMENT_MARKER = "<!-- oe-autopilot:accepted -->"
 REJECTED_COMMENT_MARKER = "<!-- oe-autopilot:rejected -->"
 RESULT_COMMENT_MARKER = "<!-- oe-autopilot:result -->"
+SKIPPED_COMMENT_MARKER = "<!-- oe-autopilot:skipped -->"
+# 这些软件的升级/新增 Issue 不进入自动流水线，发现后直接评论并关闭 Issue。
+SKIPPED_ISSUE_APPS = frozenset({"chromium"})
 @dataclass(frozen=True)
 class UpgradeRequest:
     """Scenario-two request parsed from one 【自动升级需求】 Issue."""
@@ -486,6 +489,52 @@ def upgrade_workflow_inputs(
     return inputs
 
 
+def _issue_app(scenario: str, payload: Any) -> str:
+    """提取 Issue 对应的应用名；openEuler 版本升级任务没有单一应用。"""
+
+    if scenario not in {SCENARIO_NEW_IMAGE, SCENARIO_UPGRADE}:
+        return ""
+    raw = getattr(payload, "app", None)
+    if raw is None and isinstance(payload, Mapping):
+        raw = payload.get("app")
+    return str(raw or "").strip().lower()
+
+
+def _skip_issue(
+    *,
+    client: Any,
+    target_repo: str,
+    issue: Mapping[str, object],
+    app: str,
+) -> None:
+    """对跳过列表中的软件评论说明原因并直接关闭 Issue。"""
+
+    number = _issue_number(issue)
+    title = str(issue.get("title") or "").strip()
+    body = str(issue.get("body") or "")
+    if not title or "body" not in issue:
+        full = client.get_issue(target_repo=target_repo, number=number)
+        title = str(full.get("title") or title).strip()
+        body = str(full.get("body") or body)
+    client.create_issue_comment(
+        target_repo=target_repo,
+        number=number,
+        body=(
+            "## 自动处理已跳过\n\n"
+            f"- **原因**：`{app}` 在当前自动升级跳过列表中，本次任务不再执行。\n"
+            "- **下一步**：该 Issue 已自动关闭；如需处理请人工跟进。\n\n"
+            f"{SKIPPED_COMMENT_MARKER}"
+        ),
+    )
+    client.update_issue(
+        target_repo=target_repo,
+        number=number,
+        title=title,
+        body=body,
+        state="closed",
+    )
+
+
 def _reject_issue(
     *,
     client: Any,
@@ -624,6 +673,15 @@ def claim_routed_issue(
             target_repo=target_repo,
             issue=issue,
             reason=str(error),
+        )
+        return None
+    app = _issue_app(scenario, payload)
+    if app in SKIPPED_ISSUE_APPS:
+        _skip_issue(
+            client=client,
+            target_repo=target_repo,
+            issue=issue,
+            app=app,
         )
         return None
 

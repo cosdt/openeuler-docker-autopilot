@@ -122,6 +122,37 @@ def test_claim_routed_issue_dispatches_the_auto_upgrade_scenario():
     assert "oe-autopilot:accepted" in comment["body"]
 
 
+def test_claim_routed_issue_skips_and_closes_chromium_issue():
+    from scripts.lib.issue_lifecycle import claim_routed_issue
+
+    title = (
+        "【自动升级需求】upgrade Chromium to 161.0.8217.1 "
+        "on openEuler 24.03-LTS-SP4"
+    )
+    client = _FakeClient([_issue(55, title, _upgrade_body("Chromium", "161.0.8217.1"))])
+    dispatched = []
+
+    claimed = claim_routed_issue(
+        client=client,
+        target_repo=TARGET_REPO,
+        issue_number=55,
+        route=_route,
+        dispatch=lambda *args: dispatched.append(args),
+        accepted_comments=_comments(),
+    )
+
+    assert claimed is None
+    assert dispatched == []
+    update = next(call for name, call in client.calls if name == "update")
+    assert update["state"] == "closed"
+    assert update["number"] == 55
+    comment = next(call for name, call in client.calls if name == "comment")
+    assert "跳过列表" in comment["body"]
+    assert "chromium" in comment["body"]
+    assert "oe-autopilot:skipped" in comment["body"]
+    assert "oe-autopilot:accepted" not in comment["body"]
+
+
 def test_claim_routed_issue_rejects_a_legacy_title():
     from scripts.lib.issue_lifecycle import claim_routed_issue
 
@@ -255,7 +286,7 @@ class _FakeClient:
         self.calls.append(("update", kwargs))
         for issue in self.issues:
             if issue["number"] == kwargs["number"]:
-                issue["issue_state"] = kwargs["issue_status"]
+                issue["issue_state"] = kwargs.get("issue_status", "")
                 issue["state"] = kwargs["state"]
         return object()
 

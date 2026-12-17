@@ -467,7 +467,7 @@ create_new_images.yml  (operation = scenario_one)
 
 ### 4.1 触发与候选发现
 
-唯一入口是 [`monitor_auto_upgrade_issues.yml`](.github/workflows/monitor_auto_upgrade_issues.yml)：扫描标题以 `【自动升级需求】` 开头的 Issue（三个场景统一前缀），认领后按后缀分发给对应工作流；旧标题对应的两个监控工作流已删除，不再识别旧格式。正文用两列 Markdown 表格（`| 字段 | 值 |`，推荐）或平铺字段（每行 `字段: 值`）描述上游证据（`软件名` / `源码仓库` / `软件版本` / `门禁路径` / `中游检查点` / `安装候选` 等，表格中留空的字段写 `（空）`），旧的证据 JSON 块仍可识别；完整格式、字段约束与拒绝原因见 [`docs/issue-guide.md`](docs/issue-guide.md)。解析后归一化成 `evidence` 输入透传。
+唯一入口是 [`monitor_auto_upgrade_issues.yml`](.github/workflows/monitor_auto_upgrade_issues.yml)：扫描标题以 `【自动升级需求】` 开头的 Issue（三个场景统一前缀），认领后按后缀分发给对应工作流；命中跳过列表（`scripts/lib/issue_lifecycle.py` 的 `SKIPPED_ISSUE_APPS`，当前为 `chromium`）的 Issue 不派发工作流，直接评论说明并关闭；旧标题对应的两个监控工作流已删除，不再识别旧格式。正文用两列 Markdown 表格（`| 字段 | 值 |`，推荐）或平铺字段（每行 `字段: 值`）描述上游证据（`软件名` / `源码仓库` / `软件版本` / `门禁路径` / `中游检查点` / `安装候选` 等，表格中留空的字段写 `（空）`），旧的证据 JSON 块仍可识别；完整格式、字段约束与拒绝原因见 [`docs/issue-guide.md`](docs/issue-guide.md)。解析后归一化成 `evidence` 输入透传。
 
 工作流也可手动触发：
 
