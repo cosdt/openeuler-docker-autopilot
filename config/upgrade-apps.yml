@@ -2347,3 +2347,8 @@ apps:
     app: memos
     domain: AI
   source_url: https://github.com/MemTensor/MemOS
+- name: vsag
+  docker:
+    app: vsag
+    domain: AI
+  source_url: https://github.com/antgroup/vsag
