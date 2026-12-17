@@ -530,6 +530,46 @@ def find_conda_case_backfills(
     return backfills
 
 
+def _docker_image_exists_for_entry(repo_dir: Path, entry: dict) -> bool:
+    """判断清单项在 docker 目标仓是否已有镜像目录。
+
+    有显式 ``docker`` 目标时只看该目标目录；只有 conda 等目标时按清单名、
+    别名与 conda 包名在目标仓里反查同名镜像，命中即视为已有 docker 镜像。
+    """
+    docker = entry.get("docker")
+    if isinstance(docker, dict) and docker.get("app"):
+        path = (
+            repo_dir
+            / str(docker.get("domain") or "")
+            / str(docker.get("app") or "")
+        )
+        return path.is_dir()
+    if not repo_dir.is_dir():
+        return False
+    keys = {
+        testgen_scan.normalize_name(value)
+        for value in (
+            entry.get("name"),
+            *entry.get("aliases", ()),
+            (entry.get("conda") or {}).get("package"),
+        )
+        if str(value or "").strip()
+    }
+    if not keys:
+        return False
+    for parent in sorted(repo_dir.iterdir()):
+        if not parent.is_dir():
+            continue
+        for child in sorted(parent.iterdir()):
+            if (
+                child.is_dir()
+                and _is_app_dir(child)
+                and testgen_scan.normalize_name(child.name) in keys
+            ):
+                return True
+    return False
+
+
 def _source_url_from_image_info(app_dir: Path) -> str:
     """没有手动 source_url 时，从目标仓 doc/image-info.yml 取上游地址。"""
     path = app_dir / "doc" / "image-info.yml"
@@ -696,16 +736,8 @@ def find_updates(
         domain = target["domain"]
         app_dir = repo_dir / domain / app
         if not app_dir.is_dir():
-            skipped.append(
-                {
-                    "app": app,
-                    "target": "docker",
-                    "reason": (
-                        f"目标仓没有 {domain}/{app}"
-                        "（尚未入库，待场景一新建镜像）"
-                    ),
-                }
-            )
+            # 目标仓没有该镜像目录：不在 docker 升级矩阵里报错，统一由下面的
+            # new_images 循环触发场景一新建镜像。
             continue
 
         version = (forced_version or str(entry.get("version") or "")).strip()
@@ -909,13 +941,27 @@ def find_updates(
 
     new_images: list[dict] = []
     for entry in entries:
-        # 只有 create、没有 docker 目标的条目才新建镜像。conda 目标可以和
-        # create 并存：conda 渠道缺产物时会回退到 docker 仓新建。
-        if entry.get("docker"):
-            continue
-        target = entry.get("create")
-        if not target:
-            continue
+        docker_target = entry.get("docker")
+        create_target = entry.get("create")
+        if docker_target:
+            target = docker_target
+            needs_register = bool(entry.get("register_new_image"))
+        else:
+            # 没有 docker 目标时先看目标仓是否已存在同名镜像；已有镜像的
+            # conda-only 条目保持原行为，不重复触发新建。
+            if _docker_image_exists_for_entry(repo_dir, entry):
+                continue
+            if create_target:
+                target = create_target
+                needs_register = bool(entry.get("register_new_image"))
+            else:
+                # 只有 conda 等目标、docker 仓没有镜像：统一按清单名生成
+                # 新镜像目录，交给场景一新建并在成功后补写清单 docker 目标。
+                target = {
+                    "app": _safe_new_image_app(entry["name"]),
+                    "domain": "Others",
+                }
+                needs_register = True
         # docker 仓已经有这个目录说明镜像已建好，不要重复触发。
         target_dir = (
             repo_dir
@@ -985,10 +1031,11 @@ def find_updates(
             "os_version": os_version,
             "source_url": entry_source,
         }
-        if entry.get("register_new_image"):
+        if needs_register:
             item["register"] = True
-            # 清单外软件没有已知领域，create-image job 先让 AI 分类（缺凭证
-            # 时回退 Others），再触发场景一，成功后按最终领域写入清单。
+            # 清单外软件 / 只有 conda 目标的软件没有已知领域，create-image job
+            # 先让 AI 分类（缺凭证时回退 Others），再触发场景一，成功后按最终
+            # 领域写入清单。
             item["classify_domain"] = True
             conda_package = str(
                 (entry.get("conda") or {}).get("package") or ""

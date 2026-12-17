@@ -137,10 +137,23 @@ class FindUpdatesTest(unittest.TestCase):
         result = self._scan()
         self.assertEqual([item["app"] for item in result["updates"]], ["kvrocks"])
 
-    def test_configured_app_missing_from_repo_is_skipped(self) -> None:
-        result = self._scan(apps=[_entry("2.17.0", app="gone", name="gone")])
+    def test_configured_app_missing_from_repo_triggers_new_image(self) -> None:
+        result = self._scan(
+            apps=[_entry("2.17.0", app="gone", name="gone")],
+            forced_os="24.03-lts-sp4",
+        )
         self.assertEqual(result["updates"], [])
-        self.assertIn("目标仓没有", result["skipped"][0]["reason"])
+        self.assertEqual(len(result["new_images"]), 1)
+        item = result["new_images"][0]
+        self.assertEqual(item["app"], "gone")
+        self.assertEqual(item["domain"], "Database")
+        self.assertEqual(item["version"], "2.17.0")
+        self.assertEqual(item["os_version"], "24.03-lts-sp4")
+        self.assertEqual(
+            item["source_url"], "https://github.com/apache/kvrocks"
+        )
+        self.assertNotIn("register", item)
+        self.assertNotIn("classify_domain", item)
 
     def test_filter_matches_the_list_name(self) -> None:
         result = self._scan(
@@ -825,6 +838,63 @@ class NewImageTest(unittest.TestCase):
                 }
             ],
         )
+
+    def test_conda_only_entry_without_docker_image_becomes_new_image(self) -> None:
+        self.apps = [
+            {
+                "name": "SKLearn",
+                "conda": {"package": "scikit-learn"},
+                "source_url": "https://github.com/scikit-learn/scikit-learn",
+            }
+        ]
+
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="SKLearn",
+            forced_version="1.10.0",
+            forced_os="24.03-LTS-SP4",
+            apps=self.apps,
+        )
+
+        self.assertEqual(result["updates"], [])
+        self.assertEqual(
+            result["new_images"],
+            [
+                {
+                    "name": "SKLearn",
+                    "app": "sklearn",
+                    "domain": "Others",
+                    "version": "1.10.0",
+                    "os_version": "24.03-LTS-SP4",
+                    "source_url": (
+                        "https://github.com/scikit-learn/scikit-learn"
+                    ),
+                    "register": True,
+                    "classify_domain": True,
+                    "conda_package": "scikit-learn",
+                }
+            ],
+        )
+
+    def test_conda_only_entry_with_existing_docker_image_is_not_created(self) -> None:
+        _make_app(self.repo, "AI", "sklearn")
+        self.apps = [
+            {
+                "name": "SKLearn",
+                "conda": {"package": "scikit-learn"},
+                "source_url": "https://github.com/scikit-learn/scikit-learn",
+            }
+        ]
+
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="SKLearn",
+            forced_version="1.10.0",
+            forced_os="24.03-LTS-SP4",
+            apps=self.apps,
+        )
+
+        self.assertEqual(result["new_images"], [])
 
     def test_create_target_is_skipped_when_the_docker_image_exists(self) -> None:
         (self.repo / "Others" / "grpc-java").mkdir(parents=True)
