@@ -2427,3 +2427,8 @@ apps:
     app: brotli4j
     domain: Others
   source_url: https://github.com/hyperxpro/Brotli4j
+- name: uadk
+  docker:
+    app: uadk
+    domain: Others
+  source_url: https://github.com/Linaro/uadk
