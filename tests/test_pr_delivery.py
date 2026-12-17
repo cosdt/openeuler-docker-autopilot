@@ -313,29 +313,32 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
         "## 概览",
         "## 变更",
         "## 验证",
-        "## 结论",
     ]
     assert "| 场景 | ① 新增镜像 |" in content.body
     assert "| 应用 | `Database/kvrocks` |" in content.body
     assert "| 版本 | `2.16.0` |" in content.body
     assert "| openEuler | `24.03-lts-sp4` |" in content.body
     assert "| 目标目录 | `Database/kvrocks/2.16.0/24.03-lts-sp4/` |" in content.body
+    assert "已验证运行" not in content.body
+    assert "候选包 SHA256" not in content.body
+    assert "## 结论" not in content.body
+    assert "| 架构 | 平台 | Tag | 耗时 | 通过的检查 |" in content.body
+    assert "| 场景 | ① 新增镜像 |" in content.body
     assert "| 修改 | `Database/image-list.yml` |" in content.body
     assert (
         "| 新增 | "
         "`Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile` |"
     ) in content.body
-    assert "| x86_64 | linux/amd64 | sha256:x86_64 | 12s |" in content.body
-    assert "| aarch64 | linux/arm64 | sha256:aarch64 | 12s |" in content.body
+    assert (
+        "| x86_64 | linux/amd64 | 2.16.0-oe2403sp4 | 12s |"
+    ) in content.body
+    assert (
+        "| aarch64 | linux/arm64 | 2.16.0-oe2403sp4 | 12s |"
+    ) in content.body
     assert "native_build, runtime_test" in content.body
-    assert bundle.manifest.content_sha256 in content.body
-    assert "| 已验证运行 | `123456` |" in content.body
-    assert "`1.0`（`auto-merge`）" in content.body
     assert "对抗性审查" not in content.body
     assert "检查清单" not in content.body
     assert "Image review" not in content.body
-    assert "目标证据：`version_info.json`、`x86_64.junit.xml`、`aarch64.junit.xml`" in content.body
-    assert "生产候选证据：`reports/results.json`" in content.body
     assert "https://github.com/apache/kvrocks/tree/v2.16.0" in content.body
     assert "Apache Kvrocks" not in content.body
     assert "Redis-protocol" not in content.body
@@ -374,6 +377,10 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     assert "x86_64" in content.body
     assert "aarch64" not in content.body
     assert "os_identity" in content.body
+    assert "| x86_64 | linux/amd64 | 8.2.1-oe2603lts | 12s |" in content.body
+    assert "## 结论" not in content.body
+    assert "已验证运行" not in content.body
+    assert "候选包 SHA256" not in content.body
 
 
 def test_pr_content_hides_internal_fixer_details(tmp_path):
@@ -386,8 +393,9 @@ def test_pr_content_hides_internal_fixer_details(tmp_path):
     assert "## 修复过程" not in content.body
     assert "Adjusted the build flags for both architectures." not in content.body
     assert "无需原生修复" not in content.body
-    assert "## 结论" in content.body
-    assert "`123456` 晋级" in content.body
+    assert "## 概览" in content.body
+    assert "已验证运行" not in content.body
+    assert "候选包 SHA256" not in content.body
 
 
 def test_pr_content_hides_internal_qa_review_details(tmp_path):
@@ -401,7 +409,7 @@ def test_pr_content_hides_internal_qa_review_details(tmp_path):
     assert "Version assertion is too weak." not in content.body
     assert "第 1 轮：需修复" not in content.body
     assert "## 概览" in content.body
-    assert "## 结论" in content.body
+    assert "## 结论" not in content.body
 
 
 def test_pr_content_reports_hadolint_findings_as_advisory(tmp_path):
@@ -418,8 +426,8 @@ def test_pr_content_reports_hadolint_findings_as_advisory(tmp_path):
 
     content = compose_pull_request(bundle)
 
-    assert "Hadolint 提示：`3` 条" in content.body
-    assert "`0.94`（`auto-merge`）" in content.body
+    assert "Hadolint" not in content.body
+    assert "`0.94`" not in content.body
     assert "DL3041" not in content.body
     assert "DL3002" not in content.body
     assert "SC2086" not in content.body
@@ -496,7 +504,7 @@ def test_pr_content_accepts_normalized_non_actionable_qa_warning(tmp_path):
     content = compose_pull_request(bundle)
 
     assert "## 概览" in content.body
-    assert "## 结论" in content.body
+    assert "## 结论" not in content.body
     assert "QA status was invalid." not in content.body
     assert "测试用例审查" not in content.body
 

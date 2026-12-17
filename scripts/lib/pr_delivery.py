@@ -30,6 +30,7 @@ from scripts.lib.pr_template import (
     render_pr_body,
     render_section,
 )
+from scripts.lib.task_spec import _os_tag
 from scripts.lib.target_contract import native_checks_pass
 
 
@@ -605,8 +606,7 @@ def compose_pull_request(
     )
     changes = _patch_changes(bundle)
     rows: list[tuple[str, str, str, str, str]] = []
-    build_success: dict[str, bool] = {}
-    test_pass_rates: dict[str, float] = {}
+    image_tag = f"{task.version}-{_os_tag(task.os_version)}"
     for architecture in architectures:
         report = _load_json(
             bundle.root / "reports" / f"{architecture}.json",
@@ -619,11 +619,7 @@ def compose_pull_request(
             checks, oe_upgrade=task.scenario == "oe-upgrade"
         ):
             raise PRDeliveryError(f"{architecture} checks are incomplete")
-        confidence_architecture = (
-            "amd64" if architecture == "x86_64" else "arm64"
-        )
-        build_success[confidence_architecture] = True
-        test_pass_rates[confidence_architecture] = junit_pass_rate(
+        junit_pass_rate(
             bundle.root / "reports" / f"{architecture}.junit.xml",
             architecture,
         )
@@ -631,7 +627,7 @@ def compose_pull_request(
             (
                 architecture,
                 str(report.get("platform", "")),
-                str(report.get("image_id", "")),
+                image_tag,
                 f"{report.get('duration_seconds', '')}s",
                 ", ".join(sorted(checks)),
             )
@@ -641,24 +637,10 @@ def compose_pull_request(
         raise PRDeliveryError("deterministic target gates did not pass")
     if gates.get("delivery_allowed") is not True:
         raise PRDeliveryError("deterministic delivery contract did not pass")
-    # QA 与原生 Fixer 证据仍做完整性校验，但 PR 正文只给摘要，不再展开内部过程。
+    # QA / 原生 Fixer / Hadolint 证据仍做完整性校验，但 PR 正文只给摘要，不再展开内部过程。
     _qa_review_lines(bundle.root, "testcase-qa", "测试用例")
     _fixer_process_lines(bundle.root, architectures=architectures)
-    hadolint_violations = _hadolint_violation_count(bundle.root)
-    effective_build = {
-        "amd64": build_success.get("amd64", True),
-        "arm64": build_success.get("arm64", True),
-    }
-    effective_tests = {
-        "amd64": test_pass_rates.get("amd64", 1.0),
-        "arm64": test_pass_rates.get("arm64", 1.0),
-    }
-    confidence = calculate_confidence(
-        effective_build,
-        effective_tests,
-        hadolint_violations,
-        True,
-    )
+    _hadolint_violation_count(bundle.root)
     app_path = task.mdu_path or f"{task.domain}/{task.app}"
     markers: tuple[str, ...] = ()
     if task.scenario == "oe-upgrade":
@@ -728,25 +710,10 @@ def compose_pull_request(
             "声明架构",
             "、".join(f"`{value}`" for value in architectures),
         ),
-        ("已验证运行", f"`{bundle.manifest.validated_run_id}`"),
-        ("候选包 SHA256", f"`{bundle.manifest.content_sha256}`"),
     ]
     change_rows = [
         (change_status_cn.get(status, status), f"`{path}`")
         for status, path in changes
-    ]
-    gate_text = (
-        "通过" if gates.get("status") == "passed" else str(gates.get("status"))
-    )
-    arch_text = "、".join(f"`{value}`" for value in architectures)
-    conclusion_lines = [
-        f"- 已验证运行 `{bundle.manifest.validated_run_id}` 晋级，"
-        f"{arch_text} 原生构建与功能测试全部通过。",
-        f"- 确定性目标契约：{gate_text}；Hadolint 提示：`{hadolint_violations}` 条；"
-        f"置信度：`{confidence['score']}`（`{confidence['level']}`）。",
-        "- 目标证据：`version_info.json`、"
-        + "、".join(f"`{value}.junit.xml`" for value in architectures)
-        + "；生产候选证据：`reports/results.json`。",
     ]
     sections = [
         intro,
@@ -762,13 +729,9 @@ def compose_pull_request(
         "",
         render_section(
             "验证",
-            ("架构", "平台", "镜像 ID", "耗时", "通过的检查"),
+            ("架构", "平台", "Tag", "耗时", "通过的检查"),
             rows,
         ),
-        "",
-        "## 结论",
-        "",
-        *conclusion_lines,
         "",
         render_footer((scenario_note,), run_url),
     ]
