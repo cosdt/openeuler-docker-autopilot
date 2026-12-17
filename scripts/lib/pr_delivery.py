@@ -28,6 +28,7 @@ from scripts.lib.pr_template import (
     SCENARIO_LABELS,
     render_footer,
     render_pr_body,
+    render_pr_title,
     render_section,
 )
 from scripts.lib.task_spec import _os_tag
@@ -645,9 +646,8 @@ def compose_pull_request(
     markers: tuple[str, ...] = ()
     if task.scenario == "oe-upgrade":
         source_oe = task.derive_from.split("/", 1)[1]
-        title = (
-            f"[oe-upgrade] {task.mdu_path} {task.version} "
-            f"for openEuler {task.os_version}"
+        title = render_pr_title(
+            "upgrade", task.app, task.version, task.os_version
         )
         intro = (
             f"本 PR 将 `{app_path}` 应用从 openEuler `{source_oe}` 升级到 "
@@ -668,9 +668,8 @@ def compose_pull_request(
             "仓库元数据与测试契约；由升级 Agent/Fixer 生成候选并验证。"
         )
     else:
-        title = (
-            f"[New Image] Add {task.app} {task.version} "
-            f"for openEuler {task.os_version}"
+        title = render_pr_title(
+            "add", task.app, task.version, task.os_version
         )
         intro = (
             f"本 PR 新增 `{task.app}` `{task.version}` 镜像，基于 "

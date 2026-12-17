@@ -62,6 +62,7 @@ from scripts.lib.pr_template import (  # noqa: E402
     SCENARIO_LABELS,
     render_footer,
     render_pr_body,
+    render_pr_title,
     render_section,
     with_ai_coauthor,
 )
@@ -626,9 +627,9 @@ def _write_pr(
 
     head = f"{fork_repo.split('/')[0]}:{branch}" if fork_repo != target_repo else branch
     if changed:
-        title = f"【自动升级】{package} {version}"
+        title = render_pr_title("add", package, version, os_version)
     else:
-        title = f"【自动升级】{package} 功能测试"
+        title = render_pr_title("add", f"{package} test cases", "", os_version)
     pr = None
     for attempt in range(3):
         try:

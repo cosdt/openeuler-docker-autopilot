@@ -631,6 +631,7 @@ class UpgradePrTitleTest(unittest.TestCase):
             {
                 "app": "grpc",
                 "version": "1.85.4",
+                "os_version": "24.03-lts-sp4",
                 "install_mode": "binary",
                 "evidence": {"install_candidates": [{"type": "source"}]},
             }
@@ -639,6 +640,7 @@ class UpgradePrTitleTest(unittest.TestCase):
             {
                 "app": "grpc",
                 "version": "1.85.4",
+                "os_version": "24.03-lts-sp4",
                 "install_mode": "source",
                 "evidence": {
                     "install_candidates": [
@@ -649,10 +651,14 @@ class UpgradePrTitleTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            binary, "【自动升级】[kunpeng-install:binary] grpc 1.85.4"
+            binary,
+            "【自动升级】[kunpeng-install:binary] upgrade grpc 1.85.4 "
+            "on openEuler 24.03-lts-sp4",
         )
         self.assertEqual(
-            source, "【自动升级】[kunpeng-install:source] grpc 1.85.4"
+            source,
+            "【自动升级】[kunpeng-install:source] upgrade grpc 1.85.4 "
+            "on openEuler 24.03-lts-sp4",
         )
 
     def test_title_falls_back_to_candidates_without_agent_mode(self) -> None:
@@ -662,6 +668,7 @@ class UpgradePrTitleTest(unittest.TestCase):
             {
                 "app": "grpc",
                 "version": "1.85.4",
+                "os_version": "24.03-lts-sp4",
                 "evidence": {
                     "install_candidates": [
                         {"type": "binary", "url": "https://example.com/bin"}
@@ -671,7 +678,9 @@ class UpgradePrTitleTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            title, "【自动升级】[kunpeng-install:binary] grpc 1.85.4"
+            title,
+            "【自动升级】[kunpeng-install:binary] upgrade grpc 1.85.4 "
+            "on openEuler 24.03-lts-sp4",
         )
 
 

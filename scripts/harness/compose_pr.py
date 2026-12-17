@@ -35,7 +35,7 @@ from scripts.lib.pr_delivery import (  # noqa: E402
     deliver_validated_candidate,
     deliver_promoted_candidate,
 )
-from scripts.lib.pr_template import render_pr_body  # noqa: E402
+from scripts.lib.pr_template import render_pr_body, render_pr_title  # noqa: E402
 
 
 def _target_dir() -> Path:
@@ -267,13 +267,15 @@ def compose_pr_title(scenario: str) -> str:
     os_version = os.environ.get("OS_VERSION", "")
 
     if scenario == "new-image":
-        title = f"[new-image] Add {app_name} {app_version} on {os_version}"
+        title = render_pr_title("add", app_name, app_version, os_version)
     elif scenario == "version-update":
-        title = f"[version-update] {app_name} {app_version} on {os_version}"
+        title = render_pr_title("upgrade", app_name, app_version, os_version)
     elif scenario == "oe-upgrade":
-        title = f"[oe-upgrade] Batch upgrade to openEuler {os_version}"
+        title = render_pr_title(
+            "upgrade", app_name or "all images", app_version, os_version
+        )
     else:
-        title = f"[auto] {app_name} {app_version} on {os_version}"
+        title = render_pr_title("add", app_name, app_version, os_version)
 
     Path("/tmp/pr-title").write_text(title, encoding="utf-8")
     return title

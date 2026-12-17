@@ -307,7 +307,7 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
     content = compose_pull_request(bundle)
 
     assert content.title == (
-        "[New Image] Add kvrocks 2.16.0 for openEuler 24.03-lts-sp4"
+        "【自动升级】add kvrocks 2.16.0 on openEuler 24.03-lts-sp4"
     )
     assert [line for line in content.body.splitlines() if line.startswith("## ")] == [
         "## 概览",
@@ -366,7 +366,7 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     content = compose_pull_request(bundle)
 
     assert content.title == (
-        "[oe-upgrade] Database/redis 8.2.1 for openEuler 26.03-lts"
+        "【自动升级】upgrade redis 8.2.1 on openEuler 26.03-lts"
     )
     assert task_marker(task.task_key) in content.body
     assert "| 派生自 | `8.2.1/24.03-lts-sp4` |" in content.body
