@@ -2332,3 +2332,8 @@ apps:
     app: firecracker
     domain: Cloud
   source_url: https://github.com/firecracker-microvm/firecracker
+- name: ipython
+  docker:
+    app: ipython
+    domain: Others
+  source_url: https://github.com/ipython/ipython
