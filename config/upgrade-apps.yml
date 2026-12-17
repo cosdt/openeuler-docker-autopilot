@@ -2352,3 +2352,8 @@ apps:
     app: vsag
     domain: AI
   source_url: https://github.com/antgroup/vsag
+- name: qperf
+  docker:
+    app: qperf
+    domain: HPC
+  source_url: https://github.com/linux-rdma/qperf
