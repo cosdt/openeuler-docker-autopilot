@@ -2392,3 +2392,8 @@ apps:
     app: accelerated-container-image
     domain: Cloud
   source_url: https://github.com/containerd/accelerated-container-image
+- name: deepagents
+  docker:
+    app: deepagents
+    domain: AI
+  source_url: https://github.com/langchain-ai/deepagents
