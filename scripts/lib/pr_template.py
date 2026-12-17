@@ -92,12 +92,12 @@ def render_pr_body(
         "",
         f"参考：openEuler社区[《生成式AI工具使用与开源贡献政策》]({AI_POLICY_LINK})",
         "",
-        "### PR功能描述 / 为什么需要这个合入**:  ",
+        "### PR功能描述:  ",
         "",
         description.strip(),
         "",
         "### 该PR关联的issue   ",
-        ": " + linked,
+        linked,
         "",
     ]
     return "\n".join(lines)
