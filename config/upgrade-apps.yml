@@ -2482,3 +2482,8 @@ apps:
     app: pymupdf
     domain: Others
   source_url: https://github.com/pymupdf/PyMuPDF
+- name: pillow
+  docker:
+    app: pillow
+    domain: Others
+  source_url: https://github.com/python-pillow/Pillow
