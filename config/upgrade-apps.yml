@@ -2437,3 +2437,8 @@ apps:
     app: pggraph
     domain: Database
   source_url: https://github.com/Evokoa/pgGraph
+- name: gmssl
+  docker:
+    app: gmssl
+    domain: Others
+  source_url: https://github.com/guanzhi/GmSSL
