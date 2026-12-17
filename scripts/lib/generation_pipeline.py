@@ -411,11 +411,15 @@ def build_role_prompt(
                 "- Derive application-specific tests from the Dockerfile and "
                 "official upstream behavior; do not copy another "
                 "application's commands, ports or user assertions.",
-                "- The native `runtime_test` harness automatically chooses "
-                "the test container from image runtime events and executes "
-                "the shared test.sh exactly once. Test scripts must not "
-                "invoke Docker, manage the service lifecycle, or implement "
-                "a generic readiness loop.",
+                "- Upstream CI (KunpengTest) and the native `runtime_test` "
+                "harness both execute the shared test.sh in a fresh container "
+                "via `docker run --entrypoint bash <image> test.sh`, so the "
+                "image ENTRYPOINT is NOT started for the test. Service tests "
+                "must start the application themselves in the background "
+                "(using the image entrypoint or server command from the "
+                "Dockerfile), wait for readiness with a bounded loop, and "
+                "stop it in a cleanup trap. Test scripts must not invoke "
+                "Docker commands.",
                 "- A service test must exercise a real protocol or data path; "
                 "a CLI or batch test must exercise a real command and verify "
                 "its output. Process, port, version, or file existence alone "

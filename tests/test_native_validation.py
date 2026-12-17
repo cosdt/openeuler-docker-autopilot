@@ -487,11 +487,18 @@ def test_runtime_health_api_144_uses_temporary_fast_health_and_tests_once(tmp_pa
     assert test_calls == [
         [
             "docker",
-            "exec",
+            "run",
+            "--name",
+            "candidate-test",
+            "--label",
+            "oe.autopilot.run=123",
+            "--volume",
+            f"{tests_root}:/opt/oe-tests:ro",
             "--env",
             "EXPECTED_VERSION=1.2.3",
-            "candidate-default",
+            "--entrypoint",
             "/bin/bash",
+            "sha256:candidate",
             "/opt/oe-tests/test.sh",
         ]
     ]
@@ -764,7 +771,7 @@ def test_runtime_does_not_retry_when_container_exits_during_same_container_test(
         call for call in runner.calls if "/opt/oe-tests/test.sh" in call
     ]
     assert len(test_calls) == 1
-    assert test_calls[0][:2] == ["docker", "exec"]
+    assert test_calls[0][:2] == ["docker", "run"]
 
 
 def test_runtime_explicit_probe_timeout_tests_once_but_cannot_pass(tmp_path):
@@ -1011,7 +1018,7 @@ def test_runtime_ignores_exposed_ports_and_uses_120_second_budget(tmp_path):
         call for call in runner.calls if "/opt/oe-tests/test.sh" in call
     ]
     assert len(test_calls) == 1
-    assert test_calls[0][:2] == ["docker", "exec"]
+    assert test_calls[0][:2] == ["docker", "run"]
 
 
 def test_runtime_no_probe_rejects_nonzero_exit_after_test(tmp_path):

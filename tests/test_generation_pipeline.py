@@ -2135,7 +2135,8 @@ def test_phase1_prompts_pin_task_paths_without_injecting_app_implementation():
         base_sha="1" * 40,
     )
     assert "runtime_test" in testcase_prompt
-    assert "executes the shared test.sh exactly once" in testcase_prompt
+    assert "docker run --entrypoint bash <image> test.sh" in testcase_prompt
+    assert "start the application themselves" in testcase_prompt
     assert "must not invoke Docker" in testcase_prompt
     assert "Database/kvrocks/tests/test.sh" in testcase_prompt
     assert "runtime image" in testcase_prompt

@@ -1099,11 +1099,10 @@ def _runtime_test_command(
         environment.append(f"EXPECTED_OS_VERSION={target_os_version}")
     if architecture:
         environment.append(f"TARGET_ARCH={architecture}")
-    if carrier == "default":
-        command = ["docker", "exec"]
-        for value in environment:
-            command.extend(("--env", value))
-        return command + [container, "/bin/bash", "/opt/oe-tests/test.sh"]
+    # 上游 KunpengTest 门禁始终以 `docker run --entrypoint bash` 在全新
+    # 容器里执行 tests/test.sh，不经过镜像 ENTRYPOINT。这里必须与门禁保持
+    # 一致，否则服务类镜像可能“本地默认 ENTRYPOINT 下通过、上游门禁失败”。
+    del carrier, container  # retained for call-site compatibility
     command = [
         "docker",
         "run",

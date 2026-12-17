@@ -186,6 +186,16 @@ def _build_prompt(
     else:
         prompt += "\n## Current tests/test.sh\n\n（当前没有 tests/test.sh）\n"
     prompt += supporting_files.render_prompt(supporting)
+    prompt += (
+        "\n## tests/test.sh CI contract\n\n"
+        "Upstream CI (KunpengTest) executes `tests/test.sh` in a fresh "
+        "container with `docker run --entrypoint bash <image> test.sh`, so "
+        "the image ENTRYPOINT is bypassed. Service tests must start the "
+        "application themselves in the background (using the image "
+        "entrypoint or server command from the Dockerfile), wait for "
+        "readiness with a bounded loop, and stop it in a cleanup trap. "
+        "Test scripts must not invoke Docker commands.\n"
+    )
     prompt += container_verification_section(
         staging=Path(session["staging"]),
         container=str(session["container"]),

@@ -59,6 +59,10 @@ def test_generate_and_replay_prompts_differ():
     assert "已在 x86_64 的容器里逐条重放通过" in replay
     assert "只修复与架构相关的问题" in replay
     assert "Container build verification" in replay
+    assert "docker run --entrypoint bash <image> test.sh" in generate
+    assert "Service tests must start the application themselves" in generate
+    assert "docker run --entrypoint bash <image> test.sh" in replay
+    assert "Service tests must start the application themselves" in replay
 
 
 def test_replay_rejects_agent_declared_unbuildable_arch(tmp_path):
