@@ -2417,3 +2417,8 @@ apps:
     app: libgcrypt
     domain: Others
   source_url: https://github.com/gpg/libgcrypt
+- name: modsecurity
+  docker:
+    app: modsecurity
+    domain: Others
+  source_url: https://github.com/owasp-modsecurity/ModSecurity
