@@ -2497,3 +2497,8 @@ apps:
     app: abseil-cpp
     domain: Others
   source_url: https://github.com/abseil/abseil-cpp
+- name: clamav
+  docker:
+    app: clamav
+    domain: Others
+  source_url: https://github.com/Cisco-Talos/clamav
