@@ -2472,3 +2472,8 @@ apps:
     app: python-pptx
     domain: Others
   source_url: https://github.com/scanny/python-pptx
+- name: msgp
+  docker:
+    app: msgp
+    domain: Others
+  source_url: https://github.com/tinylib/msgp
