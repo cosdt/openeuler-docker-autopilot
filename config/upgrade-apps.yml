@@ -2477,3 +2477,8 @@ apps:
     app: msgp
     domain: Others
   source_url: https://github.com/tinylib/msgp
+- name: pymupdf
+  docker:
+    app: pymupdf
+    domain: Others
+  source_url: https://github.com/pymupdf/PyMuPDF
