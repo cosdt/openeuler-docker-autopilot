@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -326,6 +327,107 @@ def register_entry(
     return changed
 
 
+def _git(
+    workspace: Path, *args: str, check: bool = True
+) -> subprocess.CompletedProcess:
+    completed = subprocess.run(
+        ["git", "-C", str(workspace), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if check and completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise SystemExit(f"git {' '.join(args[:2])} failed: {detail[:1000]}")
+    return completed
+
+
+def publish_registration_manifest(
+    *,
+    item: Mapping[str, Any],
+    domain: str,
+    workspace: Path,
+    apps_file: Path,
+    repo: str,
+    base: str,
+    branch: str,
+    run_url: str = "",
+    attempts: int = 5,
+) -> tuple[bool, list[str]]:
+    """在最新 base 上语义合并清单后快进推送，避免并发追加导致 patch 冲突。"""
+    relative = apps_file.resolve().relative_to(workspace.resolve()).as_posix()
+    base_ref = f"refs/remotes/origin/{base}"
+    commit_name = os.environ.get("GIT_COMMIT_NAME", "github-actions[bot]")
+    commit_email = os.environ.get(
+        "GIT_COMMIT_EMAIL", "github-actions[bot]@users.noreply.github.com"
+    )
+    body = (
+        "场景二升级时发现不在软件清单里的软件，已通过场景一新建镜像；"
+        f"清单直接落到 {base}，不再等 PR。"
+    )
+    if run_url:
+        body += f"\n\n来源运行：{run_url}"
+
+    head = ""
+    for _ in range(max(1, attempts)):
+        _git(
+            workspace,
+            "fetch",
+            "--no-tags",
+            "--depth=1",
+            "origin",
+            f"+refs/heads/{base}:{base_ref}",
+        )
+        _git(workspace, "checkout", "-f", "-B", branch, base_ref)
+        entries = load_apps(apps_file)
+        changed = register_entry(
+            entries,
+            item,
+            domain=domain,
+            source_url=str(item.get("source_url") or ""),
+        )
+        if not changed:
+            return False, []
+        write_yaml(entries, apps_file)
+        _git(workspace, "add", relative)
+        if not _git(
+            workspace, "diff", "--cached", "--name-only", check=False
+        ).stdout.strip():
+            return False, []
+        _git(
+            workspace,
+            "-c",
+            f"user.name={commit_name}",
+            "-c",
+            f"user.email={commit_email}",
+            "commit",
+            "-m",
+            _REGISTER_COMMIT_SUBJECT,
+            "-m",
+            body,
+        )
+        head = _git(workspace, "rev-parse", "HEAD").stdout.strip()
+        if _git(
+            workspace,
+            "push",
+            "origin",
+            f"HEAD:refs/heads/{base}",
+            check=False,
+        ).returncode == 0:
+            break
+    if not head:
+        raise SystemExit(f"清单改动未能推送到 {repo}@{base}：没有生成提交")
+    remote = _git(workspace, "ls-remote", "origin", f"refs/heads/{base}")
+    if head not in remote.stdout:
+        raise SystemExit(
+            f"清单改动未能推送到 {repo}@{base}（本地 {head[:12]}），"
+            "本轮不视为已登记"
+        )
+    return True, [relative]
+
+
 def register_in_manifest(
     item: Mapping[str, Any],
     *,
@@ -339,7 +441,25 @@ def register_in_manifest(
     publish: bool = True,
     publish_fn: Callable[..., list[str]] | None = None,
 ) -> dict[str, object]:
-    """把软件写入清单并推到 base（默认复用 conda 回退的直推实现）。"""
+    """把软件写入清单并推到 base（默认按最新 base 语义合并后快进推送）。"""
+    if publish and publish_fn is None:
+        changed, pushed = publish_registration_manifest(
+            item=item,
+            domain=domain,
+            workspace=workspace,
+            apps_file=apps_file,
+            repo=repo,
+            base=base,
+            branch=branch,
+            run_url=run_url,
+        )
+        log_stage(
+            "upgrade-new-image",
+            f"已处理清单 {item.get('name') or item.get('app')} "
+            f"(docker={item.get('app')} domain={domain})，"
+            f"改动={'是' if changed else '否'}，已推 {len(pushed)} 个文件",
+        )
+        return {"manifest_changed": changed, "manifest_pushed": pushed}
     entries = load_apps(apps_file)
     changed = register_entry(
         entries,
@@ -362,8 +482,7 @@ def register_in_manifest(
         )
         if run_url:
             body += f"\n\n来源运行：{run_url}"
-        pusher = publish_fn or conda_image_fallback.publish_manifest
-        pushed = pusher(
+        pushed = publish_fn(
             workspace=workspace,
             apps_file=apps_file,
             repo=repo,
