@@ -2342,3 +2342,8 @@ apps:
     app: agentenv
     domain: AI
   source_url: https://github.com/kvcache-ai/AgentENV
+- name: memos
+  docker:
+    app: memos
+    domain: AI
+  source_url: https://github.com/MemTensor/MemOS
