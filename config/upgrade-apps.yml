@@ -2337,3 +2337,8 @@ apps:
     app: ipython
     domain: Others
   source_url: https://github.com/ipython/ipython
+- name: agentenv
+  docker:
+    app: agentenv
+    domain: AI
+  source_url: https://github.com/kvcache-ai/AgentENV
