@@ -2312,3 +2312,8 @@ apps:
     app: audio
     domain: AI
   source_url: https://github.com/pytorch/audio
+- name: openhands
+  docker:
+    app: openhands
+    domain: AI
+  source_url: https://github.com/OpenHands/openhands
