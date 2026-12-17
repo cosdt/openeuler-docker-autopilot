@@ -326,6 +326,70 @@ def _render_prepare_failure_summary(evidence_dir: Path) -> str:
     )
 
 
+_PIPELINE_STATUS_KEYS = (
+    "prepare",
+    "arm-replay",
+    "round-1",
+    "round-2",
+    "round-3",
+    "round-4",
+    "package",
+    "delivery",
+)
+_PIPELINE_STATUS_TERMINAL_KEYS = (
+    "terminal1",
+    "terminal2",
+    "terminal3",
+    "terminal4",
+)
+_PIPELINE_STATUS_RESULTS = {
+    "success": "成功",
+    "failure": "失败",
+    "skipped": "未执行",
+    "cancelled": "已取消",
+    "timed_out": "超时",
+}
+
+
+def _pipeline_status_fallback(text: str) -> str | None:
+    """把 workflow 拼的 ``prepare=failure, round-1=skipped, …`` 状态串转成可读说明。
+
+    这类状态串原本是传给 ``--failure-summary`` 的内部状态，不是给人看的证据；
+    是这种机器格式时返回排版后的说明，否则返回 None（调用方仍按原文渲染）。
+    """
+    raw = " ".join(str(text or "").split())
+    if not raw:
+        return None
+    known = set(_PIPELINE_STATUS_KEYS) | set(_PIPELINE_STATUS_TERMINAL_KEYS)
+    stages: list[tuple[str, str]] = []
+    for chunk in raw.split(","):
+        key, separator, value = chunk.partition("=")
+        key, value = key.strip(), value.strip()
+        if not separator or key not in known:
+            return None
+        if key in _PIPELINE_STATUS_KEYS:
+            stages.append((key, value))
+    if not any(key == "prepare" for key, _ in stages):
+        return None
+
+    readable = "，".join(
+        f"{key} {_PIPELINE_STATUS_RESULTS.get(value, value or '未知')}"
+        for key, value in stages
+    )
+    failed = [key for key, value in stages if value == "failure"]
+    lines = [
+        "未获取到 needs-human 证据（缺少 generation / convergence 报告），"
+        "失败发生在生成阶段报告之前（例如 prepare 在 runner 初始化时失败），"
+        "无法列出阶段报告与阻塞原因。",
+        "",
+        f"- 流水线状态：{readable}",
+    ]
+    if failed:
+        lines.append("- 失败阶段：" + "、".join(f"`{key}`" for key in failed))
+    lines.append("- 请打开本次 Workflow 运行日志定位具体失败步骤。")
+    return "\n".join(lines)
+
+
 def render_needs_human_summary(evidence_dir: Path) -> str:
     """Render one concise, auditable terminal report from sealed evidence."""
 
@@ -671,13 +735,17 @@ def _finalize_issue(
             summary_lines=_summary_lines(summary),
         )
     elif outcome == "needs-human-review":
+        evidence_summary = ""
         if failure_evidence_dir is not None:
             try:
-                failure_summary = render_needs_human_summary(failure_evidence_dir)
+                evidence_summary = render_needs_human_summary(failure_evidence_dir)
             except IssueLifecycleError:
                 if not failure_summary.strip():
                     raise
-        if not failure_summary.strip():
+        if not evidence_summary.strip():
+            readable = _pipeline_status_fallback(failure_summary)
+            evidence_summary = readable if readable is not None else failure_summary
+        if not evidence_summary.strip():
             raise IssueLifecycleError(
                 "needs-human-review requires terminal failure evidence"
             )
@@ -686,7 +754,7 @@ def _finalize_issue(
             headline=f"需要人工review: {pipeline_label}任务失败，需要人工处理。",
             status="🧑‍💻 待人工处理",
             run_url=run_url,
-            evidence=failure_summary,
+            evidence=evidence_summary,
         )
     else:
         headline = f"{pipeline_label}未完成，需要人工处理；结果已回写评论。"
