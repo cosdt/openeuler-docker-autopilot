@@ -2422,3 +2422,8 @@ apps:
     app: modsecurity
     domain: Others
   source_url: https://github.com/owasp-modsecurity/ModSecurity
+- name: brotli4j
+  docker:
+    app: brotli4j
+    domain: Others
+  source_url: https://github.com/hyperxpro/Brotli4j
