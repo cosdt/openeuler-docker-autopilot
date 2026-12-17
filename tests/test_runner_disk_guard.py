@@ -89,14 +89,27 @@ def test_below_threshold_cleans_cache_images_and_workdirs():
 
     assert "MIN_FREE_GIB" in text
     assert "vars.RUNNER_DISK_MIN_FREE_GIB" in text
+    assert "EMERGENCY_FREE_GIB" in text
+    assert "vars.RUNNER_DISK_EMERGENCY_MIN_FREE_GIB" in text
     assert "docker buildx prune -af" in text
     assert "docker builder prune -af" in text
     assert "docker image prune -af" in text
     assert "docker container prune -f" in text
-    assert "-mtime +7" in text
     assert "_diag" in text
-    # 同机另一个实例构建中时，跳过全量缓存清理。
+    # 清理覆盖同机所有 runner 实例的临时目录，且低磁盘时收紧保留窗口。
+    assert "/home/*/actions-runner*/_work/_temp" in text
+    assert "/opt/*runner*/_work/_temp" in text
+    assert "-mtime +\"${temp_age_days}\"" in text
+    # 同机另一个实例构建中时，默认跳过全量缓存清理；紧急低磁盘除外。
     assert "running containers detected" in text
+    assert "forcing full prune despite running containers" in text
+    # 运行超过 24 小时的僵死容器不能一直把 busy 卡在 true。
+    assert "age_hours" in text
+    assert "removing stale running container" in text
+    # 仍低于阈值时输出占用诊断并以失败退出，而不是只发 warning。
+    assert "Disk usage diagnostics" in text
+    assert "::error::" in text
+    assert "exit 1" in text
     # builder 状态卷不会随 run 释放，超过 24 小时的孤儿 builder 要无条件删除。
     assert "until=24h" in text
     assert "docker buildx rm --force" in text
@@ -111,7 +124,10 @@ def test_units_and_installer_are_present():
 
     assert "ExecStart=/usr/local/bin/runner-disk-guard.sh" in service
     assert "OnCalendar=*:0/30" in timer
+    assert "Persistent=true" in timer
     assert "runner_disk_guard.yml" in dispatcher
     assert "dispatches" in dispatcher
     assert "systemctl enable --now runner-disk-guard.timer" in installer
+    assert "systemctl restart runner-disk-guard.timer" in installer
+    assert "systemctl is-active --quiet runner-disk-guard.timer" in installer
     assert "/etc/oe-issue-poll/token" in installer

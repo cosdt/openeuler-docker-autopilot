@@ -4,6 +4,7 @@ Description=Dispatch Runner Disk Guard every 30 minutes
 [Timer]
 OnBootSec=5min
 OnCalendar=*:0/30
+Persistent=true
 AccuracySec=1min
 Unit=runner-disk-guard.service
 

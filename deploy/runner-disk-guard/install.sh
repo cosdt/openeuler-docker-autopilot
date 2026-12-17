@@ -57,6 +57,11 @@ install -m 0644 "${TIMER_SRC}" "${TIMER_DST}"
 
 systemctl daemon-reload
 systemctl enable --now runner-disk-guard.timer
+systemctl restart runner-disk-guard.timer
+if ! systemctl is-active --quiet runner-disk-guard.timer; then
+  echo "runner-disk-guard.timer 未能启动或未处于 active 状态" >&2
+  exit 1
+fi
 
 echo "已安装："
 echo "  ${DISPATCH_DST}"
