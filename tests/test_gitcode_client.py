@@ -472,7 +472,7 @@ def test_update_and_close_issue_use_official_owner_endpoint():
         "repo": "openeuler-docker-images",
         "title": "[E2E TEST] updated contract run-123",
         "body": "Update succeeded; closing the controlled probe.",
-        "state": "closed",
+        "state": "close",
     }
 
 
@@ -513,7 +513,7 @@ def test_get_issue_and_update_its_workflow_status():
         "repo": "openeuler-docker-images",
         "title": "【new-image】add kvrocks",
         "body": "request",
-        "state": "open",
+        "state": "reopen",
         "status": "已接纳",
     }
 

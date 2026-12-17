@@ -599,7 +599,8 @@ class GitCodeClient:
             "repo": repo,
             "title": title,
             "body": body,
-            "state": state,
+            # GitCode 的更新 Issue 接口用 reopen/close 表示状态迁移。
+            "state": "reopen" if state == "open" else "close",
         }
         if labels:
             json_body["labels"] = labels
