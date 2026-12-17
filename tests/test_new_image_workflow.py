@@ -50,6 +50,10 @@ def _job_text(job):
     return yaml.safe_dump(job, sort_keys=True, width=10**6)
 
 
+def _squash(value):
+    return " ".join(str(value).split())
+
+
 def test_phase1_is_manual_only_with_explicit_operations():
     trigger = _trigger(_workflow())
 
@@ -69,7 +73,14 @@ def test_phase1_is_manual_only_with_explicit_operations():
     assert "validated_run_id" in inputs
     assert "source_run_id" in inputs
     assert "resume_from" in inputs
-    assert len(inputs) <= 10
+    for name in (
+        "x64_runner_labels",
+        "arm64_runner_labels",
+        "neutral_runner_labels",
+    ):
+        assert name in inputs
+        assert inputs[name]["required"] is False
+    assert len(inputs) <= 13
 
 
 def test_prepare_job_leaves_time_for_the_bounded_adversarial_path():
@@ -358,52 +369,47 @@ def test_phase1_task_defaults_are_the_confirmed_kvrocks_contract():
 
 
 
+def _assert_architecture_labels(job, arch):
+    text = _squash(job["runs-on"])
+    assert f"fromJSON(inputs.{arch}_runner_labels" in text
+    assert f"SCENARIO_ONE_{arch.upper()}_RUNNER_LABELS" in text
+    assert "oe-image-" not in text
+
+
 def test_native_jobs_use_exact_self_hosted_labels_and_no_emulation_actions():
     jobs = _workflow()["jobs"]
     round_jobs = _workflow(ROUND_PATH)["jobs"]
 
     for name in (
         "prepare",
+        "release-x86-builders",
+    ):
+        _assert_architecture_labels(jobs[name], "x64")
+    for name in (
+        "replay-aarch64",
+        "release-arm-builders",
+    ):
+        _assert_architecture_labels(jobs[name], "arm64")
+    for name in (
         "seed-resume",
         "package-candidate",
-        "release-x86-builders",
         "deliver-fork-pr",
+        "finalize-trigger-issue",
+        "register-upgrade-manifest",
     ):
-        assert jobs[name]["runs-on"] == [
-            "self-hosted",
-            "Linux",
-            "X64",
-            "oe-image-x86",
-        ]
+        _assert_architecture_labels(jobs[name], "neutral")
     assert _workflow(ISSUE_TEST_PATH)["jobs"]["issue-contract-test"][
         "runs-on"
     ] == ["self-hosted", "Linux", "X64", "oe-image-x86"]
-    assert jobs["release-arm-builders"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "ARM64",
-        "oe-image-arm64",
-    ]
-    # 每轮校验按架构选择，但用通用的升级机标签，避免被单台镜像构建机
-    # 占用时长时间排队；decide 仍固定在镜像构建机上。
-    assert round_jobs["x86_64"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "X64",
-        "oe-upgrade-x64",
-    ]
-    assert round_jobs["aarch64"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "ARM64",
-        "oe-upgrade-arm64",
-    ]
-    assert round_jobs["decide"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "X64",
-        "oe-image-x86",
-    ]
+    assert _squash(round_jobs["x86_64"]["runs-on"]) == (
+        "${{ fromJSON(inputs.x64_runner_labels) }}"
+    )
+    assert _squash(round_jobs["aarch64"]["runs-on"]) == (
+        "${{ fromJSON(inputs.arm64_runner_labels) }}"
+    )
+    assert _squash(round_jobs["decide"]["runs-on"]) == (
+        "${{ fromJSON(inputs.neutral_runner_labels) }}"
+    )
 
     for path in (WORKFLOW_PATH, ROUND_PATH):
         text = path.read_text()
@@ -428,6 +434,17 @@ def test_every_round_validates_one_candidate_on_both_architectures():
         assert round_call["with"]["max_rounds"] == "3"
         # GitHub expressions have no arithmetic, so the next round is explicit.
         assert round_call["with"]["next_round"] == str(index + 2)
+        for label_input in (
+            "x64_runner_labels",
+            "arm64_runner_labels",
+            "neutral_runner_labels",
+        ):
+            assert f"inputs.{label_input}" in _squash(
+                round_call["with"][label_input]
+            )
+            assert f"SCENARIO_ONE_{label_input.split('_')[0].upper()}_RUNNER_LABELS" in (
+                _squash(round_call["with"][label_input])
+            )
 
     decide = round_workflow["jobs"]["decide"]
     assert decide["needs"] == ["x86_64", "aarch64"]
@@ -448,6 +465,15 @@ def test_reusable_round_reserves_dynamic_architecture_and_task_interfaces():
 
     assert inputs["architectures"]["default"] == '["x86_64","aarch64"]'
     assert inputs["task_key"]["default"] == "single"
+    assert inputs["x64_runner_labels"]["default"] == (
+        '["self-hosted","Linux","X64","oe-upgrade-x64"]'
+    )
+    assert inputs["arm64_runner_labels"]["default"] == (
+        '["self-hosted","Linux","ARM64","oe-upgrade-arm64"]'
+    )
+    assert inputs["neutral_runner_labels"]["default"] == (
+        '["self-hosted","Linux","oe-any"]'
+    )
     assert "contains(fromJSON(inputs.architectures), 'x86_64')" in (
         round_workflow["jobs"]["x86_64"]["if"]
     )
@@ -870,15 +896,16 @@ def test_each_architecture_hands_its_run_builder_back_exactly_once():
     # Validation keeps the builder alive for later rounds, so the run is only
     # leak-free if a release job runs even when validation failed.
     for name, architecture, runner_label in (
-        ("release-x86-builders", "x86_64", "oe-image-x86"),
-        ("release-arm-builders", "aarch64", "oe-image-arm64"),
+        ("release-x86-builders", "x86_64", "x64_runner_labels"),
+        ("release-arm-builders", "aarch64", "arm64_runner_labels"),
     ):
         job = jobs[name]
         text = _job_text(job)
         assert job["needs"] == list(ROUNDS)
         assert "always()" in job["if"]
         assert "skipped" in job["if"]
-        assert runner_label in job["runs-on"]
+        assert runner_label in _squash(job["runs-on"])
+        assert "oe-image-" not in _squash(job["runs-on"])
         assert "phase1-native-release" in text
         assert f"--architecture {architecture}" in text
         assert "github.run_id" in text
@@ -946,50 +973,34 @@ def test_native_jobs_use_exact_self_hosted_labels_and_no_emulation_actions():
 
     for name in (
         "prepare",
+        "release-x86-builders",
+    ):
+        _assert_architecture_labels(jobs[name], "x64")
+    for name in (
+        "replay-aarch64",
+        "release-arm-builders",
+    ):
+        _assert_architecture_labels(jobs[name], "arm64")
+    for name in (
         "seed-resume",
         "package-candidate",
-        "release-x86-builders",
         "deliver-fork-pr",
+        "finalize-trigger-issue",
+        "register-upgrade-manifest",
     ):
-        assert jobs[name]["runs-on"] == [
-            "self-hosted",
-            "Linux",
-            "X64",
-            "oe-image-x86",
-        ]
-    assert jobs["replay-aarch64"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "ARM64",
-        "oe-upgrade-arm64",
-    ]
+        _assert_architecture_labels(jobs[name], "neutral")
     assert _workflow(ISSUE_TEST_PATH)["jobs"]["issue-contract-test"][
         "runs-on"
     ] == ["self-hosted", "Linux", "X64", "oe-image-x86"]
-    assert jobs["release-arm-builders"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "ARM64",
-        "oe-image-arm64",
-    ]
-    assert round_jobs["x86_64"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "X64",
-        "oe-upgrade-x64",
-    ]
-    assert round_jobs["aarch64"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "ARM64",
-        "oe-upgrade-arm64",
-    ]
-    assert round_jobs["decide"]["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "X64",
-        "oe-image-x86",
-    ]
+    assert _squash(round_jobs["x86_64"]["runs-on"]) == (
+        "${{ fromJSON(inputs.x64_runner_labels) }}"
+    )
+    assert _squash(round_jobs["aarch64"]["runs-on"]) == (
+        "${{ fromJSON(inputs.arm64_runner_labels) }}"
+    )
+    assert _squash(round_jobs["decide"]["runs-on"]) == (
+        "${{ fromJSON(inputs.neutral_runner_labels) }}"
+    )
 
     for path in (WORKFLOW_PATH, ROUND_PATH):
         text = path.read_text()
@@ -1153,7 +1164,11 @@ def test_every_native_job_delegates_setup_and_keeps_checkout_in_the_job():
 
     for name, arch, preflight in (
         ("prepare", "x86_64", True),
-        ("package-candidate", "x86_64", False),
+        (
+            "package-candidate",
+            "${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}",
+            False,
+        ),
     ):
         setup = _delegated_setup_step(jobs[name])
         assert setup["id"] == "tools"
@@ -1165,7 +1180,9 @@ def test_every_native_job_delegates_setup_and_keeps_checkout_in_the_job():
         setup = _delegated_setup_step(round_jobs[name])
         assert setup["with"]["preflight"] == "true"
     decide_setup = _delegated_setup_step(round_jobs["decide"])
-    assert decide_setup["with"]["arch"] == "x86_64"
+    assert decide_setup["with"]["arch"] == (
+        "${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}"
+    )
 
     setup = _delegated_setup_step(jobs["deliver-fork-pr"])
     assert "with" not in setup
@@ -1271,9 +1288,7 @@ def test_replay_jobs_do_not_build_the_image_natively():
 def test_replay_job_uses_the_arm_upgrade_runner_labels():
     job = _workflow()["jobs"]["replay-aarch64"]
 
-    assert job["runs-on"] == [
-        "self-hosted",
-        "Linux",
-        "ARM64",
-        "oe-upgrade-arm64",
-    ]
+    text = _squash(job["runs-on"])
+    assert "fromJSON(inputs.arm64_runner_labels" in text
+    assert "SCENARIO_ONE_ARM64_RUNNER_LABELS" in text
+    assert '"ARM64"' in text

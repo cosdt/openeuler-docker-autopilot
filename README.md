@@ -329,6 +329,9 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 | `MAX_PARALLEL_UPGRADES` | 场景二同一轮并发升级的应用数上限 | `2` |
 | `UPGRADE_NEUTRAL_RUNNER_LABELS` | 场景二架构无关 Job（discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
 | `UPGRADE_RUNNER_LABELS` | 场景二 `create-image` 派发 Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-image-x86"]` |
+| `SCENARIO_ONE_X64_RUNNER_LABELS` | 场景一 x86_64 阶段（prepare / x86 校验 / x86 清理）的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-upgrade-x64"]` |
+| `SCENARIO_ONE_ARM64_RUNNER_LABELS` | 场景一 aarch64 阶段（arm replay / arm 校验 / arm 清理）的 runner 标签，JSON 数组 | `["self-hosted","Linux","ARM64","oe-upgrade-arm64"]` |
+| `SCENARIO_ONE_NEUTRAL_RUNNER_LABELS` | 场景一架构无关阶段（decide / package / 交付 / Issue 回写 / 清单登记 / seed）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
 | `GITCODE_BOT_USERNAME` | 统一 bot 账号名：docker 分支推送、conda fork（留空 `fork_repo` 时推导为 `<该账号>/conda-ecopkgs`）与 Issue trusted-author 共用 | _(无)_ |
 | `AI_RUNNER` | 所有场景的 AI 后端：`opencode` / `claude-code-account` | `opencode` |
 | `AI_MODEL` | 所有场景统一的模型名（`provider/model`） | `gateway/deepseek-v4-pro` |

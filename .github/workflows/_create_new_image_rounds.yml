@@ -36,6 +36,21 @@ on:
         required: false
         type: string
         default: single
+      x64_runner_labels:
+        description: "x86_64 阶段 Runner 标签（JSON 数组）"
+        required: false
+        type: string
+        default: '["self-hosted","Linux","X64","oe-upgrade-x64"]'
+      arm64_runner_labels:
+        description: "aarch64 阶段 Runner 标签（JSON 数组）"
+        required: false
+        type: string
+        default: '["self-hosted","Linux","ARM64","oe-upgrade-arm64"]'
+      neutral_runner_labels:
+        description: "架构无关阶段 Runner 标签（JSON 数组）"
+        required: false
+        type: string
+        default: '["self-hosted","Linux","oe-any"]'
     secrets:
       DEEPSEEK_API_KEY:
         required: false
@@ -59,9 +74,8 @@ jobs:
   x86_64:
     name: Validate (x86_64)
     if: ${{ contains(fromJSON(inputs.architectures), 'x86_64') }}
-    # 校验不绑定单台镜像构建机：所有 X64 升级机都带 oe-upgrade-x64，
-    # 避免唯一带 oe-image-x86 的机器被其它长任务占用时排队。
-    runs-on: [self-hosted, Linux, X64, oe-upgrade-x64]
+    # 校验不绑定单台镜像构建机：按架构从 x64 标签池选择。
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
     timeout-minutes: 180
     steps:
       - name: Check out workflow source
@@ -115,8 +129,8 @@ jobs:
   aarch64:
     name: Validate (aarch64)
     if: ${{ contains(fromJSON(inputs.architectures), 'aarch64') }}
-    # 同上：校验用通用 ARM64 升级机标签，不再和镜像构建机一一绑定。
-    runs-on: [self-hosted, Linux, ARM64, oe-upgrade-arm64]
+    # 同上：校验用通用 ARM64 升级机标签池。
+    runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
     timeout-minutes: 180
     steps:
       - name: Check out workflow source
@@ -171,7 +185,7 @@ jobs:
     name: Decide round outcome
     needs: [x86_64, aarch64]
     if: ${{ always() }}
-    runs-on: [self-hosted, Linux, X64, oe-image-x86]
+    runs-on: ${{ fromJSON(inputs.neutral_runner_labels) }}
     timeout-minutes: 360
     outputs:
       converged: ${{ steps.judge.outputs.converged }}
@@ -184,7 +198,7 @@ jobs:
         id: tools
         uses: ./.github/actions/phase1-setup
         with:
-          arch: x86_64
+          arch: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
 
       - name: Download round candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
