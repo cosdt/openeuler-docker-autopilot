@@ -405,6 +405,58 @@ def test_trigger_issue_is_finalized_from_scenario_one_result(
     assert client.issue["state"] == expected_state
 
 
+def test_needs_human_review_fallback_renders_readable_pipeline_status(tmp_path):
+    """缺 needs-human 报告时，workflow 的机器状态串要转成可读说明，不再原样进证据。"""
+    from scripts.lib.issue_lifecycle import finalize_new_image_issue
+
+    client = TriggerIssueClient(
+        _new_trigger_issue(
+            issue_state="已接纳",
+            issue_state_detail={"title": "已接纳"},
+        )
+    )
+
+    finalize_new_image_issue(
+        client=client,
+        target_repo=TARGET_REPO,
+        issue_number=64,
+        outcome="needs-human-review",
+        run_url="https://github.com/Meijian-chen/repo/actions/runs/123",
+        failure_summary=(
+            "prepare=failure, arm-replay=skipped, round-1=skipped, "
+            "round-2=skipped, round-3=skipped, round-4=skipped, "
+            "terminal1=, terminal2=, terminal3=, terminal4=, "
+            "package=skipped, delivery=skipped"
+        ),
+        failure_evidence_dir=tmp_path,
+    )
+
+    comment = client.calls[1][1]["body"]
+    assert "未获取到 needs-human 证据" in comment
+    assert "prepare 失败" in comment
+    assert "失败阶段：`prepare`" in comment
+    assert "请打开本次 Workflow 运行日志定位具体失败步骤" in comment
+    assert "prepare=failure" not in comment
+    assert "round-1=skipped" not in comment
+
+
+def test_pipeline_status_fallback_ignores_free_text_summaries():
+    from scripts.lib.issue_lifecycle import _pipeline_status_fallback
+
+    assert _pipeline_status_fallback("package_candidate=failure") is None
+    assert _pipeline_status_fallback("arm64 replay rejected") is None
+    assert _pipeline_status_fallback("") is None
+    rendered = _pipeline_status_fallback(
+        "prepare=success, arm-replay=failure, round-1=skipped, "
+        "round-2=skipped, round-3=skipped, round-4=skipped, "
+        "terminal1=, terminal2=, terminal3=, terminal4=, "
+        "package=skipped, delivery=skipped"
+    )
+    assert rendered is not None
+    assert "arm-replay 失败" in rendered
+    assert "失败阶段：`arm-replay`" in rendered
+
+
 def test_already_closed_issue_is_left_alone_after_pr_merge():
     """PR 合入把 Issue 关掉后，重复收口不应再改写状态或重复回帖。"""
     from scripts.lib.issue_lifecycle import finalize_new_image_issue
