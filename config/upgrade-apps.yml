@@ -2377,3 +2377,8 @@ apps:
     app: agentmoss
     domain: AI
   source_url: https://github.com/kunpengcompute/AgentMoss
+- name: engram
+  docker:
+    app: engram
+    domain: AI
+  source_url: https://github.com/deepseek-ai/Engram
