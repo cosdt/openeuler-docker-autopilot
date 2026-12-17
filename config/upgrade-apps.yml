@@ -578,6 +578,11 @@ apps:
 - name: SimpleITK
   conda:
     package: simpleitk
+  create:
+    app: simpleitk
+    domain: Others
+  version: 2.6.0
+  source_url: https://github.com/SimpleITK/SimpleITK
 - name: smcpp
   conda:
     package: smcpp
