@@ -2517,3 +2517,8 @@ apps:
     app: swe-rex
     domain: AI
   source_url: https://github.com/SWE-agent/SWE-ReX
+- name: svt-av1
+  docker:
+    app: svt-av1
+    domain: Others
+  source_url: https://github.com/AOMediaCodec/SVT-AV1
