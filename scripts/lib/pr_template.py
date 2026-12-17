@@ -23,6 +23,30 @@ SCENARIO_LABELS = {
 }
 
 
+def render_pr_title(
+    action: str,
+    app: str,
+    version: str = "",
+    os_version: str = "",
+    *,
+    prefix: str = "",
+) -> str:
+    """统一的自动 PR 标题：``【自动升级】[<prefix> ]<action> <app> <version> on openEuler <os>``。
+
+    ``action`` 为 ``add``（新增镜像 / 新增版本登记）或 ``upgrade``（升级）。
+    """
+
+    parts = ["【自动升级】"]
+    if prefix:
+        parts.append(f"[{prefix}] ")
+    parts.append(f"{action} {app}")
+    if version:
+        parts.append(f" {version}")
+    if os_version:
+        parts.append(f" on openEuler {os_version}")
+    return "".join(parts)
+
+
 def render_table(
     headers: Sequence[str],
     rows: Sequence[Sequence[object]],

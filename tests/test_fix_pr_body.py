@@ -106,6 +106,17 @@ class TestBuildTitle:
         result = build(2534, '【自动升级】etcd容器镜像升级至3.6.11版本.')
         assert result['title'] == 'fix: etcd 3.6.11 (fix #2534)'
 
+    def test_unified_title_extracts_install_mode_and_action(self):
+        result = build(
+            2534,
+            '【自动升级】[kunpeng-install:source] upgrade etcd 3.6.11 on openEuler 24.03-lts-sp4',
+        )
+        assert result['title'] == 'fix: etcd 3.6.11 (fix #2534)'
+
+    def test_unified_new_image_title(self):
+        result = build(100, '【自动升级】add kvrocks 2.16.0 on openEuler 24.03-lts-sp4')
+        assert result['title'] == 'fix: kvrocks 2.16.0 (fix #100)'
+
     def test_without_rong_qi_jing_xiang(self):
         result = build(100, '【自动升级】openssl升级至3.1.0版本.')
         assert result['title'] == 'fix: openssl 3.1.0 (fix #100)'

@@ -15,6 +15,7 @@ from scripts.lib.pr_template import (  # noqa: E402
     SCENARIO_LABELS,
     render_footer,
     render_pr_body,
+    render_pr_title,
     render_section,
 )
 from scripts.lib.stage_common import log_stage, normalize_repo  # noqa: E402
@@ -38,12 +39,18 @@ _TEST_STATUS_TEXT = {
 
 
 def build_title(item: dict) -> str:
-    """自动升级 PR 标题：``【自动升级】[kunpeng-install:<mode>] <app> <version>``。
+    """自动升级 PR 标题：``【自动升级】[kunpeng-install:<mode>] upgrade <app> <version> on openEuler <os>``。
 
     ``mode`` 优先取 Agent 根据最终 Dockerfile 返回的 ``install_mode``。
     """
     mode = upstream_evidence.resolved_install_mode(item)
-    return f"【自动升级】[kunpeng-install:{mode}] {item['app']} {item['version']}"
+    return render_pr_title(
+        "upgrade",
+        item["app"],
+        item["version"],
+        str(item.get("os_version") or ""),
+        prefix=f"kunpeng-install:{mode}",
+    )
 
 
 def build_body(

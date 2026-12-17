@@ -203,7 +203,7 @@ def test_replays_exact_validated_base_then_promotes_and_delivers(tmp_path):
     assert delivery["issue_number"] == 72
     assert "## 概览" in delivery["body"]
     assert "Database/kvrocks" in delivery["body"]
-    assert delivery["title"].startswith("[New Image] Add kvrocks")
+    assert delivery["title"].startswith("【自动升级】add kvrocks")
 
 
 def test_wrong_validated_run_stops_before_clone_or_delivery(tmp_path):

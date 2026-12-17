@@ -47,6 +47,12 @@ def build(pr_num: int, pr_title: str) -> dict:
     fail_type  = extract_field(analysis, '失败类型')
 
     m = re.search(r'】(.+?)(?:容器镜像)?升级至([\d][\w.\-]+?)(?=版本|$|\s)', pr_title)
+    if not m:
+        m = re.search(
+            r'】\s*(?:\[kunpeng-install:(?:source|binary)\]\s*)?'
+            r'(?:add|upgrade)\s+(\S+)\s+([\d][\w.\-]+)',
+            pr_title,
+        )
     if m:
         title = f"fix: {m.group(1).strip()} {m.group(2).strip()} (fix #{pr_num})"
     else:
