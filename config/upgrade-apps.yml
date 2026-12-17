@@ -2442,3 +2442,8 @@ apps:
     app: gmssl
     domain: Others
   source_url: https://github.com/guanzhi/GmSSL
+- name: openzl
+  docker:
+    app: openzl
+    domain: Others
+  source_url: https://github.com/meta/openzl
