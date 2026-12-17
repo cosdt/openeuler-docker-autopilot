@@ -2387,3 +2387,8 @@ apps:
     app: imagej2
     domain: Others
   source_url: https://github.com/imagej/imagej2
+- name: accelerated-container-image
+  docker:
+    app: accelerated-container-image
+    domain: Cloud
+  source_url: https://github.com/containerd/accelerated-container-image
