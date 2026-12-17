@@ -2457,3 +2457,8 @@ apps:
     app: pypdf
     domain: Others
   source_url: https://github.com/py-pdf/pypdf
+- name: optee_os
+  docker:
+    app: optee_os
+    domain: Others
+  source_url: https://github.com/OP-TEE/optee_os
