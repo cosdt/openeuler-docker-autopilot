@@ -2412,3 +2412,8 @@ apps:
     app: lmcache-ascend
     domain: AI
   source_url: https://github.com/LMCache/LMCache-Ascend
+- name: libgcrypt
+  docker:
+    app: libgcrypt
+    domain: Others
+  source_url: https://github.com/gpg/libgcrypt
