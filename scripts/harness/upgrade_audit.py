@@ -62,6 +62,7 @@ from scripts.lib.pr_template import (  # noqa: E402
     SCENARIO_LABELS,
     render_footer,
     render_pr_body,
+    render_pr_title,
     render_section,
     with_ai_coauthor,
 )
@@ -1105,9 +1106,12 @@ def open_fix_pr(
         target_repo,
         head,
         base,
-        (
-            f"【自动升级】[kunpeng-install:{install_mode}] "
-            f"{context['app']} {context['version']}"
+        render_pr_title(
+            "upgrade",
+            str(context["app"]),
+            str(context["version"]),
+            str(context.get("os_version") or ""),
+            prefix=f"kunpeng-install:{install_mode}",
         ),
         build_fix_pr_body(
             context,
