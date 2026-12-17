@@ -2507,3 +2507,8 @@ apps:
     app: libsndfile
     domain: Others
   source_url: https://github.com/libsndfile/libsndfile
+- name: gigatoken
+  docker:
+    app: gigatoken
+    domain: AI
+  source_url: https://github.com/marcelroed/gigatoken
