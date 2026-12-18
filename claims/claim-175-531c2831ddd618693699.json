@@ -1,0 +1,26 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "",
+  "claim_id": "claim-175-531c2831ddd618693699",
+  "created_at": "2026-12-18T14:41:36Z",
+  "dedupe_key": "ignored:openeuler/openeuler-docker-images:175:8ed57ae4f74b",
+  "dispatch_inputs": {},
+  "executor_workflow": "",
+  "history": [
+    {
+      "at": "2026-12-18T14:41:36Z",
+      "reason": "not recognized as an image request",
+      "state": "ignored"
+    }
+  ],
+  "issue_number": 175,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {},
+  "request_id": "",
+  "scenario": "",
+  "state": "ignored",
+  "updated_at": "2026-12-18T14:41:36Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
