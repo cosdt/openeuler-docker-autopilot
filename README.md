@@ -193,7 +193,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 
 **④ 提交之后会发生什么：**
 
-1. 监控工作流每 60 分钟扫描一次待处理 Issue，认领后立即回写状态；
+1. 监控工作流每 5 分钟扫描一次待处理 Issue，认领后立即回写状态；
 2. 生成、门禁、双架构验证过程中持续更新 Issue；
 3. 验证通过 → 回复生成的 PR 链接；
 4. 无法自动收敛 → 附带诊断证据，打上 `needs-human-review` 标签交维护者判断。
@@ -225,7 +225,7 @@ Runner 需预装 **Docker 与 buildx**。能力由 Job 启动时的 `scripts/run
 
 Issue 轮询的主调度在 hwy2 上，跑在专用 `oe-issue-poll` Runner 上（与镜像构建机隔离，不会被长任务卡住）：
 
-- **唯一入口** `monitor_auto_upgrade_issues.yml` 覆盖 `add` / `upgrade` / `upgrade openEuler` 三类 `【自动升级需求】` 请求，由 `auto-upgrade-issue-poll.timer` 每 60 分钟派发，安装脚本见 [`deploy/auto-upgrade-issue-poll/install.sh`](deploy/auto-upgrade-issue-poll/install.sh)；
+- **唯一入口** `monitor_auto_upgrade_issues.yml` 覆盖 `add` / `upgrade` / `upgrade openEuler` 三类 `【自动升级需求】` 请求，由 `auto-upgrade-issue-poll.timer` 每 5 分钟派发，安装脚本见 [`deploy/auto-upgrade-issue-poll/install.sh`](deploy/auto-upgrade-issue-poll/install.sh)；新的自然语言 `issue-intake`（审批/ClaimStore/Agent）暂未接入自动监控，后续测试确认后再切换；
 - **旧标题已下线**：`【new-image】` / `【new-version】` / `【oe-upgrade】` 不再识别，对应的 `monitor_new_image_issues.yml`、`monitor_upgrade_issues.yml` 已删除；`monitor_oe_upgrade_issues.yml` 仅保留为场景三控制器（按 Issue 编号派发，不再自行扫描）。
 
 GitHub 自带 cron 只作低频兜底，因为其 schedule 属于 best-effort，可能长期延迟或丢跑；需要换机器时设置 Variable `ISSUE_POLL_RUNNER_LABELS`。
@@ -411,7 +411,7 @@ python -m pytest                 # 全量
 ### 3.1 执行链路
 
 ```
-monitor_auto_upgrade_issues.yml  (统一入口，由轮询机每 60 分钟派发)
+monitor_auto_upgrade_issues.yml  (统一入口，由轮询机每 5 分钟派发)
    │ 扫描 GitCode 【自动升级需求】Issue → 认领 → 建立 TaskSpec
    ▼ workflow_dispatch
 create_new_images.yml  (operation = scenario_one)
@@ -872,7 +872,7 @@ openeuler-docker-images-workflow/
 │   ├── watchlist.json                       # CI 修复组件的仓库列表与扫描参数（仅手动使用）
 │   └── upgrade-apps.yml                     # ② 场景二软件清单（人工维护，不遍历目标仓）
 ├── deploy/
-│   ├── auto-upgrade-issue-poll/             # 轮询机上的 60 分钟统一 Issue 监控 timer 与安装脚本
+│   ├── auto-upgrade-issue-poll/             # 轮询机上的 5 分钟统一 Issue 监控 timer 与安装脚本
 │   └── runner-disk-guard/                   # 轮询机上的 30 分钟磁盘巡检 timer 与安装脚本
 ├── scripts/
 │   ├── harness/
