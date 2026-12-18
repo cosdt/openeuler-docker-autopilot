@@ -2567,3 +2567,8 @@ apps:
     app: opensandbox
     domain: AI
   source_url: https://github.com/opensandbox-group/OpenSandbox
+- name: ax
+  docker:
+    app: ax
+    domain: AI
+  source_url: https://github.com/google/ax
