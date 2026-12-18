@@ -23,11 +23,16 @@
       "at": "2026-12-18T14:48:49Z",
       "reason": "claim lease acquired",
       "state": "claimed"
+    },
+    {
+      "at": "2026-12-18T14:48:49Z",
+      "reason": "workflow dispatched",
+      "state": "dispatched"
     }
   ],
   "issue_number": 1836,
-  "lease_expires_at": "2026-12-18T15:03:49Z",
-  "lease_owner": "scan-2026-12-18T14:48:49Z",
+  "lease_expires_at": "",
+  "lease_owner": "",
   "recognized": {
     "ambiguities": [],
     "assumptions": [
@@ -55,7 +60,7 @@
   },
   "request_id": "req-d3df92feddd16af8",
   "scenario": "new-image",
-  "state": "claimed",
+  "state": "dispatched",
   "updated_at": "2026-12-18T14:48:49Z",
   "workflow_run_id": null,
   "workflow_run_url": ""
