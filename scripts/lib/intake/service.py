@@ -708,20 +708,12 @@ class IntakeService:
             if not _comment_contains_request(
                 comments, request_id, PENDING_APPROVAL_MARKER
             ):
-                agent_note = (
-                    claim_plan.user_message
-                    if claim_plan is not None
-                    and claim_plan.action in {"claim", "pending_approval"}
-                    and claim_plan.confidence >= 0.75
-                    else ""
-                )
                 self._create_comment(
                     issue_number,
                     render_pending_approval_comment(
                         recognized=recognized,
                         decision=decision,
                         request_id=request_id,
-                        agent_note=agent_note,
                     ),
                 )
             summary.pending_approval.append(
