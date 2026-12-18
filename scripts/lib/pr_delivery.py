@@ -607,7 +607,7 @@ def compose_pull_request(
     )
     changes = _patch_changes(bundle)
     rows: list[tuple[str, str, str, str, str]] = []
-    image_tag = f"{task.version}-{_os_tag(task.os_version)}"
+    image_tag = f"openeulertest/{task.version}-{_os_tag(task.os_version)}"
     for architecture in architectures:
         report = _load_json(
             bundle.root / "reports" / f"{architecture}.json",

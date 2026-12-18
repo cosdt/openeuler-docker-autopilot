@@ -348,10 +348,10 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
         "`Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile` |"
     ) in content.body
     assert (
-        "| x86_64 | linux/amd64 | 2.16.0-oe2403sp4 | 12s |"
+        "| x86_64 | linux/amd64 | openeulertest/2.16.0-oe2403sp4 | 12s |"
     ) in content.body
     assert (
-        "| aarch64 | linux/arm64 | 2.16.0-oe2403sp4 | 12s |"
+        "| aarch64 | linux/arm64 | openeulertest/2.16.0-oe2403sp4 | 12s |"
     ) in content.body
     assert "native_build, runtime_test" in content.body
     assert "对抗性审查" not in content.body
@@ -404,13 +404,13 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     assert task_marker(task.task_key) in content.body
     assert "| 派生自 | `8.2.1/24.03-lts-sp4` |" in content.body
     assert "| openEuler | `24.03-lts-sp4` → `26.03-lts` |" in content.body
-    assert "| 声明架构 | `x86_64` |" in content.body
+    assert "| 目标架构 | `x86_64` |" in content.body
     assert "| 场景 | ③ openEuler 版本升级 |" in content.body
     assert "| 应用 | `Database/redis` |" in content.body
     assert "x86_64" in content.body
     assert "aarch64" not in content.body
     assert "os_identity" in content.body
-    assert "| x86_64 | linux/amd64 | 8.2.1-oe2603lts | 12s |" in content.body
+    assert "| x86_64 | linux/amd64 | openeulertest/8.2.1-oe2603lts | 12s |" in content.body
     assert "## 结论" not in content.body
     assert "已验证运行" not in content.body
     assert "候选包 SHA256" not in content.body
