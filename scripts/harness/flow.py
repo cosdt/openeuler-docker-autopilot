@@ -39,6 +39,15 @@ from scripts.lib.gitcode_client import (
     GitCodeClient,
     GitCodeClientError,
 )
+from scripts.lib.intake.approval import ApprovalConfig
+from scripts.lib.intake.claim_store import (
+    ClaimStoreError,
+    GitHubContentsClaimStore,
+)
+from scripts.lib.intake.models import IntakeContractError
+from scripts.lib.intake.registry import RegistrySnapshot
+from scripts.lib.intake.router import RoutePolicy
+from scripts.lib.intake.service import IntakeScanError, IntakeService
 from scripts.lib.issue_lifecycle import (
     ClaimedRoutedIssue,
     IssueLifecycleError,
@@ -762,6 +771,65 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
     )
 
 
+def _issue_intake(args: argparse.Namespace) -> None:
+    """Run one common Issue intake scan (recognize / approve / claim / dispatch)."""
+
+    gitcode_token = _issue_token()
+    github_token = os.environ.get("GITHUB_TOKEN", "")
+    if not gitcode_token:
+        raise IssueLifecycleError("GITCODE_TOKEN is required")
+    if not github_token:
+        raise IssueLifecycleError("GITHUB_TOKEN is required")
+
+    client = GitCodeClient(
+        token=gitcode_token, issue_token=_issue_manage_token()
+    )
+    store = GitHubContentsClaimStore(
+        token=github_token,
+        repository=args.state_repository or args.github_repository,
+        branch=args.state_branch,
+    )
+    registry = RegistrySnapshot.load(args.apps_file)
+    approval_config = ApprovalConfig.load(
+        whitelist_file=args.whitelist_file,
+        approvers_file=args.approvers_file,
+    )
+    policy = RoutePolicy(
+        target_repo=args.target_repo,
+        new_image_workflow=args.new_image_workflow,
+        upgrade_workflow=args.upgrade_workflow,
+        oe_upgrade_workflow=args.oe_upgrade_workflow,
+    )
+
+    def dispatch(
+        workflow: str,
+        inputs: Mapping[str, object],
+        issue_number: int,
+    ) -> None:
+        dispatch_github_workflow(
+            github_token=github_token,
+            github_repository=args.github_repository,
+            workflow=workflow,
+            ref=args.github_ref,
+            inputs={str(key): str(value) for key, value in inputs.items()},
+        )
+
+    service = IntakeService(
+        client=client,
+        store=store,
+        target_repo=args.target_repo,
+        registry=registry,
+        approval_config=approval_config,
+        route_policy=policy,
+        dispatch_workflow=dispatch,
+    )
+    summary = service.run(
+        issue_number=args.issue_number,
+        max_issues=args.max_issues,
+    )
+    _print_json(summary)
+
+
 def _upgrade_issue_finalize(args: argparse.Namespace) -> None:
     token = _issue_token()
     if not token:
@@ -1348,6 +1416,52 @@ def _add_delivery_commands(commands: argparse._SubParsersAction) -> None:
     )
     issue_dispatch.set_defaults(handler=_issue_dispatch)
 
+    issue_intake = commands.add_parser(
+        "issue-intake",
+        description=(
+            "Run one common Issue intake scan with approval, ClaimStore and "
+            "fail-closed dispatch."
+        ),
+    )
+    issue_intake.add_argument("--target-repo", required=True)
+    issue_intake.add_argument("--issue-number", type=int)
+    issue_intake.add_argument(
+        "--max-issues",
+        type=int,
+        default=1,
+        help=(
+            "Maximum Issues dispatched per scan run; ignored when "
+            "--issue-number is set (default: 1)"
+        ),
+    )
+    issue_intake.add_argument("--github-repository", required=True)
+    issue_intake.add_argument("--github-ref", required=True)
+    issue_intake.add_argument(
+        "--state-repository",
+        default="",
+        help="Repository holding the claim state branch (defaults to --github-repository)",
+    )
+    issue_intake.add_argument(
+        "--state-branch",
+        default="autopilot-state",
+    )
+    issue_intake.add_argument("--apps-file", type=Path)
+    issue_intake.add_argument("--whitelist-file", type=Path)
+    issue_intake.add_argument("--approvers-file", type=Path)
+    issue_intake.add_argument(
+        "--new-image-workflow",
+        default="create_new_images.yml",
+    )
+    issue_intake.add_argument(
+        "--upgrade-workflow",
+        default="upgrade_upstream_versions.yml",
+    )
+    issue_intake.add_argument(
+        "--oe-upgrade-workflow",
+        default="monitor_oe_upgrade_issues.yml",
+    )
+    issue_intake.set_defaults(handler=_issue_intake)
+
     upgrade_finalize = commands.add_parser(
         "upgrade-issue-finalize",
         description="Write a scenario_two result back to its source Issue.",
@@ -1518,6 +1632,9 @@ def main(argv: list[str] | None = None) -> int:
         GitCodeClientError,
         GitDeliveryError,
         GitWorkspaceError,
+        IntakeContractError,
+        IntakeScanError,
+        ClaimStoreError,
         IssueLifecycleError,
         NativeRepairError,
         NativeValidationError,

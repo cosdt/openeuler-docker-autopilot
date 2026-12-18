@@ -1,0 +1,5 @@
+# 受信任的 Issue 请求者：其新建 Issue 识别通过后自动认领，无需人工确认。
+# 普通用户提交的 Issue 会先发布待确认评论，等待 intake-approvers.yml 或仓库
+# maintainer/owner 评论 `/autopilot approve <request_id>`。
+whitelist:
+  - openeuler-upgrade-bot

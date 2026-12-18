@@ -1,0 +1,13 @@
+# 普通用户 Issue 的人工审批人名单（GitCode 用户名，大小写不敏感）。
+# 仓库 maintainer/owner 也会被 ApprovalPolicy 通过 author_role 识别。
+approvers:
+  - duguhaotian
+  - feijianqiang
+  - gaodaweiky
+  - jimmieme
+  - lu-wei-army
+  - weibaohui
+  - wonleing
+  - yangzhao_kl
+  - zhaoyifan28
+  - zmr_2020

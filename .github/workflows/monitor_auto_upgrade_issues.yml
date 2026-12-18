@@ -8,11 +8,9 @@ name: Watch 【自动升级需求】 GitCode Issues
 # 对应旧监控工作流已删除，本入口是唯一的 Issue 认领入口。
 
 on:
-  # 主调度：hwy2 上的 auto-upgrade-issue-poll.timer 每 60 分钟调用 workflow_dispatch
-  # （安装脚本 deploy/auto-upgrade-issue-poll/install.sh）。
-  # GitHub 自带 cron 只作低频兜底（best-effort，可能长期延迟或丢跑）。
-  schedule:
-    - cron: '0 * * * *'
+  # 唯一调度：hwy2 上的 auto-upgrade-issue-poll.timer（安装脚本
+  # deploy/auto-upgrade-issue-poll/install.sh）按 60 分钟调用 workflow_dispatch。
+  # GitHub 自带 schedule 已移除，避免和本地 timer 叠加触发。
   workflow_dispatch:
     inputs:
       issue_number:
@@ -33,7 +31,7 @@ on:
 
 permissions:
   actions: write
-  contents: read
+  contents: write
 
 concurrency:
   group: auto-upgrade-issue-dispatch
@@ -150,4 +148,5 @@ jobs:
              [ -n "${ISSUE_NUMBER}" ]; then
             args+=(--issue-number "${ISSUE_NUMBER}")
           fi
-          python3 scripts/harness/flow.py issue-dispatch "${args[@]}"
+          python3 scripts/harness/flow.py issue-intake "${args[@]}" \
+            --state-branch autopilot-state
