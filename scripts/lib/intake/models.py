@@ -42,6 +42,7 @@ CLAIM_STATES = frozenset(
         "result_written",
         "deferred",
         "failed",
+        "ignored",
     }
 )
 
@@ -75,6 +76,8 @@ class IssueComment:
     @classmethod
     def from_mapping(cls, raw: Mapping[str, object]) -> "IssueComment":
         author = raw.get("author")
+        if not isinstance(author, Mapping):
+            author = raw.get("user")
         if isinstance(author, Mapping):
             author_name = _text(
                 author.get("username")
@@ -146,6 +149,8 @@ class IssueEnvelope:
             else:
                 raise IntakeContractError("comment must be an object")
         author = issue.get("author")
+        if not isinstance(author, Mapping):
+            author = issue.get("user")
         if isinstance(author, Mapping):
             author_name = _text(
                 author.get("username")

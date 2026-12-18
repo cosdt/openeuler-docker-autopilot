@@ -235,13 +235,46 @@
 | 已生成 PR | PR 已创建并关联 Issue，等待评审 | 去评审 PR，合入后 Issue 自动关闭 |
 | 已完成 | 本轮已处理完成 | 无需操作；如需关单请以关联 PR 合入为准 |
 | 未完成 / 需要人工处理 | 自动流程失败或需要人工判断 | 看评论里的失败摘要和运行链接，修正后重新提交 Issue |
-| 自动处理未启动 | 标题/正文不满足格式 | 按评论原因修正后重新提交 |
+| 自动处理未启动 | 标题/正文不满足格式或字段不合法 | 按评论原因修正后重新提交 |
+| 自动处理待维护者确认 | 普通用户需求等待人工审批 | 维护者评论 `/autopilot approve <request_id>` 或 `/autopilot reject <request_id> <原因>` |
+| 自动处理需要补充信息 | 识别缺少字段或存在歧义 | 修改 Issue 正文补充信息（第一版暂不解析评论里的自然语言） |
+| 检测到重复需求 | 同一需求已有活跃任务，本次未派发 | 到评论里关联的 Issue 跟进即可 |
 
 同一个软件已有进行中的 Issue 时，新 Issue 会在扫描时排队，等前一个完成后再被自动接纳。
 
 ---
 
-## 7. 常见拒绝原因
+## 7. 自然语言新建 Issue 与人工确认
+
+除上面的固定模板外，第一版支持直接**新建 Issue 用自然语言**描述需求（Issue 评论暂不解析自然语言，仅支持审批指令）：
+
+```text
+帮我把 istio 升级到 1.32.2，用 openEuler 24.03 LTS SP4
+```
+
+```text
+新建一个 kvrocks 2.16.0 镜像，源码 https://github.com/apache/kvrocks/tree/v2.16.0，领域 Database
+```
+
+```text
+把 openEuler 镜像升级到 24.03 LTS SP4，只做 HPC
+```
+
+- **旧固定模板继续兼容**，无需迁移。
+- **白名单用户**（`config/intake-whitelist.yml`，默认包含 bot）的 Issue 识别通过后自动认领并派发。
+- **普通用户**的 Issue 识别后不会立即派发，公共层会回写一条“自动处理待维护者确认”评论，包含识别结果、`request_id` 和路由信息。
+- **维护者确认**：由 GitCode 仓库 maintainer/owner 或 `config/intake-approvers.yml` 中的审批人在 Issue 评论中发送固定指令：
+  - 确认执行：`/autopilot approve <request_id>`
+  - 拒绝执行：`/autopilot reject <request_id> <原因>`
+  - 重新识别：`/autopilot recheck <request_id>`
+- 非审批人指令、提交者自审、过期 `request_id` 的指令会被忽略；Issue 正文修改后需重新识别并生成新的 `request_id`。
+- 信息不足或被拒绝时 Issue 保持打开，公共层评论说明缺失字段或原因；用户可修改正文等待下一轮扫描重新识别，或关闭后重新提交。
+- 自然语言识别的模型配置与场景 Agent 一致，复用仓库统一的 `AI_MODEL` / `AI_PROVIDER_ID` / `OPENAI_BASE_URL` / `AI_API_KEY`。
+- **调度**：只保留 hwy2 上的 `auto-upgrade-issue-poll.timer`（60 分钟一次），GitHub Actions 的定时 schedule 已移除。
+
+---
+
+## 8. 常见拒绝原因
 
 | 回帖原因 | 修正方式 |
 |---|---|
@@ -262,7 +295,7 @@
 
 ---
 
-## 8. FAQ
+## 9. FAQ
 
 **Q：版本号写错了能改吗？**
 A：Issue 还在「新建」时可以直接编辑；已「已接纳」后请等本次结束，再重新提一个正确的 Issue。
