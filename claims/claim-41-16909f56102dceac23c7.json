@@ -1,0 +1,47 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "",
+  "claim_id": "claim-41-16909f56102dceac23c7",
+  "created_at": "2026-12-18T16:00:42Z",
+  "dedupe_key": "need-info:openeuler/openeuler-docker-images:41:req-64f0553731d50122",
+  "dispatch_inputs": {},
+  "executor_workflow": "none",
+  "history": [
+    {
+      "at": "2026-12-18T16:00:42Z",
+      "reason": "缺少字段: os_version; 请问需要更新哪个 openEuler 基础镜像版本（例如 24.03-lts-sp4、22.03-lts-sp4），以及是否针对特定 CVE/软件包？",
+      "state": "need-info"
+    }
+  ],
+  "issue_number": 41,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [],
+    "clarification_question": "请问需要更新哪个 openEuler 基础镜像版本（例如 24.03-lts-sp4、22.03-lts-sp4），以及是否针对特定 CVE/软件包？",
+    "confidence": 0.82,
+    "intent": "upgrade_openeuler",
+    "missing_fields": [
+      "os_version"
+    ],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "openeuler",
+      "app_display_name": "openEuler",
+      "domain": "Others",
+      "evidence": {},
+      "os_version": "",
+      "scope": [],
+      "source_url": "",
+      "version": ""
+    }
+  },
+  "request_id": "req-64f0553731d50122",
+  "scenario": "reject",
+  "state": "need-info",
+  "updated_at": "2026-12-18T16:00:42Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
