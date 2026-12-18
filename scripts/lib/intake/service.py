@@ -20,6 +20,7 @@ from scripts.lib.intake.claim_store import (
 )
 from scripts.lib.intake.fast_parser import FastParseError, try_fast_parse
 from scripts.lib.intake.models import (
+    ClaimPlan,
     ClaimRecord,
     IntakeContractError,
     IssueComment,
@@ -123,6 +124,7 @@ class ScanSummary:
 
 DispatchFn = Callable[[str, Mapping[str, object], int], None]
 RecognizeFallback = Callable[[IssueEnvelope], RecognizedRequest | None]
+ClaimReview = Callable[..., ClaimPlan]
 
 
 class IntakeService:
@@ -139,6 +141,7 @@ class IntakeService:
         route_policy: RoutePolicy | None = None,
         dispatch_workflow: DispatchFn,
         recognize_fallback: RecognizeFallback | None = None,
+        claim_agent: ClaimReview | None = None,
         clock: Callable[[], datetime] = _utc_now,
         lease_ttl_minutes: int = 15,
     ):
@@ -150,6 +153,7 @@ class IntakeService:
         self.route_policy = route_policy or RoutePolicy(target_repo=target_repo)
         self.dispatch_workflow = dispatch_workflow
         self.recognize_fallback = recognize_fallback
+        self.claim_agent = claim_agent
         self.clock = clock
         self.lease_ttl = timedelta(minutes=lease_ttl_minutes)
 
@@ -586,6 +590,54 @@ class IntakeService:
                 summary=summary,
             )
 
+        claim_plan: ClaimPlan | None = None
+        if self.claim_agent is not None:
+            try:
+                candidate = self.claim_agent(
+                    envelope=envelope,
+                    recognized=recognized,
+                    decision=decision,
+                    active_claims=active_claims,
+                    comments=comments,
+                )
+            except Exception as error:
+                summary.errors.append(
+                    {
+                        "issue_number": issue_number,
+                        "stage": "claim_agent",
+                        "error": str(error),
+                    }
+                )
+            else:
+                if isinstance(candidate, ClaimPlan):
+                    claim_plan = candidate
+
+        if (
+            claim_plan is not None
+            and claim_plan.action == "duplicate"
+            and claim_plan.linked_issue
+        ):
+            linked = next(
+                (
+                    other
+                    for other in active_claims
+                    if other.record.issue_number == claim_plan.linked_issue
+                    and other.record.issue_number != issue_number
+                ),
+                None,
+            )
+            if linked is not None:
+                return self._record_duplicate(
+                    envelope=envelope,
+                    comments=comments,
+                    recognized=recognized,
+                    existing=existing,
+                    linked_issue=linked.record.issue_number,
+                    decision=decision,
+                    now=now,
+                    summary=summary,
+                )
+
         for other in active_claims:
             if (
                 other.record.issue_number != issue_number
@@ -656,12 +708,20 @@ class IntakeService:
             if not _comment_contains_request(
                 comments, request_id, PENDING_APPROVAL_MARKER
             ):
+                agent_note = (
+                    claim_plan.user_message
+                    if claim_plan is not None
+                    and claim_plan.action in {"claim", "pending_approval"}
+                    and claim_plan.confidence >= 0.75
+                    else ""
+                )
                 self._create_comment(
                     issue_number,
                     render_pending_approval_comment(
                         recognized=recognized,
                         decision=decision,
                         request_id=request_id,
+                        agent_note=agent_note,
                     ),
                 )
             summary.pending_approval.append(
@@ -901,14 +961,20 @@ class IntakeService:
                 )
                 continue
             issue_claims = claims_by_issue.get(number, [])
-            terminal = next(
-                (
-                    stored
-                    for stored in issue_claims
-                    if stored.record.state in TERMINAL_CLAIM_STATES
-                ),
-                None,
-            )
+            body_hash = _issue_body_hash(envelope)
+            terminal = None
+            stale_ignored = None
+            for stored in issue_claims:
+                record = stored.record
+                if record.state == "ignored":
+                    if record.dedupe_key.endswith(f":{body_hash}"):
+                        terminal = stored
+                        break
+                    stale_ignored = stored
+                    continue
+                if record.state in TERMINAL_CLAIM_STATES:
+                    terminal = stored
+                    break
             if terminal is not None:
                 summary.skipped.append(
                     {
@@ -970,18 +1036,30 @@ class IntakeService:
 
                 # No active claim yet: inspect markers/approval context.
                 comments = self._list_comments(number)
-                if need_info is not None:
+                reuse = need_info if need_info is not None else stale_ignored
+                if reuse is not None:
                     parsed = self._recognize_or_fallback(envelope)
                     if parsed is None:
-                        summary.skipped.append(
-                            {
-                                "issue_number": number,
-                                "reason": "still need info",
-                            }
-                        )
+                        if reuse.record.state == "ignored":
+                            self._record_ignored(
+                                envelope=envelope,
+                                existing=reuse,
+                                now=now,
+                                summary=summary,
+                            )
+                        else:
+                            summary.skipped.append(
+                                {
+                                    "issue_number": number,
+                                    "reason": "still need info",
+                                }
+                            )
                         continue
                     new_request_id = request_id_for(parsed)
-                    if new_request_id == need_info.record.request_id:
+                    if (
+                        reuse.record.state == "need-info"
+                        and new_request_id == reuse.record.request_id
+                    ):
                         summary.skipped.append(
                             {
                                 "issue_number": number,
@@ -994,7 +1072,7 @@ class IntakeService:
                         envelope=envelope,
                         comments=comments,
                         recognized=parsed,
-                        existing=need_info,
+                        existing=reuse,
                         now=now,
                         summary=summary,
                         active_claims=claims,
@@ -1027,12 +1105,20 @@ class IntakeService:
                         self._remember(summary, rejected)
                     continue
                 if parsed is None:
-                    summary.skipped.append(
-                        {
-                            "issue_number": number,
-                            "reason": "not recognized as an image request",
-                        }
-                    )
+                    if self.recognize_fallback is not None:
+                        self._record_ignored(
+                            envelope=envelope,
+                            existing=None,
+                            now=now,
+                            summary=summary,
+                        )
+                    else:
+                        summary.skipped.append(
+                            {
+                                "issue_number": number,
+                                "reason": "not recognized as an image request",
+                            }
+                        )
                     continue
                 before = len(summary.dispatched)
                 self._handle_recognized(
@@ -1064,6 +1150,67 @@ class IntakeService:
                     }
                 )
         return summary.to_dict()
+
+    def _record_ignored(
+        self,
+        *,
+        envelope: IssueEnvelope,
+        existing: StoredClaim | None,
+        now: str,
+        summary: ScanSummary,
+    ) -> StoredClaim | None:
+        body_hash = _issue_body_hash(envelope)
+        dedupe_key = (
+            f"ignored:{self.target_repo.lower()}:{envelope.number}:{body_hash}"
+        )
+        if existing is not None:
+            updated = existing.record.with_state(
+                "ignored",
+                now=now,
+                reason="not recognized as an image request",
+                dedupe_key=dedupe_key,
+                scenario="",
+                executor_workflow="",
+                dispatch_inputs={},
+                recognized={},
+                request_id="",
+            )
+            stored = self.store.update(updated, existing.sha)
+            self._remember(summary, stored)
+            summary.skipped.append(
+                {
+                    "issue_number": envelope.number,
+                    "reason": "not recognized as an image request",
+                }
+            )
+            return stored
+        record = ClaimRecord(
+            claim_id=claim_id_for(envelope.number, dedupe_key),
+            issue_number=envelope.number,
+            dedupe_key=dedupe_key,
+            state="ignored",
+            created_at=now,
+            updated_at=now,
+            history=(
+                {
+                    "state": "ignored",
+                    "at": now,
+                    "reason": "not recognized as an image request",
+                },
+            ),
+        )
+        try:
+            stored = self.store.create(record)
+        except ClaimAlreadyExistsError:
+            return None
+        self._remember(summary, stored)
+        summary.skipped.append(
+            {
+                "issue_number": envelope.number,
+                "reason": "not recognized as an image request",
+            }
+        )
+        return stored
 
     def _record_rejected_parse_error(
         self,
@@ -1103,6 +1250,12 @@ class IntakeService:
             {"issue_number": envelope.number, "reason": reason}
         )
         return stored
+
+
+def _issue_body_hash(envelope: IssueEnvelope) -> str:
+    return hashlib.sha256(
+        (envelope.title + "\n" + envelope.body).encode("utf-8")
+    ).hexdigest()[:12]
 
 
 def _comment_contains_request(

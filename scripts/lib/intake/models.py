@@ -42,6 +42,7 @@ CLAIM_STATES = frozenset(
         "result_written",
         "deferred",
         "failed",
+        "ignored",
     }
 )
 
