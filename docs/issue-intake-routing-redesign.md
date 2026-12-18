@@ -491,7 +491,7 @@ Agent 复用现有 `scripts/lib/ai_provider.py` / `ai_runner.py`，与场景 Age
 - Agent 模型/配置与场景 Agent 一致。
 - 第一版覆盖全部三个场景。
 - 旧模板先兼容，测试确认后再下线。
-- 调度只保留 hwy2 timer（移除 GitHub schedule）。
+- 调度只保留 hwy2 timer（移除 GitHub schedule）；**测试期间临时改为手动触发**：monitor workflow 仅在显式传入 `issue_number` 或 `scan_pending=true` 时执行扫描，`auto-upgrade-issue-poll.sh` 默认不派发，需设置 `ENABLE_AUTO_ISSUE_POLL=true` 才恢复自动轮询。
 - **审批人名单**：GitCode 仓库 maintainer/owner + `config/intake-approvers.yml` 扩展名单。
 - **状态存储**：同仓 orphan 分支 `autopilot-state`，监控 workflow 增加最小 `contents: write` 权限。
 - **信息不足/被拒的普通用户 Issue**：Issue 保持打开，公共层评论说明缺失字段或拒绝原因，供用户修改正文后重新识别或关闭重提；不自动关闭。

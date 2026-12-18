@@ -51,6 +51,18 @@ def test_workflow_uses_common_intake_and_only_hwy2_timer_dispatches():
     assert "contents: write" in text
 
 
+def test_intake_is_manual_only_until_reenabled():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    dispatcher = DISPATCH.read_text(encoding="utf-8")
+
+    assert "scan_pending:" in workflow
+    assert "Enforce manual-only trigger" in workflow
+    assert "inputs.scan_pending == 'true'" in workflow
+    assert "inputs.issue_number != ''" in workflow
+    assert 'ENABLE_AUTO_ISSUE_POLL:-false' in dispatcher
+    assert "auto issue poll is disabled (manual trigger mode)" in dispatcher
+
+
 def test_units_and_installer_are_present():
     service = SERVICE.read_text(encoding="utf-8")
     installer = INSTALL.read_text(encoding="utf-8")
