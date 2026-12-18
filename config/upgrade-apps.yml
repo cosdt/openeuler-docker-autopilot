@@ -2582,3 +2582,8 @@ apps:
     app: pciutils
     domain: Others
   source_url: https://github.com/pciutils/pciutils
+- name: joysafety
+  docker:
+    app: joysafety
+    domain: AI
+  source_url: https://github.com/JoySafety/JoySafety
