@@ -629,13 +629,13 @@ apps:
   conda:
     package: trimmomatic
 - name: TypeScript
+  docker:
+    app: typescript
+    domain: Others
   conda:
     package: typescript
   version: 7.1.2
   source_url: https://github.com/microsoft/TypeScript
-  docker:
-    app: typescript
-    domain: Others
 - name: VaPoR
   conda:
     package: vapor
@@ -2607,3 +2607,8 @@ apps:
     app: agent-browser
     domain: AI
   source_url: https://github.com/vercel-labs/agent-browser
+- name: playwright
+  docker:
+    app: playwright
+    domain: Others
+  source_url: https://github.com/microsoft/playwright
