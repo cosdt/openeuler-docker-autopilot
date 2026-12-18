@@ -433,8 +433,8 @@ scripts/harness/flow.py
 Agent 复用现有 `scripts/lib/ai_provider.py` / `ai_runner.py`，与场景 Agent 使用同一套 `AI_MODEL`、`AI_PROVIDER_ID`、`OPENAI_BASE_URL`、`AI_API_KEY`、`AI_RUNNER` 配置和 secrets；不新增独立模型配置。
 
 工作流与调度调整：
-- `monitor_auto_upgrade_issues.yml` 只保留 `workflow_dispatch`，**移除 `schedule: cron: '0 * * * *'`**；唯一调度源是 hwy2 上的 `deploy/auto-upgrade-issue-poll/auto-upgrade-issue-poll.timer`（当前为每小时；部署时需重装/重载 timer，确认不再是 5 分钟）。
-- 监控 workflow 增加最小权限以写 `autopilot-state` 分支（或配置专用 token），并保留单实例 concurrency。
+- `monitor_auto_upgrade_issues.yml` 只保留 `workflow_dispatch`，**移除 `schedule: cron: '0 * * * *'`**；唯一调度源是 hwy2 上的 `deploy/auto-upgrade-issue-poll/auto-upgrade-issue-poll.timer`（当前旧监控链路保持每 5 分钟一次）。
+- 监控 workflow 后续切换到 `issue-intake` 时需要最小权限写 `autopilot-state` 分支（当前生产仍走旧 `issue-dispatch`，权限保持 `contents: read`），并保留单实例 concurrency。
 - 三个业务 workflow 只接收标准化 `TaskSpec`/`DispatchEnvelope`，不再自行解析 Issue 标题/正文。
 
 ## 10. 权限、安全与滥用控制
@@ -470,7 +470,7 @@ Agent 复用现有 `scripts/lib/ai_provider.py` / `ai_runner.py`，与场景 Age
 - **Phase 1（公共层重构，无 Agent）**：
   - 抽出 Intake 公共层，迁入现有模板解析和路由，保持行为一致；
   - 实现 ClaimStore（`autopilot-state` 分支）+ fail-closed + 租约 + 查活跃 run/PR；
-  - 移除 GitHub `schedule`，确认 hwy2 timer 为唯一调度并改为目标周期（60 分钟）。
+  - 移除 GitHub `schedule`，确认 hwy2 timer 为唯一调度；旧监控链路保持 5 分钟周期，新 intake 切换时再调整。
 - **Phase 2（新建 Issue 自然语言识别）**：
   - Fast Path 不变，新增 Recognition Agent 处理新建 Issue 自然语言；
   - 上线白名单自动 + 普通用户维护者审批流程；
@@ -491,7 +491,7 @@ Agent 复用现有 `scripts/lib/ai_provider.py` / `ai_runner.py`，与场景 Age
 - Agent 模型/配置与场景 Agent 一致。
 - 第一版覆盖全部三个场景。
 - 旧模板先兼容，测试确认后再下线。
-- 调度只保留 hwy2 timer（移除 GitHub schedule）；**测试期间临时改为手动触发**：monitor workflow 仅在显式传入 `issue_number` 或 `scan_pending=true` 时执行扫描，`auto-upgrade-issue-poll.sh` 默认不派发，需设置 `ENABLE_AUTO_ISSUE_POLL=true` 才恢复自动轮询。
+- 调度只保留 hwy2 timer（移除 GitHub schedule）。**当前生产仍运行旧监控链路**：`monitor_auto_upgrade_issues.yml` 每 5 分钟由 hwy2 timer 派发并调用旧 `issue-dispatch`，只处理固定模板 Issue；新的 `issue-intake` 特性（ClaimStore/审批/Agent）保留在代码中，等后续测试确认后再切换。新增 `config/intake-approvers.yml` 审批人名单已包含 `m0_46560176`。
 - **审批人名单**：GitCode 仓库 maintainer/owner + `config/intake-approvers.yml` 扩展名单。
 - **状态存储**：同仓 orphan 分支 `autopilot-state`，监控 workflow 增加最小 `contents: write` 权限。
 - **信息不足/被拒的普通用户 Issue**：Issue 保持打开，公共层评论说明缺失字段或拒绝原因，供用户修改正文后重新识别或关闭重提；不自动关闭。

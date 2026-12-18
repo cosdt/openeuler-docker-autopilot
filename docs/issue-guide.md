@@ -270,19 +270,12 @@
 - 非审批人指令、提交者自审、过期 `request_id` 的指令会被忽略；Issue 正文修改后需重新识别并生成新的 `request_id`。
 - 信息不足或被拒绝时 Issue 保持打开，公共层评论说明缺失字段或原因；用户可修改正文等待下一轮扫描重新识别，或关闭后重新提交。
 - 自然语言识别的模型配置与场景 Agent 一致，复用仓库统一的 `AI_MODEL` / `AI_PROVIDER_ID` / `OPENAI_BASE_URL` / `AI_API_KEY`。
-- **触发方式（当前为手动触发模式）**：Issue Intake 暂不自动扫描，GitHub Actions 的原有 schedule 已移除，hwy2 timer 脚本默认也不派发（设置 `ENABLE_AUTO_ISSUE_POLL=true` 才恢复自动轮询）。手动处理单个 Issue：
+- **触发方式（当前仍运行旧监控）**：生产链路继续由 hwy2 上的 `auto-upgrade-issue-poll.timer` 每 **5 分钟**派发 `monitor_auto_upgrade_issues.yml`，工作流调用旧 `flow.py issue-dispatch`，只处理固定模板 Issue。新的自然语言 `issue-intake`（白名单/审批/ClaimStore/Agent）已保留在代码库中，待后续测试确认后再切换接入自动监控。临时手动触发旧 Issue 扫描：
   ```bash
   gh workflow run monitor_auto_upgrade_issues.yml \
     --repo cosdt/openeuler-docker-autopilot \
-    -f issue_number=<Issue号>
+    -f max_issues=3
   ```
-  手动全量扫描待处理 Issue：
-  ```bash
-  gh workflow run monitor_auto_upgrade_issues.yml \
-    --repo cosdt/openeuler-docker-autopilot \
-    -f scan_pending=true -f max_issues=3
-  ```
-  如果要临时关闭 hwy2 上旧的 timer，可执行 `sudo systemctl disable --now auto-upgrade-issue-poll.timer`。
 
 ---
 

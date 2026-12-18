@@ -8,20 +8,15 @@ name: Watch 【自动升级需求】 GitCode Issues
 # 对应旧监控工作流已删除，本入口是唯一的 Issue 认领入口。
 
 on:
-  # 当前为手动触发模式：Issue Intake 不再自动扫描，避免测试期间被后台 timer 自动认领。
-  # 手动处理单个 Issue：workflow_dispatch 时填写 issue_number。
-  # 手动全量扫描：显式把 scan_pending 设为 true（默认 false）。
+  # 生产环境继续运行旧 Issue 监控：hwy2 上 auto-upgrade-issue-poll.timer 每 5 分钟
+  # 通过 workflow_dispatch 触发；新的 issue-intake 特性暂不接入自动轮询，后续测试
+  # 确认后再切换。GitHub 自带 schedule 已移除，避免和本地 timer 叠加触发。
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Exact GitCode Issue number (manual single-issue trigger)"
+        description: "Exact GitCode Issue number; empty scans pending Issues"
         required: false
         type: string
-      scan_pending:
-        description: "Manually scan pending Issues; must be true for a full scan"
-        required: false
-        type: boolean
-        default: false
       max_issues:
         description: "Maximum Issues claimed in one scan run"
         required: false
@@ -36,7 +31,7 @@ on:
 
 permissions:
   actions: write
-  contents: write
+  contents: read
 
 concurrency:
   group: auto-upgrade-issue-dispatch
@@ -55,16 +50,6 @@ jobs:
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Enforce manual-only trigger
-        if: >-
-          ${{ github.event_name == 'workflow_dispatch' &&
-              inputs.annotate_issues == '' &&
-              inputs.issue_number == '' &&
-              inputs.scan_pending != 'true' }}
-        run: |
-          echo "Issue intake is in manual-trigger mode; skipping this automatic dispatch."
-          echo "Provide issue_number to process one Issue, or set scan_pending=true to scan pending Issues manually."
 
       - name: Validate optional Issue number
         if: >-
@@ -139,17 +124,11 @@ jobs:
       - name: Claim Issues and dispatch their scenarios
         if: >-
           ${{ !(github.event_name == 'workflow_dispatch' &&
-              inputs.annotate_issues != '') &&
-              (inputs.issue_number != '' || inputs.scan_pending == 'true') }}
+              inputs.annotate_issues != '') }}
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
-          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
-          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
-          OPENAI_BASE_URL: >-
-            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           MAX_ISSUES: ${{ inputs.max_issues || '3' }}
         run: |
@@ -169,5 +148,4 @@ jobs:
              [ -n "${ISSUE_NUMBER}" ]; then
             args+=(--issue-number "${ISSUE_NUMBER}")
           fi
-          python3 scripts/harness/flow.py issue-intake "${args[@]}" \
-            --state-branch autopilot-state
+          python3 scripts/harness/flow.py issue-dispatch "${args[@]}"

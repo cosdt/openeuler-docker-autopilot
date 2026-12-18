@@ -24,10 +24,10 @@ def test_dispatch_script_targets_unified_monitor():
     assert "name: Watch 【自动升级需求】 GitCode Issues" in workflow
 
 
-def test_timer_runs_every_60_minutes():
+def test_timer_runs_every_5_minutes():
     timer = TIMER.read_text(encoding="utf-8")
 
-    assert "OnCalendar=hourly" in timer
+    assert "OnCalendar=*:0/5" in timer
     assert "Unit=auto-upgrade-issue-poll.service" in timer
 
 
@@ -42,25 +42,18 @@ def test_workflow_does_not_modify_issue_status():
     assert "Annotate requested Issues" in text
 
 
-def test_workflow_uses_common_intake_and_only_hwy2_timer_dispatches():
-    text = WORKFLOW.read_text(encoding="utf-8")
-
-    assert "schedule:" not in text
-    assert "issue-intake" in text
-    assert "--state-branch autopilot-state" in text
-    assert "contents: write" in text
-
-
-def test_intake_is_manual_only_until_reenabled():
+def test_workflow_keeps_legacy_issue_dispatch_every_5_minutes():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     dispatcher = DISPATCH.read_text(encoding="utf-8")
 
-    assert "scan_pending:" in workflow
-    assert "Enforce manual-only trigger" in workflow
-    assert "inputs.scan_pending == 'true'" in workflow
-    assert "inputs.issue_number != ''" in workflow
-    assert 'ENABLE_AUTO_ISSUE_POLL:-false' in dispatcher
-    assert "auto issue poll is disabled (manual trigger mode)" in dispatcher
+    assert "schedule:" not in workflow
+    assert "issue-dispatch" in workflow
+    assert "flow.py issue-intake" not in workflow
+    assert "contents: read" in workflow
+    assert "scan_pending:" not in workflow
+    assert "Enforce manual-only trigger" not in workflow
+    assert "ENABLE_AUTO_ISSUE_POLL" not in dispatcher
+    assert '"dispatches"' in dispatcher or "/dispatches" in dispatcher
 
 
 def test_units_and_installer_are_present():
