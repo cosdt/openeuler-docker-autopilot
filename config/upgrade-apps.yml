@@ -2612,3 +2612,8 @@ apps:
     app: playwright
     domain: Others
   source_url: https://github.com/microsoft/playwright
+- name: gozstd
+  docker:
+    app: gozstd
+    domain: Others
+  source_url: https://github.com/valyala/gozstd
