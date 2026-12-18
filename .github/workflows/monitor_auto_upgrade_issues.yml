@@ -8,15 +8,20 @@ name: Watch 【自动升级需求】 GitCode Issues
 # 对应旧监控工作流已删除，本入口是唯一的 Issue 认领入口。
 
 on:
-  # 唯一调度：hwy2 上的 auto-upgrade-issue-poll.timer（安装脚本
-  # deploy/auto-upgrade-issue-poll/install.sh）按 60 分钟调用 workflow_dispatch。
-  # GitHub 自带 schedule 已移除，避免和本地 timer 叠加触发。
+  # 当前为手动触发模式：Issue Intake 不再自动扫描，避免测试期间被后台 timer 自动认领。
+  # 手动处理单个 Issue：workflow_dispatch 时填写 issue_number。
+  # 手动全量扫描：显式把 scan_pending 设为 true（默认 false）。
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Exact GitCode Issue number; empty scans pending Issues"
+        description: "Exact GitCode Issue number (manual single-issue trigger)"
         required: false
         type: string
+      scan_pending:
+        description: "Manually scan pending Issues; must be true for a full scan"
+        required: false
+        type: boolean
+        default: false
       max_issues:
         description: "Maximum Issues claimed in one scan run"
         required: false
@@ -50,6 +55,16 @@ jobs:
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Enforce manual-only trigger
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' &&
+              inputs.annotate_issues == '' &&
+              inputs.issue_number == '' &&
+              inputs.scan_pending != 'true' }}
+        run: |
+          echo "Issue intake is in manual-trigger mode; skipping this automatic dispatch."
+          echo "Provide issue_number to process one Issue, or set scan_pending=true to scan pending Issues manually."
 
       - name: Validate optional Issue number
         if: >-
@@ -124,7 +139,8 @@ jobs:
       - name: Claim Issues and dispatch their scenarios
         if: >-
           ${{ !(github.event_name == 'workflow_dispatch' &&
-              inputs.annotate_issues != '') }}
+              inputs.annotate_issues != '') &&
+              (inputs.issue_number != '' || inputs.scan_pending == 'true') }}
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}

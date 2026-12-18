@@ -6,6 +6,14 @@
 # 旧标题 【new-image】 / 【new-version】 / 【oe-upgrade】 已不再支持。
 set -euo pipefail
 
+# 当前 Issue Intake 为手动触发模式：默认不自动派发监控工作流。
+# 测试确认后如需恢复 hwy2 timer 自动轮询，在 timer 的 service 环境中设置
+# ENABLE_AUTO_ISSUE_POLL=true 后再启用 timer。
+if [ "${ENABLE_AUTO_ISSUE_POLL:-false}" != "true" ]; then
+  echo "auto issue poll is disabled (manual trigger mode); set ENABLE_AUTO_ISSUE_POLL=true to re-enable" >&2
+  exit 0
+fi
+
 TOKEN_FILE="${TOKEN_FILE:-/etc/oe-issue-poll/token}"
 REPO="${REPO:-cosdt/openeuler-docker-autopilot}"
 WORKFLOW="${WORKFLOW:-monitor_auto_upgrade_issues.yml}"
