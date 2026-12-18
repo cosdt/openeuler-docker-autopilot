@@ -13,7 +13,7 @@ from typing import Any, Callable, Mapping
 from scripts.lib.gitcode_client import GitCodeResource
 from scripts.lib.issue_comment import render_result_comment
 from scripts.lib.issue_router import (
-    AUTO_UPGRADE_TITLE_PREFIX,
+    ISSUE_TITLE_PREFIXES,
     SCENARIO_NEW_IMAGE,
     SCENARIO_UPGRADE,
 )
@@ -624,14 +624,25 @@ def claim_routed_issue(
     dispatch: Callable[[str, Any, int], None],
     accepted_comments: Mapping[str, str],
 ) -> ClaimedRoutedIssue | None:
-    """Claim one ``【自动升级需求】`` Issue and dispatch its scenario."""
+    """Claim one ``【自动升级需求】`` or ``【新建镜像需求】`` Issue and dispatch its scenario."""
 
     if issue_number is None:
-        issues = client.list_issues(
-            target_repo=target_repo,
-            state="open",
-            search=AUTO_UPGRADE_TITLE_PREFIX,
-        )
+        issues: list[Mapping[str, object]] = []
+        seen_issue_keys: set[object] = set()
+        for prefix in ISSUE_TITLE_PREFIXES:
+            for candidate in client.list_issues(
+                target_repo=target_repo,
+                state="open",
+                search=prefix,
+            ):
+                try:
+                    issue_key: object = _issue_number(candidate)
+                except IssueLifecycleError:
+                    issue_key = id(candidate)
+                if issue_key in seen_issue_keys:
+                    continue
+                seen_issue_keys.add(issue_key)
+                issues.append(candidate)
         comments_by_number: dict[int, list[str]] = {}
         for candidate in issues:
             if _issue_status(candidate) not in (

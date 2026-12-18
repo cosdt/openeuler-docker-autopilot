@@ -26,6 +26,9 @@ LEGACY_UPGRADE_TITLE = (
 NEW_IMAGE_TITLE = (
     "【自动升级需求】add kvrocks 2.16.0 docker image on openEuler 24.03-LTS-SP4"
 )
+NEW_IMAGE_ADD_TITLE = (
+    "【新建镜像需求】add kvrocks to 2.16.0 on openEuler 24.03-LTS-SP4"
+)
 OE_UPGRADE_TITLE = (
     "【自动升级需求】upgrade openEuler to 24.03-LTS-SP4"
 )
@@ -68,6 +71,7 @@ def _oe_body():
         (UPGRADE_TITLE_WITH_SPACED_APP, SCENARIO_UPGRADE),
         (UPGRADE_TITLE_WITH_NAME_SUFFIX, SCENARIO_UPGRADE),
         (NEW_IMAGE_TITLE, SCENARIO_NEW_IMAGE),
+        (NEW_IMAGE_ADD_TITLE, SCENARIO_NEW_IMAGE),
         (OE_UPGRADE_TITLE, SCENARIO_OE_UPGRADE),
     ],
 )
@@ -221,6 +225,47 @@ def test_explicit_new_image_issue_number_routes_to_scenario_one():
     assert dispatched[0][1].app == "kvrocks"
 
 
+def _new_image_table_body():
+    return (
+        "| 字段 | 值 |\n"
+        "| :--- | :--- |\n"
+        "| **软件名** | kvrocks |\n"
+        "| **源码仓库** | https://github.com/apache/kvrocks/tree/v2.16.0 |\n"
+        "| **软件版本** | 2.16.0 |\n"
+        "| **上游支持检查点** | ignored |\n"
+    )
+
+
+def test_explicit_new_image_add_table_issue_routes_to_scenario_one():
+    from scripts.lib.issue_lifecycle import claim_routed_issue
+
+    client = _FakeClient(
+        [_issue(62, NEW_IMAGE_ADD_TITLE, _new_image_table_body())]
+    )
+    dispatched = []
+
+    claimed = claim_routed_issue(
+        client=client,
+        target_repo=TARGET_REPO,
+        issue_number=62,
+        route=_route,
+        dispatch=lambda scenario, payload, number: dispatched.append(
+            (scenario, payload, number)
+        ),
+        accepted_comments=_comments(),
+    )
+
+    assert claimed is not None
+    assert claimed.scenario == SCENARIO_NEW_IMAGE
+    scenario, payload, number = dispatched[0]
+    assert scenario == SCENARIO_NEW_IMAGE
+    assert payload.app == "kvrocks"
+    assert payload.version == "2.16.0"
+    assert payload.source_url.endswith("/tree/v2.16.0")
+    assert payload.domain == "Others"
+    assert number == 62
+
+
 def test_explicit_oe_upgrade_issue_number_routes_to_scenario_three():
     from scripts.lib.issue_lifecycle import claim_routed_issue
 
@@ -265,6 +310,10 @@ def _route(issue):
 class _Task:
     def __init__(self, fields):
         self.app = fields["package_name"]
+        self.version = fields["app_version"]
+        self.os_version = fields["os_version"]
+        self.domain = fields["domain"]
+        self.source_url = fields["source_repo_url"]
 
 
 class _FakeClient:

@@ -96,6 +96,75 @@ def test_parse_target_repository_minimal_bilingual_issue():
     }
 
 
+def test_parse_new_image_add_table_parses_only_software_fields():
+    body = """| 字段 | 值 |
+| :--- | :--- |
+| **软件名** | kvrocks |
+| **源码仓库** | https://github.com/apache/kvrocks/tree/v2.16.0 |
+| **软件版本** | 2.16.0 |
+| **上游支持检查点** | kp.l1.arm_ci |
+| **门禁路径** | .github/workflows/ci.yml |
+| **安装候选** | source |
+"""
+    fields = parse_issue_request(
+        "【新建镜像需求】add kvrocks to 2.16.0 on openEuler 24.03-LTS-SP4",
+        body,
+    )
+
+    assert fields == {
+        "package_name": "kvrocks",
+        "source_repo_url": "https://github.com/apache/kvrocks/tree/v2.16.0",
+        "domain": "Others",
+        "os_version": "24.03-LTS-SP4",
+        "app_version": "2.16.0",
+    }
+
+
+def test_parse_new_image_add_table_accepts_v_prefixed_body_version():
+    body = """软件名(software.name): kvrocks
+源码仓库(software.repo_url): https://github.com/apache/kvrocks
+软件版本(software.version): v2.16.0
+"""
+    fields = parse_issue_request(
+        "【新建镜像需求】add kvrocks to 2.16.0 on openEuler 24.03-LTS-SP4",
+        body,
+    )
+
+    assert fields["app_version"] == "2.16.0"
+    assert fields["source_repo_url"] == "https://github.com/apache/kvrocks"
+
+
+def test_parse_new_image_add_table_rejects_missing_or_mismatched_fields():
+    title = "【新建镜像需求】add kvrocks to 2.16.0 on openEuler 24.03-LTS-SP4"
+    with pytest.raises(IssueParseError, match="missing required fields"):
+        parse_issue_request(
+            title,
+            "| **软件名** | kvrocks |\n"
+            "| **源码仓库** | https://github.com/apache/kvrocks |\n",
+        )
+    with pytest.raises(IssueParseError, match="software.name"):
+        parse_issue_request(
+            title,
+            "| **软件名** | nginx |\n"
+            "| **源码仓库** | https://github.com/nginx/nginx |\n"
+            "| **软件版本** | 2.16.0 |\n",
+        )
+    with pytest.raises(IssueParseError, match="software.version"):
+        parse_issue_request(
+            title,
+            "| **软件名** | kvrocks |\n"
+            "| **源码仓库** | https://github.com/apache/kvrocks |\n"
+            "| **软件版本** | 2.17.0 |\n",
+        )
+    with pytest.raises(IssueParseError, match="HTTPS"):
+        parse_issue_request(
+            title,
+            "| **软件名** | kvrocks |\n"
+            "| **源码仓库** | http://github.com/apache/kvrocks |\n"
+            "| **软件版本** | 2.16.0 |\n",
+        )
+
+
 def test_parse_new_image_issue_accepts_the_unified_title():
     fields = parse_issue_request(
         "【自动升级需求】add kvrocks 2.16.0 docker image on openEuler 24.03-LTS-SP4",
