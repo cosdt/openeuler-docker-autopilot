@@ -507,7 +507,8 @@ def test_successful_run_without_a_docker_pr_only_comments_the_issue():
     assert client.issue["state"] == "open"
     assert client.issue["issue_state"] == "已接纳"
     assert [name for name, _ in client.calls] == ["get", "pulls", "comment"]
-    assert "结果已回写评论" in client.calls[2][1]["body"]
+    assert client.calls[2][1]["body"].startswith("## 自动升级流水线已完成")
+    assert "结果已回写评论" not in client.calls[2][1]["body"]
 
 
 def test_linked_open_docker_pr_keeps_a_pr_less_success_open():
@@ -1040,7 +1041,8 @@ def test_upgrade_issue_is_finalized_from_scenario_two_result(
             assert pr_url in comment
             assert "Issue 保持打开" in comment
         else:
-            assert "结果已回写评论" in comment
+            assert "自动升级流水线已完成" in comment
+            assert "结果已回写评论" not in comment
             assert "Pull request" not in comment
     else:
         assert "自动升级流水线未完成" in comment

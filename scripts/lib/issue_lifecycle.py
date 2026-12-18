@@ -793,7 +793,7 @@ def _finalize_issue(
             )
             status = "✅ 已生成 PR（等待合入后自动关闭）"
         else:
-            headline = f"{pipeline_label}已完成，结果已回写评论。"
+            headline = f"{pipeline_label}已完成。"
             status = "✅ 已完成"
         comment = render_result_comment(
             scenario=scenario,
@@ -826,7 +826,7 @@ def _finalize_issue(
             evidence=evidence_summary,
         )
     else:
-        headline = f"{pipeline_label}未完成，需要人工处理；结果已回写评论。"
+        headline = f"{pipeline_label}未完成，需要人工处理。"
         comment = render_result_comment(
             scenario=scenario,
             headline=headline,
