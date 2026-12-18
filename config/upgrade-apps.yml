@@ -2562,3 +2562,8 @@ apps:
     app: cubesandbox
     domain: AI
   source_url: https://github.com/tencentcloud/cubesandbox
+- name: opensandbox
+  docker:
+    app: opensandbox
+    domain: AI
+  source_url: https://github.com/opensandbox-group/OpenSandbox
