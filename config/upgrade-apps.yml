@@ -631,11 +631,11 @@ apps:
 - name: TypeScript
   conda:
     package: typescript
-  create:
-    app: typescript
-    domain: Others
   version: 7.1.2
   source_url: https://github.com/microsoft/TypeScript
+  docker:
+    app: typescript
+    domain: Others
 - name: VaPoR
   conda:
     package: vapor
