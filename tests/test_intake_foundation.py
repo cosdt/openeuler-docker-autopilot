@@ -186,6 +186,8 @@ def test_router_maps_all_three_scenarios_to_workflow_inputs():
     assert decision.dispatch_inputs == {
         "tracking_issue_number": "63",
         "mode": "plan",
+        "oe_version": "24.03-lts-sp4",
+        "scope": "HPC",
     }
 
 

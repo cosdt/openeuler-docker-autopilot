@@ -51,6 +51,7 @@ def render_pending_approval_comment(
     recognized: RecognizedRequest,
     decision: RouteDecision,
     request_id: str,
+    agent_note: str = "",
 ) -> str:
     target = recognized.target
     summary = [
@@ -72,6 +73,8 @@ def render_pending_approval_comment(
         )
     if recognized.source == "agent":
         summary.append(f"- **识别方式**：Agent（confidence={recognized.confidence:.2f}）")
+    if agent_note.strip():
+        summary.append(f"- **Claim Agent 提示**：{agent_note.strip()}")
     lines = [
         "## 自动处理待维护者确认",
         "",

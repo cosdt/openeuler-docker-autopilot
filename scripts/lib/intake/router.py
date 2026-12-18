@@ -12,7 +12,12 @@ from scripts.lib.intake.models import (
     RecognizedRequest,
     RouteDecision,
 )
-from scripts.lib.intake.registry import RegistrySnapshot, normalize_domain
+from scripts.lib.intake.registry import (
+    UPGRADE_DOMAINS,
+    RegistrySnapshot,
+    normalize_domain,
+    normalize_os_version,
+)
 from scripts.lib.task_spec import TaskSpec, TaskSpecError
 
 
@@ -127,21 +132,36 @@ def route_request(
         )
 
     if request.intent == "upgrade_openeuler":
-        try:
-            os_version = _require_os(request)
-        except RouteError as error:
+        raw_os = request.target.os_version.strip()
+        os_version = normalize_os_version(raw_os)
+        if not os_version:
             return _reject(
                 request,
                 issue_number=issue_number,
                 policy=route_policy,
-                reason=str(error),
+                reason=(
+                    f"unsupported openEuler version: {raw_os!r}"
+                    if raw_os
+                    else "os_version is required"
+                ),
             )
+        scope_values = tuple(
+            normalize_domain(item) or str(item).strip()
+            for item in request.target.scope
+            if str(item).strip()
+        )
+        if not scope_values or set(scope_values) == set(UPGRADE_DOMAINS):
+            scope_input = "all"
+        else:
+            scope_input = ",".join(scope_values)
         return RouteDecision(
             scenario="oe-upgrade",
             executor_workflow=route_policy.oe_upgrade_workflow,
             dispatch_inputs={
                 "tracking_issue_number": str(issue_number),
                 "mode": "plan",
+                "oe_version": os_version,
+                "scope": scope_input,
             },
             dedupe_key=f"oe-upgrade:{route_policy.target_repo.lower()}:{os_version}",
             reason="openEuler version upgrade request",
@@ -161,14 +181,22 @@ def route_request(
 
     target = request.target
     entry = snapshot.resolve_app(target.app)
-    app_name = str(target.app).strip()
-    if entry is not None and entry.docker_app:
-        app_name = entry.docker_app
+    raw_app_name = str(target.app).strip()
+    if request.intent == "create_image":
+        app_name = (
+            entry.docker_app if entry is not None and entry.docker_app
+            else raw_app_name.lower()
+        )
+    else:
+        app_name = entry.name if entry is not None else raw_app_name
+    domain = normalize_domain(target.domain)
+    if not domain and entry is not None:
+        domain = normalize_domain(entry.domain)
+    source_url = target.source_url.strip()
+    if not source_url and entry is not None:
+        source_url = entry.source_url
 
     if request.intent == "create_image":
-        domain = normalize_domain(target.domain)
-        if not domain and entry is not None:
-            domain = normalize_domain(entry.domain)
         if not domain:
             domain = "Others"
         try:
@@ -178,7 +206,7 @@ def route_request(
                     "version": target.version,
                     "os_version": os_version,
                     "domain": domain,
-                    "source_url": target.source_url,
+                    "source_url": source_url,
                 }
             )
         except TaskSpecError as error:
@@ -218,7 +246,7 @@ def route_request(
             "app": app_name,
             "version": target.version,
             "os_version": os_version,
-            "source_url": target.source_url,
+            "source_url": source_url,
             "source_issue": str(issue_number),
         }
         if evidence_payload:

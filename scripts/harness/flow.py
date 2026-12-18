@@ -39,12 +39,15 @@ from scripts.lib.gitcode_client import (
     GitCodeClient,
     GitCodeClientError,
 )
+from scripts.lib.intake.ai_client import OpenAICompatibleAgentClient
 from scripts.lib.intake.approval import ApprovalConfig
+from scripts.lib.intake.claim_agent import ClaimAgent
 from scripts.lib.intake.claim_store import (
     ClaimStoreError,
     GitHubContentsClaimStore,
 )
 from scripts.lib.intake.models import IntakeContractError
+from scripts.lib.intake.recognition_agent import RecognitionAgent
 from scripts.lib.intake.registry import RegistrySnapshot
 from scripts.lib.intake.router import RoutePolicy
 from scripts.lib.intake.service import IntakeScanError, IntakeService
@@ -75,6 +78,7 @@ from scripts.lib.oe_upgrade_contract import (
     InvocationOptions,
     UpgradeContractError,
     UpgradeRequest,
+    normalize_oe_version,
     normalize_scope,
     parse_upgrade_issue,
     request_key as upgrade_request_key,
@@ -280,6 +284,14 @@ def _oe_upgrade_advance(args: argparse.Namespace) -> None:
         expected_oe = args.oe_version or persisted_request.oe_version
         expected_scope = args.scope or persisted_request.scope
         activity_request_key = persisted_request.request_key
+    elif args.oe_version and args.scope:
+        # The common intake layer passes validated values explicitly for
+        # natural-language Issues that have no legacy template body.
+        expected_oe = args.oe_version
+        expected_scope = args.scope
+        activity_request_key = upgrade_request_key(
+            issue_number, normalize_oe_version(args.oe_version)
+        )
     else:
         try:
             parsed = parse_upgrade_issue(
@@ -814,6 +826,13 @@ def _issue_intake(args: argparse.Namespace) -> None:
             inputs={str(key): str(value) for key, value in inputs.items()},
         )
 
+    recognizer = None
+    claim_agent = None
+    if ai_provider.api_key():
+        ai_client = OpenAICompatibleAgentClient()
+        recognizer = RecognitionAgent(ai_client, registry=registry)
+        claim_agent = ClaimAgent(ai_client)
+
     service = IntakeService(
         client=client,
         store=store,
@@ -822,6 +841,8 @@ def _issue_intake(args: argparse.Namespace) -> None:
         approval_config=approval_config,
         route_policy=policy,
         dispatch_workflow=dispatch,
+        recognize_fallback=recognizer.recognize if recognizer else None,
+        claim_agent=claim_agent.review if claim_agent else None,
     )
     summary = service.run(
         issue_number=args.issue_number,

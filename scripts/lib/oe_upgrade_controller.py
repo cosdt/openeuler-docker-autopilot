@@ -31,6 +31,7 @@ from scripts.lib.oe_upgrade_advance import (
     target_state_index,
 )
 from scripts.lib.oe_upgrade_contract import (
+    InvocationOptions,
     UpgradeRequest,
     normalize_oe_version,
     normalize_scope,
@@ -120,11 +121,25 @@ def _plan_preview_body(
 
 
 def _validate_expected(
-    *, issue: Mapping[str, object], expected_oe_version: str, expected_scope: object,
+    *,
+    issue: Mapping[str, object], expected_oe_version: str, expected_scope: object,
     mode: str,
 ):
+    issue_number = int(issue.get("number", issue.get("iid", 0)))
+    if expected_oe_version and expected_scope:
+        # Natural-language Issues do not follow the legacy title/body template;
+        # the common intake layer already validated and approved these values
+        # and passed them explicitly through workflow inputs.
+        return InvocationOptions.from_mapping(
+            {
+                "tracking_issue_number": issue_number,
+                "oe_version": expected_oe_version,
+                "scope": expected_scope,
+                "mode": mode,
+            }
+        )
     options = parse_upgrade_issue(
-        int(issue.get("number", issue.get("iid", 0))),
+        issue_number,
         str(issue.get("title", "")),
         str(issue.get("body", "") or ""),
         mode=mode,
