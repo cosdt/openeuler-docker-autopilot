@@ -2572,3 +2572,8 @@ apps:
     app: ax
     domain: AI
   source_url: https://github.com/google/ax
+- name: purplellama
+  docker:
+    app: purplellama
+    domain: AI
+  source_url: https://github.com/meta-llama/PurpleLlama
