@@ -9,9 +9,9 @@ bounded QA review) while keeping scenario-two's delivery semantics: only the
 working tree is written, nothing is committed and no PR is opened.
 
 The Creator prompt itself comes from ``testgen-creator.md`` (the存量镜像
-prompt), not from the scenario-one ``testcase-creator.md``: the latter requires
-``set -euo pipefail`` while the KunpengTest static contract forbids ``set -e``.
-The scene-one QA review is kept unchanged, and the static contract report is
+prompt) because it keeps the complete KunpengTest static contract in one
+prompt rather than relying on the scenario-one evidence/QA contract. The
+scenario-one QA review is kept unchanged, and the static contract report is
 fed back to the Creator for a bounded number of repair rounds.
 """
 
@@ -59,10 +59,8 @@ def _creator_prompt(
 ) -> str:
     """Assemble the Creator prompt from the存量镜像 testgen instructions.
 
-    The scenario-one ``testcase-creator.md`` demands ``set -euo pipefail``, which
-    the KunpengTest static contract rejects.  ``testgen-creator.md`` is the
-    prompt written for exactly this case (existing image, missing test.sh) and
-    already forbids ``set -e``.
+    ``testgen-creator.md`` states the complete KunpengTest static contract
+    explicitly for existing images that lack ``test.sh``.
     """
     instructions = Path(agent_prompt_file("testgen-creator")).read_text(
         encoding="utf-8"

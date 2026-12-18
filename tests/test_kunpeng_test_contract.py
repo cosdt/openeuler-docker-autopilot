@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -103,6 +104,58 @@ class CheckTestScriptTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = _write_script(Path(tmp), _COMPLIANT_SCRIPT)
             self.assertEqual(check_test_script(path), [])
+
+    def test_case_with_embedded_program_heredoc_is_not_truncated(self) -> None:
+        """A closing `}` inside an embedded C/C++/Go program must not hide
+        the shell assertion that follows the heredoc."""
+        script = """#!/bin/bash
+
+: "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
+
+test_native_probe() {
+    local output rc
+    cat > /tmp/probe.cpp <<'CPP'
+int main() {
+    return 0;
+}
+CPP
+    if output="$(g++ /tmp/probe.cpp -o /tmp/probe && /tmp/probe)"; then
+        printf 'PASS: native probe exited zero\\n'
+        return 0
+    fi
+    printf 'FAIL: native probe failed: %s\\n' "${output}" >&2
+    return 1
+}
+
+main() { test_native_probe; }
+main "$@"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_script(Path(tmp), script)
+            self.assertNotIn("kunpeng.no_assertion", _codes(check_test_script(path)))
+
+    def test_case_with_heredoc_and_no_shell_assertion_is_still_flagged(self) -> None:
+        script = """#!/bin/bash
+
+: "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
+
+test_only_echo_inside_heredoc() {
+    cat > /tmp/out.txt <<'EOF'
+int main() {
+    if (1) {
+        return 0;
+    }
+}
+EOF
+    printf 'PASS: wrote probe\\n'
+}
+
+main() { test_only_echo_inside_heredoc; }
+main "$@"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_script(Path(tmp), script)
+            self.assertIn("kunpeng.no_assertion", _codes(check_test_script(path)))
 
     def test_missing_file(self) -> None:
         findings = check_test_script(Path("does-not-exist", "test.sh"))

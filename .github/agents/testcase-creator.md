@@ -65,30 +65,46 @@ claim、source、每段 excerpt 分别不超过 512、1024、512 个字符。同
 
 不得创建其他测试资产、就绪等待脚本、生命周期模式文件或 Agent 控制文件。断言中的运行身份、端口、路径、二进制名与命令必须来自 Dockerfile 或固定版本的上游证据，并与 final Dockerfile 一致，不得沿用中间候选版本的取值。
 
-容器何时可以开始测试由生产侧 `runtime_test` Harness 自动判断；目标仓测试不实现通用 readiness 循环，也不声明 service/CLI lifecycle mode。存在状态依赖的 write-then-read 或 request-then-result 流程必须在 `test.sh` 中按顺序执行。
+目标仓测试不得声明 service/CLI lifecycle mode，也不得依赖 Harness 预先启动被测服务；存在状态依赖的 write-then-read 或 request-then-result 流程必须在 `test.sh` 中按顺序执行。
 
 ### 步骤 4：生成共享 test.sh
 
-在 `{category}/{package_name}/tests/test.sh` 创建唯一的功能测试入口。原生验证流程会挂载测试目录，注入 `EXPECTED_VERSION`，根据镜像运行事件选择执行容器，并且只执行脚本一次。
+在 `{category}/{package_name}/tests/test.sh` 创建唯一的功能测试入口。上游 KunpengTest CI 与原生 `runtime_test` 验证都通过 `docker run --entrypoint bash <image> test.sh` 在新容器中挂载测试目录、注入 `EXPECTED_VERSION` 并只执行脚本一次。
 
-`test.sh` 必须：
+`test.sh` 必须满足以下 KunpengTest 硬规则（每条都会被静态校验）：
 
-- 使用 Bash shebang，通过 `bash -n`，并具有可执行权限；
-- 使用 `set -euo pipefail` 或等价的严格失败传播；
-- 要求 `EXPECTED_VERSION` 存在，且版本匹配不能接受其他版本；
+- 首行恰为 `#!/bin/bash`，通过 `bash -n`，并具有可执行权限；
+- **禁止 `set -e` / `set -euo pipefail` / `set -o errexit`**：断言失败必须继续跑完其余用例，输出与退出码才不失真；允许使用 `set -uo pipefail`；
+- 要求 `EXPECTED_VERSION` 作为必需守卫存在，且版本匹配不能接受其他版本；有真实软件输出或发行包元数据时必须与 `EXPECTED_VERSION` 精确比较，没有独立版本证据时在 shebang 后写 `# KunpengTest: version-evidence=upstream` 并保留真实功能断言；禁止用 `DOCKER_TAG`、镜像 label 或构建期 VERSION 文件自证版本；
+- 用例函数名只能是 `test[A-Za-z0-9_]+`，至少一个用例；每个用例成功输出 `PASS: <断言说明>`、失败输出 `FAIL: <断言说明>`；
+- **禁止手动 `exit 0`**：用例与 `main` 用 `return` 表达成败，最后一行 `main "$@"`，脚本退出码由 main 返回值决定；
 - 在失败时输出可操作诊断；
-- 不自行 build、run、stop、restart 或删除容器；
-- 不调用 Docker，不下载网络内容，不启动或重启被测服务；
+- 使用 `mktemp` 时必须用 `trap '...' EXIT` 清理临时文件，后台服务进程也必须在 cleanup trap 中停止；
+- 不自行 build、run、stop、restart 或删除容器；不调用 Docker 命令，不下载网络内容；
+- 服务类应用必须由 `test.sh` 自己用镜像 entrypoint 或 Dockerfile 中的服务命令在后台启动服务，有界轮询等待就绪并在 cleanup trap 中停止，再验证真实协议/数据路径；
 - 不用 fallback、`|| true`、吞退出码或弱化匹配把失败变成成功。
 
 每一条容器内命令都必须确认存在于 runtime image，不得假设 `ss`、`netstat`、`curl` 或其他宿主诊断工具存在。可能阻塞的功能命令必须使用经固定版本上游证据确认的应用或客户端超时参数；不得假设 runtime image 安装了 `timeout`。下面只展示脚本结构，实际命令和断言必须根据当前应用重新推导：
 
 ```bash
 #!/bin/bash
-set -euo pipefail
+set -uo pipefail
 
 : "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
 BINARY="application"  # 按 Dockerfile 和固定版本上游证据替换
+WORK_DIR=""
+SERVER_PID=""
+
+cleanup() {
+    if [[ -n "${SERVER_PID}" ]]; then
+        kill "${SERVER_PID}" 2>/dev/null
+        wait "${SERVER_PID}" 2>/dev/null
+    fi
+    if [[ -n "${WORK_DIR}" && -d "${WORK_DIR}" ]]; then
+        rm -rf "${WORK_DIR}"
+    fi
+}
+trap cleanup EXIT
 
 test_version() {
     local output rc
@@ -120,6 +136,10 @@ test_version() {
 
 test_core_function() {
     local output rc expected="expected-result"
+
+    WORK_DIR="$(mktemp -d)"
+    # 服务类应用在此按 Dockerfile 命令后台启动服务并做有界就绪等待，
+    # 把进程 PID 记录到 SERVER_PID 供 cleanup trap 停止。
 
     # real-command、输入、期望值及超时参数必须从当前应用证据推导。
     if output="$("${BINARY}" real-command --input known-value 2>&1)"; then

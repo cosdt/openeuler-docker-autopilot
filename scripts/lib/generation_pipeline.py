@@ -32,6 +32,7 @@ from scripts.lib.evidence_resolver import (
 )
 from scripts.lib.failure_classification import classify_failure
 from scripts.lib.failure_knowledge import FailureKnowledgeError, render_knowledge
+from scripts.lib.kunpeng_test_contract import KUNPENG_TEST_CONTRACT_RULES
 from scripts.lib.progress import log
 from scripts.lib.task_spec import TaskSpec
 from scripts.lib.target_contract import TargetContractError, validate_generated_target
@@ -429,6 +430,7 @@ def build_role_prompt(
                 "match the final Dockerfile, not an earlier candidate.",
                 f"- Shared tests: `{app_root}/tests/`",
                 f"- Shared test entrypoint: `{app_root}/tests/test.sh`",
+                KUNPENG_TEST_CONTRACT_RULES.rstrip(),
             )
         )
     if role in {"testcase_creator", "testcase_qa"}:

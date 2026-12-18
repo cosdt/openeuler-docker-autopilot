@@ -19,11 +19,11 @@ Testcase Creator can repair. An image-only defect must not be reported as a
 Testcase QA issue, request an image change, or trigger the testcase repair
 loop; deterministic and native image gates own those defects.
 
-The production `runtime_test` Harness automatically selects the execution container from runtime events and executes `test.sh` once. Target tests must not define lifecycle modes, implement a generic readiness loop, call Docker, or manage the service lifecycle. Every in-container command must be available in the runtime image; host-only diagnostic tools are not part of the test contract.
+Both upstream KunpengTest CI and the production `runtime_test` Harness execute `test.sh` once in a fresh container via `docker run --entrypoint bash <image> test.sh`, so the image ENTRYPOINT is not started automatically. Target tests must not define lifecycle modes or call Docker, but service tests must start the application themselves in the background with a bounded readiness wait and stop it in a cleanup trap. Every in-container command must be available in the runtime image; host-only diagnostic tools are not part of the test contract.
 
 ## Review Checklist
 
-Optional `test_helpers.sh` is not required, and its absence is not automatically a finding. The Harness owns readiness and lifecycle selection; review the candidate tests without requiring a target-side readiness script or service/CLI mode marker.
+Optional `test_helpers.sh` is not required, and its absence is not automatically a finding. The Harness executes `test.sh` once in a fresh container with its ENTRYPOINT bypassed; review the candidate tests without requiring a target-side readiness script or service/CLI mode marker.
 
 Challenge from these angles:
 
@@ -91,6 +91,12 @@ checked deterministically by the generation gate. Native Validation later
 executes `runtime_test`. Review semantics and false-positive risk here rather
 than claiming that static checks already proved runtime behavior.
 
+- Does `test.sh` also satisfy the KunpengTest static contract: exact
+  `#!/bin/bash` first line, no `set -e` / `set -o errexit`, required
+  `EXPECTED_VERSION` guard with a real exact version assertion (or
+  `# KunpengTest: version-evidence=upstream`), `test[A-Za-z0-9_]+` case names,
+  one `PASS:`/`FAIL:` line per case, no manual `exit 0`, and a `trap` cleanup
+  for any `mktemp` or background service?
 - Are stateful flow steps ordered explicitly in `test.sh`?
 - If a test asserts a bind address or listener count, does it remain valid with
   worker sharding, `SO_REUSEPORT`, dual-stack networking, or multiple interfaces?
@@ -98,9 +104,10 @@ than claiming that static checks already proved runtime behavior.
 - Are command assertions using the correct binary name?
 - Do identity, port, path, binary and command expectations match the final
   Dockerfile rather than an earlier candidate?
-- Does `test.sh` leave readiness and lifecycle management to the Harness?
-- Does it avoid Docker calls, network downloads, service startup/restart,
-  fallback success, and swallowed exit codes?
+- Does `test.sh` avoid lifecycle mode markers and instead let service tests
+  start the service themselves with a bounded readiness wait and cleanup trap?
+- Does it avoid Docker calls, network downloads, fallback success, and
+  swallowed exit codes?
 
 ## Output
 

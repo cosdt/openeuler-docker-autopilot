@@ -203,7 +203,7 @@ def test_testcase_prompts_keep_only_the_helper_optional():
     assert "只允许" in testcase_creator
 
 
-def test_testcase_prompts_leave_lifecycle_selection_to_native_harness():
+def test_testcase_prompts_require_self_started_services_for_fresh_containers():
     testcase_creator = " ".join(
         (AGENTS_DIR / "testcase-creator.md").read_text().lower().split()
     )
@@ -211,11 +211,29 @@ def test_testcase_prompts_leave_lifecycle_selection_to_native_harness():
         (AGENTS_DIR / "testcase-qa.md").read_text().lower().split()
     )
 
-    assert "harness 自动判断" in testcase_creator
-    assert "不实现通用 readiness 循环" in testcase_creator
-    assert "automatically selects the execution container" in testcase_qa
+    assert "docker run --entrypoint bash <image> test.sh" in testcase_creator
+    assert "不得依赖 harness 预先启动被测服务" in testcase_creator
+    assert "服务类应用必须由 `test.sh` 自己" in testcase_creator
+    assert "entrypoint is not started automatically" in testcase_qa
+    assert "service tests must start the application themselves" in testcase_qa
     assert "executes `test.sh` once" in testcase_qa
     assert "read back after restart by the harness" not in testcase_qa
+
+
+def test_testcase_creator_prompt_does_not_contradict_kunpeng_test_contract():
+    raw = (AGENTS_DIR / "testcase-creator.md").read_text()
+    creator = raw.lower()
+    example = raw.split("```bash", 1)[1].split("```", 1)[0]
+
+    assert "禁止 `set -e`" in raw
+    assert "set -euo pipefail" not in example
+    assert "set -uo pipefail" in example
+    assert "mktemp" in example and "trap" in example
+    assert "test[a-z0-9_]+" in creator or "test[a-za-z0-9_]+" in creator
+    assert "pass:" in creator and "fail:" in creator
+    assert "exit 0" in creator
+    assert "version-evidence=upstream" in creator
+    assert "trap" in creator
 
 
 def test_shared_prompts_derive_application_behavior_instead_of_assuming_it():

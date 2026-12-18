@@ -44,6 +44,7 @@ from scripts.lib.container_replay import (  # noqa: E402
     run_container_rounds,
     validate_test_script,
 )
+from scripts.lib.kunpeng_test_contract import KUNPENG_TEST_CONTRACT_RULES  # noqa: E402
 from scripts.lib.pr_template import with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
@@ -194,7 +195,9 @@ def _build_prompt(
         "application themselves in the background (using the image "
         "entrypoint or server command from the Dockerfile), wait for "
         "readiness with a bounded loop, and stop it in a cleanup trap. "
-        "Test scripts must not invoke Docker commands.\n"
+        "Test scripts must not invoke Docker commands.\n\n"
+        + KUNPENG_TEST_CONTRACT_RULES.rstrip()
+        + "\n"
     )
     prompt += container_verification_section(
         staging=Path(session["staging"]),
