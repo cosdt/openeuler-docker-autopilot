@@ -1,0 +1,54 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "openeuler-upgrade-bot",
+  "claim_id": "claim-1831-af290a8416be23eef2e1",
+  "created_at": "2026-12-18T14:44:12Z",
+  "dedupe_key": "new-image:openeuler/openeuler-docker-images:libjpeg-turbo:3.2.2:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "libjpeg-turbo",
+    "domain": "Others",
+    "operation": "scenario_one",
+    "os_version": "24.03-lts-sp4",
+    "source_run_id": "issue:1831",
+    "source_url": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+    "version": "3.2.2"
+  },
+  "executor_workflow": "create_new_images.yml",
+  "history": [
+    {
+      "at": "2026-12-18T14:44:12Z",
+      "state": "approved"
+    }
+  ],
+  "issue_number": 1831,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "Registry entry for libjpeg-turbo has no app slug and no domain; used the software name as the app identifier and classified it as Others."
+    ],
+    "clarification_question": "",
+    "confidence": 0.95,
+    "intent": "create_image",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "libjpeg-turbo",
+      "app_display_name": "libjpeg-turbo",
+      "domain": "Others",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [],
+      "source_url": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+      "version": "3.2.2"
+    }
+  },
+  "request_id": "req-edf5ddcc0b264731",
+  "scenario": "new-image",
+  "state": "approved",
+  "updated_at": "2026-12-18T14:44:12Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
