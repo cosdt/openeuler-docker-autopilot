@@ -1,0 +1,55 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "openeuler-upgrade-bot",
+  "claim_id": "claim-1813-216af63cd89927c5362b",
+  "created_at": "2026-12-18T15:02:45Z",
+  "dedupe_key": "new-image:openeuler/openeuler-docker-images:curl:8.24.0:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "curl",
+    "domain": "Others",
+    "operation": "scenario_one",
+    "os_version": "24.03-lts-sp4",
+    "source_run_id": "issue:1813",
+    "source_url": "https://github.com/curl/curl",
+    "version": "8.24.0"
+  },
+  "executor_workflow": "create_new_images.yml",
+  "history": [
+    {
+      "at": "2026-12-18T15:02:45Z",
+      "state": "approved"
+    }
+  ],
+  "issue_number": 1813,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "The issue explicitly requests a new image (新增镜像需求) for curl, and the registry has no Docker image for curl, so this is a create_image request.",
+      "The domain is not specified in the issue and the registry entry has no domain; curl is classified as Others as a generic networking utility."
+    ],
+    "clarification_question": "",
+    "confidence": 0.96,
+    "intent": "create_image",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "curl",
+      "app_display_name": "curl",
+      "domain": "Others",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [],
+      "source_url": "https://github.com/curl/curl",
+      "version": "8.24.0"
+    }
+  },
+  "request_id": "req-2622a7bb5a96b225",
+  "scenario": "new-image",
+  "state": "approved",
+  "updated_at": "2026-12-18T15:02:45Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
