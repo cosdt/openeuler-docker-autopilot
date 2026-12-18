@@ -1,0 +1,56 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "",
+  "claim_id": "claim-1838-dc658aabe40492e443c1",
+  "created_at": "2026-12-18T16:07:48Z",
+  "dedupe_key": "upgrade:openeuler/openeuler-docker-images:istio:1.32.2:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "Istio",
+    "os_version": "24.03-lts-sp4",
+    "source_issue": "1838",
+    "source_url": "",
+    "version": "1.32.2"
+  },
+  "executor_workflow": "upgrade_upstream_versions.yml",
+  "history": [
+    {
+      "at": "2026-12-18T16:07:48Z",
+      "state": "pending_approval"
+    }
+  ],
+  "issue_number": 1838,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "Registry entry 'Istio' (app=istio, domain=Cloud, has_docker=true, has_conda=false) was used to resolve the app name and domain.",
+      "Scope limited to docker because the registry lists no conda package for istio.",
+      "source_url left empty because the registry entry provides none and the issue supplies no upstream URL."
+    ],
+    "clarification_question": "",
+    "confidence": 0.95,
+    "intent": "upgrade_app",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "Istio",
+      "app_display_name": "Istio",
+      "domain": "Cloud",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [
+        "docker"
+      ],
+      "source_url": "",
+      "version": "1.32.2"
+    }
+  },
+  "request_id": "req-a4354767c7ef04bb",
+  "scenario": "version-update",
+  "state": "pending_approval",
+  "updated_at": "2026-12-18T16:07:48Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
