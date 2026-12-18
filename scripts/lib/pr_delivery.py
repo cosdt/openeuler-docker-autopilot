@@ -705,7 +705,7 @@ def compose_pull_request(
         ("目标目录", f"`{app_path}/{task.version}/{task.os_version}/`"),
         origin_row,
         (
-            "声明架构",
+            "目标架构",
             "、".join(f"`{value}`" for value in architectures),
         ),
     ]
