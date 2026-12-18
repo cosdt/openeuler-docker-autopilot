@@ -2552,3 +2552,8 @@ apps:
     app: redroid-doc
     domain: Others
   source_url: https://github.com/remote-android/redroid-doc
+- name: cubesandbox
+  docker:
+    app: cubesandbox
+    domain: AI
+  source_url: https://github.com/tencentcloud/cubesandbox
