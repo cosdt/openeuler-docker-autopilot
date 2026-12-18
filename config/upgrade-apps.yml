@@ -2542,3 +2542,8 @@ apps:
     app: sonic
     domain: Others
   source_url: https://github.com/bytedance/sonic
+- name: deepep
+  docker:
+    app: deepep
+    domain: AI
+  source_url: https://github.com/deepseek-ai/DeepEP
