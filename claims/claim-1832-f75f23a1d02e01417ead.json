@@ -1,0 +1,55 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "openeuler-upgrade-bot",
+  "claim_id": "claim-1832-f75f23a1d02e01417ead",
+  "created_at": "2026-12-18T14:53:49Z",
+  "dedupe_key": "new-image:openeuler/openeuler-docker-images:chromium:162.0.8224.1:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "chromium",
+    "domain": "Others",
+    "operation": "scenario_one",
+    "os_version": "24.03-lts-sp4",
+    "source_run_id": "issue:1832",
+    "source_url": "https://github.com/chromium/chromium",
+    "version": "162.0.8224.1"
+  },
+  "executor_workflow": "create_new_images.yml",
+  "history": [
+    {
+      "at": "2026-12-18T14:53:49Z",
+      "state": "approved"
+    }
+  ],
+  "issue_number": 1832,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "Registry entry 'chromium' currently has has_docker=false and only a conda package, so this request is treated as creating a new Docker image for chromium.",
+      "Domain taken from the registry catalog entry for chromium ('Others') rather than the issue label sig/sig-CloudNative."
+    ],
+    "clarification_question": "",
+    "confidence": 0.94,
+    "intent": "create_image",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "chromium",
+      "app_display_name": "chromium",
+      "domain": "Others",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [],
+      "source_url": "https://github.com/chromium/chromium",
+      "version": "162.0.8224.1"
+    }
+  },
+  "request_id": "req-37535c8f99326201",
+  "scenario": "new-image",
+  "state": "approved",
+  "updated_at": "2026-12-18T14:53:49Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
