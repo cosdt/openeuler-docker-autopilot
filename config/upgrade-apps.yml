@@ -2587,3 +2587,8 @@ apps:
     app: joysafety
     domain: AI
   source_url: https://github.com/JoySafety/JoySafety
+- name: pdfplumber
+  docker:
+    app: pdfplumber
+    domain: Others
+  source_url: https://github.com/jsvine/pdfplumber
