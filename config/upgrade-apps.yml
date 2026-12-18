@@ -2532,3 +2532,8 @@ apps:
     app: python-docx
     domain: Others
   source_url: https://github.com/python-openxml/python-docx
+- name: yalantinglibs
+  docker:
+    app: yalantinglibs
+    domain: Others
+  source_url: https://github.com/alibaba/yalantinglibs
