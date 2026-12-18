@@ -1,0 +1,54 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "openeuler-upgrade-bot",
+  "claim_id": "claim-1828-a1ad8869902779481faf",
+  "created_at": "2026-12-18T14:43:56Z",
+  "dedupe_key": "new-image:openeuler/openeuler-docker-images:node:26.15.1:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "node",
+    "domain": "Others",
+    "operation": "scenario_one",
+    "os_version": "24.03-lts-sp4",
+    "source_run_id": "issue:1828",
+    "source_url": "https://github.com/nodejs/node",
+    "version": "26.15.1"
+  },
+  "executor_workflow": "create_new_images.yml",
+  "history": [
+    {
+      "at": "2026-12-18T14:43:56Z",
+      "state": "approved"
+    }
+  ],
+  "issue_number": 1828,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "Resolved app 'node' and domain 'Others' from registry catalog for Node.js."
+    ],
+    "clarification_question": "",
+    "confidence": 0.97,
+    "intent": "create_image",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "node",
+      "app_display_name": "Node.js",
+      "domain": "Others",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [],
+      "source_url": "https://github.com/nodejs/node",
+      "version": "26.15.1"
+    }
+  },
+  "request_id": "req-c6cd1064b6ed8522",
+  "scenario": "new-image",
+  "state": "approved",
+  "updated_at": "2026-12-18T14:43:56Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
