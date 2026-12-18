@@ -3,13 +3,18 @@
   "approved_by": "",
   "claim_id": "claim-24-c1f81f34b83b84ea88ef",
   "created_at": "2026-12-18T14:55:24Z",
-  "dedupe_key": "need-info:openeuler/openeuler-docker-images:24:req-663d2d27f6dc4640",
+  "dedupe_key": "need-info:openeuler/openeuler-docker-images:24:req-57c1fa6e8a40b27b",
   "dispatch_inputs": {},
   "executor_workflow": "none",
   "history": [
     {
       "at": "2026-12-18T14:55:24Z",
       "reason": "缺少字段: version, os_version, source_url; 请确认需要补充的 TensorFlow 镜像 Dockerfile 对应哪个 TensorFlow 版本（或版本列表）、基于哪个 openEuler 基础版本（如 24.03-lts-sp4），以及上游源码/下载地址；当前注册表中 TensorFlow 的 source_url 为空。",
+      "state": "need-info"
+    },
+    {
+      "at": "2026-12-18T15:00:26Z",
+      "reason": "缺少字段: version, os_version, source_url; 请确认需要新增 Dockerfile 的 TensorFlow 版本、目标 openEuler 基础版本（例如 24.03-lts-sp4），以及是否使用指定的上游源码地址（如官方 TensorFlow 仓库）。",
       "state": "need-info"
     }
   ],
@@ -19,10 +24,11 @@
   "recognized": {
     "ambiguities": [],
     "assumptions": [
-      "按注册表条目 TensorFlow（app=tensorflow）识别目标应用，其 domain 登记为 Others"
+      "App identity resolved from registry catalog: 'tensorflow' maps to TensorFlow (domain Others, has_docker=true, no conda package).",
+      "Request is to add a missing Dockerfile for the existing openeuler/tensorflow image, i.e. a create_image task rather than an upgrade."
     ],
-    "clarification_question": "请确认需要补充的 TensorFlow 镜像 Dockerfile 对应哪个 TensorFlow 版本（或版本列表）、基于哪个 openEuler 基础版本（如 24.03-lts-sp4），以及上游源码/下载地址；当前注册表中 TensorFlow 的 source_url 为空。",
-    "confidence": 0.85,
+    "clarification_question": "请确认需要新增 Dockerfile 的 TensorFlow 版本、目标 openEuler 基础版本（例如 24.03-lts-sp4），以及是否使用指定的上游源码地址（如官方 TensorFlow 仓库）。",
+    "confidence": 0.86,
     "intent": "create_image",
     "missing_fields": [
       "version",
@@ -37,15 +43,17 @@
       "domain": "Others",
       "evidence": {},
       "os_version": "",
-      "scope": [],
+      "scope": [
+        "docker"
+      ],
       "source_url": "",
       "version": ""
     }
   },
-  "request_id": "req-663d2d27f6dc4640",
+  "request_id": "req-57c1fa6e8a40b27b",
   "scenario": "reject",
   "state": "need-info",
-  "updated_at": "2026-12-18T14:55:24Z",
+  "updated_at": "2026-12-18T15:00:26Z",
   "workflow_run_id": null,
   "workflow_run_url": ""
 }
