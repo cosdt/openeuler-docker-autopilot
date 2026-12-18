@@ -2592,3 +2592,8 @@ apps:
     app: pdfplumber
     domain: Others
   source_url: https://github.com/jsvine/pdfplumber
+- name: tf-rmm
+  docker:
+    app: tf-rmm
+    domain: Others
+  source_url: https://github.com/TF-RMM/tf-rmm
