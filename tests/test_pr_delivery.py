@@ -371,7 +371,8 @@ def test_pr_content_footer_links_validation_run(tmp_path):
 
     assert "流水线运行记录" in content.body
     assert run_url in content.body
-    assert "本 PR 由场景一（新增镜像）生成" in content.body
+    assert "双架构原生构建 + 功能测试已在自托管 Runner 上通过" in content.body
+    assert "本 PR 由场景一（新增镜像）生成" not in content.body
 
 
 def test_pr_title_uses_the_image_creator_install_mode(tmp_path):
