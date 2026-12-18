@@ -721,7 +721,7 @@ Git 与平台写操作集中在验证完成后的交付阶段，由确定性代�
 <domain>/<app-name>/
 ├── README.md                  # 快速参考、Tag 表、使用方法、FAQ
 ├── meta.yml                   # Tag → Dockerfile 路径映射
-├── doc/                       # 软件中心展示（可选）
+├── doc/                       # 软件中心展示（必选；无官方图时用白底黑字软件名占位图）
 │   ├── picture/logo.png
 │   └── image-info.yml         # 展示字段 + upstream 监控配置
 ├── tests/                     # 应用级共享测试套件

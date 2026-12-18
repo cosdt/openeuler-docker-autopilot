@@ -433,6 +433,13 @@ def build_role_prompt(
                 KUNPENG_TEST_CONTRACT_RULES.rstrip(),
             )
         )
+    if role == "image_creator":
+        contract_lines.append(
+            f"- Required docs: `{app_root}/doc/image-info.yml` and at least one "
+            f"image under `{app_root}/doc/picture/` (default `logo.png`). If no "
+            "official upstream image exists, generate a white-background "
+            "black-text placeholder PNG with the software name."
+        )
     if role in {"testcase_creator", "testcase_qa"}:
         contract_lines.append(
             "- Only the shared test paths above are writable; image-list, "

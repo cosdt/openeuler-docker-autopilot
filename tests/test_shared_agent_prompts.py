@@ -64,9 +64,10 @@ def test_image_creator_defines_generic_auxiliary_file_policy():
     image_creator = (AGENTS_DIR / "image-creator.md").read_text().lower()
 
     assert "最小必需结构" in image_creator
-    assert "`doc/` 是可选目录" in image_creator
-    assert "只要生成了任何 `doc/` 内容" in image_creator
-    assert "至少有一个图片资源" in image_creator
+    assert "`doc/` 是必选目录" in image_creator
+    assert "至少有一个图片资源" in image_creator or "至少一个有效图片" in image_creator
+    assert "白底黑字" in image_creator
+    assert "占位图" in image_creator
     assert "上游提供的那份" in image_creator
     assert "持久化数据目录" in image_creator
 

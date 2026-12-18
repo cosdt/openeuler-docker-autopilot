@@ -66,12 +66,15 @@ gh api repos/{owner}/{repo}/readme --jq '.content' | base64 -d | head -60
 ```
 {category}/{package_name}/
 ├── {version}/{os_version}/Dockerfile
+├── doc/
+│   ├── picture/logo.png
+│   └── image-info.yml
 ├── meta.yml
 └── README.md
 ```
 
 - **可扩展**：上面列的是最小必需结构，不是完整的文件白名单。应用确有需要时，可以在本次 MDU 目录内增加配置、entrypoint、patch 或模板等附属文件
-- **`doc/` 是可选目录**：完全不生成 `doc/` 是合法结果。但只要生成了任何 `doc/` 内容，下面几条就必须同时成立：`doc/image-info.yml` 可正常解析、目标仓要求的字段完整、其中声明或引用的图片都真实存在且格式有效。目标仓还要求 `doc/` 下至少有一个图片资源，因此拿不到可信图片时就完全省略 `doc/`，不要留下残缺目录，也不要编造元数据或图片
+- **`doc/` 是必选目录**：必须生成 `doc/image-info.yml` 与 `doc/picture/` 下至少一个有效图片（默认 `doc/picture/logo.png`）。`doc/image-info.yml` 必须可正常解析且目标仓要求的字段完整；其中声明或引用的图片必须真实存在且格式有效（PNG 必须是有效 PNG，不能是空文件或伪造文件头）。无法获得上游官方图片时按步骤 8 生成白底黑字占位图，不得省略 `doc/`，也不得留下残缺目录或编造元数据
 - **配置来源**：优先复用固定版本源码中上游提供的那份。只有上游没有提供配置，或上游配置满足不了容器运行要求、又不能通过启动参数覆盖时，才创建本地配置，并在最终 summary 中说明它的来源和相对上游的必要差异
 - **配置与数据分离**：配置文件要与持久化数据目录分开存放，否则挂载数据卷时会遮蔽启动所需配置
 - **资产复用**：当固定版本的 builder 源码已经包含未修改的上游附属文件（如配置、entrypoint 或模板）时，应通过 `COPY --from` 直接复用，不要向目标仓再次添加逐字节相同的副本。只有确有必要的本地定制，或 builder 源码无法提供该文件时，才新增本地附属文件，同时记录它的来源和相对上游的必要差异。这是一条资产复用策略，并不规定必须用某种 stage alias 写法
@@ -154,20 +157,20 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple <pack
 - **章节结构**：Quick reference → {PackageName} | openEuler → Supported tags → Usage (pull/run/logs/exec) → Question and answering
 - **格式**：代码块用 TAB 缩进
 
-### 步骤 7（可选）：编写 doc/image-info.yml（中文）
-
-只有决定生成 `doc/` 时执行。
+### 步骤 7：编写 doc/image-info.yml（中文）
 
 - **schema**：遵循目标仓当前 schema；name/category 必须与任务一致
 - **🚫 禁止编造**：similar_packages、homepage、upstream 等没有可靠上游证据时不得编造；similar_packages 从官方网站或上游 README 提到的同类项目中选取
 - **中英对应**：中文 usage 必须与 README 的英文 usage 逐条对应，命令、端口、参数一致，只是语言不同；描述性内容同样遵守步骤 6 的内容溯源约束
 
-### 步骤 8（可选）：下载 Logo
+### 步骤 8：准备 Logo（必选）
 
-仅在生成 doc 且能获得可信图片时执行。
+`doc/picture/` 下至少放一张有效图片，默认保存为 `doc/picture/logo.png`：
 
-- **来源**：优先使用上游官方图片或 CNCF artwork
-- **🚫 禁止伪装**：不得用 Pillow 占位图伪装官方 logo，也禁止使用 AI 生成 logo
+- **优先官方图片**：上游官方 logo 或 CNCF artwork，下载后保存到 `doc/picture/logo.png`（或保留有效图片格式），不得修改或伪造
+- **无官方图片时生成占位图**：上游没有官方图片或无法获取可信图片时，必须生成一张**白底黑字**的 PNG 占位图并保存为 `doc/picture/logo.png`：纯白背景，用黑色无衬线字体在画布中央绘制软件名（`package_name`，保持原始大小写），PNG 格式有效、非空、文字清晰可读（建议 512×512）
+- **生成方式**：使用环境中已有工具（如 Python Pillow、ImageMagick），或仅用 Python 标准库 `zlib`/`struct` 写有效 PNG；不得执行 pip/apt/dnf 等安装操作，不得留下空文件或伪造 PNG 文件头
+- **🚫 禁止伪装**：不得用 AI 生成 logo，也不得把占位图冒充官方 logo；占位图只允许采用白底黑字软件名的样式
 
 ### 步骤 9：更新 image-list.yml
 
@@ -238,8 +241,8 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple <pack
 - [ ] usage/download 中镜像标签用 `{Tag}` 占位
 - [ ] README 与 image-info.yml 的 usage 逐条对应，描述性内容来自上游 README 或官方网站
 - [ ] 镜像名全小写，README 与 image-info.yml 中的 `openeuler/xxx` 引用不含大写
-- [ ] 如果生成 image-info.yml，其 Tag 与 README 一致、category 全小写
-- [ ] 如果生成 doc，目标仓必需字段完整、没有编造内容，且声明或引用的资源真实存在
-- [ ] 如果生成 logo.png，其内容非空且来源为官方或可信上游资源
+- [ ] `doc/` 必选，`doc/image-info.yml` 与 `doc/picture/` 至少一张图片资源均存在
+- [ ] image-info.yml 的 Tag 与 README 一致、category 全小写，目标仓必需字段完整且没有编造内容
+- [ ] logo.png 非空且为有效 PNG：来源为官方/可信上游资源，或为白底黑字软件名的占位图
 - [ ] homepage 等可选字段只在有可靠上游证据时填写
 - [ ] 指向 openEuler 自有仓库的链接一律为 `gitcode.com`，不出现 `gitee.com/openeuler/*` 或 `gitee.com/src-openeuler/*`；第三方 Gitee 等上游链接保持真实地址

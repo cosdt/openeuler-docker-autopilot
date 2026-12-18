@@ -143,7 +143,7 @@ openeuler-docker-images/
 <app-name>/
 ├── README.md                        # 快速参考、功能描述、Tag 表、使用方法、FAQ
 ├── meta.yml                         # Tag 与 Dockerfile 路径映射
-├── doc/                             # 软件中心展示（可选）
+├── doc/                             # 软件中心展示（必选）
 │   ├── picture/logo.png
 │   └── image-info.yml
 └── <app-version>/                   # 如 1.27.2

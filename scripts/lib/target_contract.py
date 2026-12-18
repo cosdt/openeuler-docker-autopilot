@@ -777,6 +777,13 @@ def _validate_docs(
         else []
     )
     if not doc_files:
+        findings.append(
+            _delivery_finding(
+                "doc.required",
+                "generated doc/ directory is required",
+                owner="image_creator",
+            )
+        )
         return
     info_path = doc_root / "image-info.yml"
     if not info_path.is_file() or not info_path.stat().st_size:

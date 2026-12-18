@@ -215,7 +215,7 @@ def test_valid_generated_kvrocks_candidate_passes_contract(tmp_path):
     assert report["modified_files"] == ["Database/image-list.yml"]
 
 
-def test_contract_allows_candidate_without_optional_doc(tmp_path):
+def test_contract_blocks_delivery_when_doc_is_missing(tmp_path):
     from scripts.harness.gate_diff import validate_generated_target
 
     repo, base_sha = _repo(tmp_path)
@@ -229,8 +229,13 @@ def test_contract_allows_candidate_without_optional_doc(tmp_path):
     )
 
     assert report["status"] == "passed"
-    assert report["delivery_allowed"] is True
-    assert report["findings"] == []
+    assert report["build_allowed"] is True
+    assert report["delivery_allowed"] is False
+    assert any(
+        finding["code"] == "doc.required"
+        and finding["source"] == "target_repository_contract"
+        for finding in report["findings"]
+    )
 
 
 def test_contract_blocks_delivery_for_partially_generated_doc(tmp_path):
