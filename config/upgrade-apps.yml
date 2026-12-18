@@ -2537,3 +2537,8 @@ apps:
     app: yalantinglibs
     domain: Others
   source_url: https://github.com/alibaba/yalantinglibs
+- name: sonic
+  docker:
+    app: sonic
+    domain: Others
+  source_url: https://github.com/bytedance/sonic
