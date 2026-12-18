@@ -2547,3 +2547,8 @@ apps:
     app: deepep
     domain: AI
   source_url: https://github.com/deepseek-ai/DeepEP
+- name: redroid-doc
+  docker:
+    app: redroid-doc
+    domain: Others
+  source_url: https://github.com/remote-android/redroid-doc
