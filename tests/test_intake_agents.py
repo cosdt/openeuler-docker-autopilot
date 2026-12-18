@@ -302,8 +302,18 @@ def test_service_uses_recognition_and_claim_agents_for_natural_language():
     assert claim.scenario == "version-update"
     assert summary["pending_approval"][0]["issue_number"] == 210
     comment = client.created[0]["body"]
-    assert "Claim Agent 提示" in comment
-    assert "将升级 Istio 到 1.32.2。" in comment
+    assert (
+        "- **已受理**：将 Istio 镜像基于openEuler 24.03-LTS-SP4升级到 1.32.2"
+        in comment
+    )
+    for hidden in (
+        "Executor",
+        "Scope",
+        "识别假设",
+        "识别方式",
+        "Claim Agent 提示",
+    ):
+        assert hidden not in comment
 
 
 def test_unknown_natural_issue_is_cached_as_ignored():

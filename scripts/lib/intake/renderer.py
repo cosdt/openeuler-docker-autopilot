@@ -46,15 +46,47 @@ def render_accepted_comment(scenario: str) -> str:
     return f"{text}\n\n{ACCEPTED_COMMENT_MARKER}"
 
 
+def _display_os_version(value: object) -> str:
+    parts = []
+    for part in str(value or "-").split("-"):
+        lower = part.lower()
+        if lower == "lts":
+            parts.append("LTS")
+        elif lower.startswith("sp") and lower[2:].isdigit():
+            parts.append(lower.upper())
+        else:
+            parts.append(part)
+    return "-".join(parts) or "-"
+
+
+def _accepted_summary(recognized: RecognizedRequest) -> str:
+    target = recognized.target
+    app = target.app_display_name or target.app or "-"
+    os_version = _display_os_version(target.os_version)
+    if recognized.intent == "upgrade_app":
+        return (
+            f"已受理：将 {app} 镜像基于openEuler {os_version}"
+            f"升级到 {target.version or '-'}"
+        )
+    if recognized.intent == "create_image":
+        return (
+            f"已受理：将新建 {app} 镜像 {target.version or '-'}，"
+            f"基于openEuler {os_version}"
+        )
+    if recognized.intent == "upgrade_openeuler":
+        return f"已受理：将 openEuler 镜像升级到 {os_version}"
+    return "已受理：已识别该需求"
+
+
 def render_pending_approval_comment(
     *,
     recognized: RecognizedRequest,
     decision: RouteDecision,
     request_id: str,
-    agent_note: str = "",
 ) -> str:
     target = recognized.target
     summary = [
+        f"- **已受理**：{_accepted_summary(recognized).removeprefix('已受理：')}",
         f"- **识别场景**：{_INTENT_LABELS.get(recognized.intent, recognized.intent)}",
         f"- **应用**：`{target.app or '-'}`",
         f"- **目标版本**：`{target.version or '-'}`",
@@ -62,19 +94,8 @@ def render_pending_approval_comment(
         f"- **领域**：`{target.domain or '-'}`",
         f"- **源码仓库**：{target.source_url or '-'}",
         f"- **路由场景**：`{decision.scenario}`",
-        f"- **Executor**：`{decision.executor_workflow}`",
         f"- **Request ID**：`{request_id}`",
     ]
-    if target.scope:
-        summary.append(f"- **Scope**：`{', '.join(target.scope)}`")
-    if recognized.assumptions:
-        summary.append(
-            "- **识别假设**：" + "；".join(recognized.assumptions)
-        )
-    if recognized.source == "agent":
-        summary.append(f"- **识别方式**：Agent（confidence={recognized.confidence:.2f}）")
-    if agent_note.strip():
-        summary.append(f"- **Claim Agent 提示**：{agent_note.strip()}")
     lines = [
         "## 自动处理待维护者确认",
         "",
