@@ -2577,3 +2577,8 @@ apps:
     app: purplellama
     domain: AI
   source_url: https://github.com/meta-llama/PurpleLlama
+- name: pciutils
+  docker:
+    app: pciutils
+    domain: Others
+  source_url: https://github.com/pciutils/pciutils
