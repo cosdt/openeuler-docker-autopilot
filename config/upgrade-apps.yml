@@ -2527,3 +2527,8 @@ apps:
     app: swe-agent
     domain: AI
   source_url: https://github.com/SWE-agent/SWE-agent
+- name: python-docx
+  docker:
+    app: python-docx
+    domain: Others
+  source_url: https://github.com/python-openxml/python-docx
