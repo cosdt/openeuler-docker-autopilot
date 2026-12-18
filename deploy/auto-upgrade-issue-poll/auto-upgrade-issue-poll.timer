@@ -1,9 +1,9 @@
 [Unit]
-Description=Dispatch unified auto-upgrade Issue monitor every 5 minutes
+Description=Dispatch unified auto-upgrade Issue monitor every 60 minutes
 
 [Timer]
 OnBootSec=2min
-OnCalendar=*:0/5
+OnCalendar=hourly
 AccuracySec=1min
 Unit=auto-upgrade-issue-poll.service
 

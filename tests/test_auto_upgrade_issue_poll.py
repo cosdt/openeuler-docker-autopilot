@@ -24,10 +24,10 @@ def test_dispatch_script_targets_unified_monitor():
     assert "name: Watch 【自动升级需求】 GitCode Issues" in workflow
 
 
-def test_timer_runs_every_five_minutes():
+def test_timer_runs_every_60_minutes():
     timer = TIMER.read_text(encoding="utf-8")
 
-    assert "OnCalendar=*:0/5" in timer
+    assert "OnCalendar=hourly" in timer
     assert "Unit=auto-upgrade-issue-poll.service" in timer
 
 
