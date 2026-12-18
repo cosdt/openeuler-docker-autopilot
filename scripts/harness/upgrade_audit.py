@@ -973,7 +973,7 @@ def build_fix_pr_body(
         "",
         render_footer(
             [
-                "本 PR 由场景二审计链路生成；`doc/image-info.yml` 的 usage "
+                "`doc/image-info.yml` 的 usage "
                 "与功能测试脚本保持一致，Dockerfile 依据看板 tag/commit 与上游源码修复。"
             ],
             run_url,

@@ -713,7 +713,8 @@ class UpgradePrBodyTest(unittest.TestCase):
         self.assertNotIn("## 上游证据", body)
         self.assertNotIn("L3 openEuler", body)
         self.assertNotIn("kp.l1.arm_ci", body)
-        self.assertIn("本 PR 由场景二（应用自动升级）生成", body)
+        self.assertNotIn("本 PR 由场景二（应用自动升级）生成", body)
+        self.assertIn("双架构原生构建 + 功能测试已在自托管 Runner 上通过", body)
         self.assertIn("流水线运行记录", body)
         self.assertIn(run_url, body)
         # 统一表格版式

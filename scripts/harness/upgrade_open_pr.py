@@ -107,7 +107,6 @@ def build_body(
         "",
         render_footer(
             [
-                "本 PR 由场景二（应用自动升级）生成；"
                 "双架构原生构建 + 功能测试已在自托管 Runner 上通过。"
             ],
             run_url,

@@ -659,7 +659,6 @@ def compose_pull_request(
         origin_row = ("派生自", f"`{task.derive_from}`")
         markers = (task_marker(task.task_key or ""),)
         scenario_note = (
-            "本 PR 由场景三（openEuler 版本升级）生成；"
             "已声明架构的原生构建 + 功能测试已在自托管 Runner 上通过。"
         )
         prompt_context = (
@@ -684,7 +683,6 @@ def compose_pull_request(
             f"[上游源码固定地址]({task.source_url})",
         )
         scenario_note = (
-            "本 PR 由场景一（新增镜像）生成；"
             "双架构原生构建 + 功能测试已在自托管 Runner 上通过。"
         )
         prompt_context = (
