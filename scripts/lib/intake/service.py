@@ -327,6 +327,61 @@ class IntakeService:
             return self.recognize_fallback(envelope)
         return None
 
+    def _refresh_pending_comment(
+        self,
+        stored: StoredClaim,
+        comments: Sequence[IssueComment],
+    ) -> None:
+        record = stored.record
+        if not record.recognized or not record.scenario or not record.executor_workflow:
+            return
+        try:
+            recognized = RecognizedRequest.from_mapping(record.recognized)
+        except IntakeContractError:
+            return
+        decision = RouteDecision(
+            scenario=record.scenario,
+            executor_workflow=record.executor_workflow,
+            dispatch_inputs=dict(record.dispatch_inputs),
+            dedupe_key=record.dedupe_key,
+            reason="",
+        )
+        expected = render_pending_approval_comment(
+            recognized=recognized,
+            decision=decision,
+            request_id=record.request_id,
+        )
+        marker = (
+            f"<!-- oe-autopilot:request:{record.request_id} -->"
+            if record.request_id
+            else ""
+        )
+        matching = [
+            comment
+            for comment in comments
+            if PENDING_APPROVAL_MARKER in comment.body
+            and (not marker or marker in comment.body)
+        ]
+        if not matching:
+            return
+        latest = max(matching, key=lambda comment: comment.id)
+        if latest.body.strip() == expected.strip():
+            return
+        updater = getattr(self.client, "update_issue_comment", None)
+        if callable(updater) and latest.id > 0:
+            try:
+                updater(
+                    target_repo=self.target_repo,
+                    comment_id=latest.id,
+                    body=expected,
+                )
+                return
+            except Exception:
+                pass
+        # Fallback: post a fresh pending comment. The newer comment id is
+        # picked up as `latest` on the next scan, so no repeat spam occurs.
+        self._create_comment(record.issue_number, expected)
+
     # ── Approval handling ────────────────────────────────────────────────
     def _handle_pending_approval(
         self,
@@ -346,6 +401,7 @@ class IntakeService:
             issue_author=envelope.author,
         )
         if decision is None:
+            self._refresh_pending_comment(stored, comments)
             summary.skipped.append(
                 {
                     "issue_number": record.issue_number,

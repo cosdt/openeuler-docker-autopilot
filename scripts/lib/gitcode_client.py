@@ -233,6 +233,8 @@ class GitCodeClient:
 
     def _access_token(self, method: str, path: str) -> str:
         """Issue 读取/编辑走 Issue 管理账号；评论、PR、代码交付走 bot。"""
+        if "/issues/comments/" in path and method in {"PATCH", "PUT", "DELETE"}:
+            return self._token
         if "/issues" in path and "/pulls/" not in path:
             if method in {"GET", "PATCH"}:
                 return self._issue_token
@@ -630,6 +632,27 @@ class GitCodeClient:
         )
         if not isinstance(payload, Mapping):
             raise GitCodeAPIError("GitCode issue comment response must be an object")
+        return payload
+
+    def update_issue_comment(
+        self,
+        *,
+        target_repo: str,
+        comment_id: int,
+        body: str,
+    ) -> Mapping[str, object]:
+        if comment_id <= 0:
+            raise ValueError("comment_id must be positive")
+        owner, repo = self._split_repo(target_repo)
+        payload = self._request(
+            "PATCH",
+            f"/repos/{owner}/{repo}/issues/comments/{comment_id}",
+            json_body={"body": body},
+        )
+        if not isinstance(payload, Mapping):
+            raise GitCodeAPIError(
+                "GitCode issue comment update response must be an object"
+            )
         return payload
 
     def list_issue_comments(

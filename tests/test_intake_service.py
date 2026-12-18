@@ -65,6 +65,20 @@ class FakeGitCodeClient:
         )
         return {"id": 900 + len(self.created_comments)}
 
+    def update_issue_comment(self, **kwargs):
+        self.calls.append(("update_issue_comment", kwargs))
+        for comment in self.comments.get(kwargs["comment_id"], []):
+            if comment.get("id") == kwargs["comment_id"]:
+                comment["body"] = kwargs["body"]
+                break
+        # Also support comments stored under issue keys, not only comment ids.
+        for items in self.comments.values():
+            for comment in items:
+                if comment.get("id") == kwargs["comment_id"]:
+                    comment["body"] = kwargs["body"]
+                    return {}
+        return {}
+
     def list_issue_pull_requests(self, **kwargs):
         return list(self.pulls.get(kwargs["number"], []))
 
@@ -307,6 +321,47 @@ def test_fallback_need_info_then_rerun_after_edit():
     second = service.run(max_issues=3)
     assert second["pending_approval"][0]["issue_number"] == 140
     assert store.list_all()[0].record.state == "pending_approval"
+
+
+def test_pending_approval_comment_is_refreshed_when_render_format_changes():
+    client = FakeGitCodeClient(
+        [_issue(160, UPGRADE_TITLE, UPGRADE_BODY, author="alice")]
+    )
+    store = InMemoryClaimStore()
+    service, dispatch_calls = _service(client, store=store)
+    service.run(max_issues=3)
+    assert dispatch_calls == []
+    claim = store.list_all()[0].record
+    assert claim.state == "pending_approval"
+    old_request_id = claim.request_id
+    # Simulate an old pending comment rendered by the previous code.
+    client.comments[160][0]["body"] = (
+        "## 自动处理待维护者确认\n\n"
+        "- **Executor**：`upgrade_upstream_versions.yml`\n"
+        "- **Scope**：`docker`\n"
+        "- **识别假设**：old assumption\n"
+        "- **识别方式**：Agent（confidence=0.90）\n"
+        "- **Claim Agent 提示**：old message\n\n"
+        f"<!-- oe-autopilot:request:{old_request_id} -->\n"
+        "<!-- oe-autopilot:pending-approval -->"
+    )
+    created_before = len(client.created_comments)
+
+    summary = service.run(max_issues=3)
+    assert summary["skipped"][0]["reason"] == "awaiting approval"
+    updates = [
+        call for name, call in client.calls if name == "update_issue_comment"
+    ]
+    assert len(updates) == 1
+    updated = updates[0]["body"]
+    assert (
+        "- **已受理**：将 grpc 镜像基于openEuler 24.03-LTS-SP4升级到 1.85.4"
+        in updated
+    )
+    assert "Executor" not in updated
+    assert "Scope" not in updated
+    assert "Claim Agent 提示" not in updated
+    assert len(client.created_comments) == created_before
 
 
 def test_issue_intake_cli_command_is_registered():

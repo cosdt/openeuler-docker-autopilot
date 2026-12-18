@@ -774,6 +774,39 @@ def test_issue_management_uses_the_issue_token_and_comments_prs_use_the_bot():
     ]
 
 
+def test_update_issue_comment_uses_bot_token_and_patch_endpoint():
+    from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
+
+    transport = RecordingTransport(
+        [
+            GitCodeResponse(
+                status=200,
+                payload={"id": 12, "body": "new text"},
+            )
+        ]
+    )
+    client = GitCodeClient(
+        token="bot-token",
+        issue_token="issue-token",
+        transport=transport,
+    )
+
+    result = client.update_issue_comment(
+        target_repo=TARGET_REPO,
+        comment_id=12,
+        body="new text",
+    )
+
+    assert result == {"id": 12, "body": "new text"}
+    request = transport.requests[0]
+    assert request.method == "PATCH"
+    assert request.path == (
+        "/repos/openeuler/openeuler-docker-images/issues/comments/12"
+    )
+    assert request.params == {"access_token": "bot-token"}
+    assert request.json_body == {"body": "new text"}
+
+
 def test_missing_issue_token_falls_back_to_the_bot_token():
     from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
 
