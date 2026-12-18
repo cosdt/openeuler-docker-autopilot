@@ -1,0 +1,57 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "openeuler-upgrade-bot",
+  "claim_id": "claim-1823-99d0d40f8c4e0474e296",
+  "created_at": "2026-12-18T14:48:17Z",
+  "dedupe_key": "new-image:openeuler/openeuler-docker-images:playwright:1.66.1:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "playwright",
+    "domain": "Cloud",
+    "operation": "scenario_one",
+    "os_version": "24.03-lts-sp4",
+    "source_run_id": "issue:1823",
+    "source_url": "https://github.com/microsoft/playwright",
+    "version": "1.66.1"
+  },
+  "executor_workflow": "create_new_images.yml",
+  "history": [
+    {
+      "at": "2026-12-18T14:48:17Z",
+      "state": "approved"
+    }
+  ],
+  "issue_number": 1823,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "No existing registry entry for playwright; treated as a new docker image under openeuler/openeuler-docker-images.",
+      "Domain inferred as Cloud from the sig/sig-CloudNative label; playwright is a browser automation/testing framework with no explicit domain in the issue."
+    ],
+    "clarification_question": "",
+    "confidence": 0.93,
+    "intent": "create_image",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "playwright",
+      "app_display_name": "Playwright",
+      "domain": "Cloud",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [
+        "docker"
+      ],
+      "source_url": "https://github.com/microsoft/playwright",
+      "version": "1.66.1"
+    }
+  },
+  "request_id": "req-9411d2708d6bdf1b",
+  "scenario": "new-image",
+  "state": "approved",
+  "updated_at": "2026-12-18T14:48:17Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
