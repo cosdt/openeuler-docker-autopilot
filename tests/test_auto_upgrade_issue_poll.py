@@ -42,6 +42,15 @@ def test_workflow_does_not_modify_issue_status():
     assert "Annotate requested Issues" in text
 
 
+def test_workflow_uses_common_intake_and_only_hwy2_timer_dispatches():
+    text = WORKFLOW.read_text(encoding="utf-8")
+
+    assert "schedule:" not in text
+    assert "issue-intake" in text
+    assert "--state-branch autopilot-state" in text
+    assert "contents: write" in text
+
+
 def test_units_and_installer_are_present():
     service = SERVICE.read_text(encoding="utf-8")
     installer = INSTALL.read_text(encoding="utf-8")

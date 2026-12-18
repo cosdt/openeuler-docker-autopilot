@@ -38,6 +38,7 @@ _TASK_ISSUE_TYPE = "任务"
 ACCEPTED_COMMENT_MARKER = "<!-- oe-autopilot:accepted -->"
 REJECTED_COMMENT_MARKER = "<!-- oe-autopilot:rejected -->"
 RESULT_COMMENT_MARKER = "<!-- oe-autopilot:result -->"
+PENDING_APPROVAL_COMMENT_MARKER = "<!-- oe-autopilot:pending-approval -->"
 SKIPPED_COMMENT_MARKER = "<!-- oe-autopilot:skipped -->"
 # 这些软件的升级/新增 Issue 不进入自动流水线，发现后直接评论并关闭 Issue。
 SKIPPED_ISSUE_APPS = frozenset({"chromium"})
@@ -141,10 +142,15 @@ def _comment_bodies(
         return []
     try:
         comments = lister(target_repo=target_repo, number=number)
-    except Exception:
-        return []
+    except Exception as error:
+        # Fail closed: callers must not treat a read failure as "no marker".
+        raise IssueLifecycleError(
+            f"failed to list comments for issue #{number}: {error}"
+        ) from error
     if not isinstance(comments, list):
-        return []
+        raise IssueLifecycleError(
+            f"comment list for issue #{number} is not an array"
+        )
     return [
         str(comment.get("body") or "")
         for comment in comments
@@ -160,6 +166,8 @@ def _comment_state(bodies: list[str]) -> str:
         return "done"
     if ACCEPTED_COMMENT_MARKER in text:
         return "accepted"
+    if PENDING_APPROVAL_COMMENT_MARKER in text:
+        return "pending"
     return ""
 
 
