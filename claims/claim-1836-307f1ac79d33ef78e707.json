@@ -1,0 +1,57 @@
+{
+  "approval_comment_id": null,
+  "approved_by": "openeuler-upgrade-bot",
+  "claim_id": "claim-1836-307f1ac79d33ef78e707",
+  "created_at": "2026-12-18T14:48:49Z",
+  "dedupe_key": "new-image:openeuler/openeuler-docker-images:fcgi:2.4.11:24.03-lts-sp4",
+  "dispatch_inputs": {
+    "app": "fcgi",
+    "domain": "Others",
+    "operation": "scenario_one",
+    "os_version": "24.03-lts-sp4",
+    "source_run_id": "issue:1836",
+    "source_url": "https://github.com/FastCGI-Archives/fcgi2",
+    "version": "2.4.11"
+  },
+  "executor_workflow": "create_new_images.yml",
+  "history": [
+    {
+      "at": "2026-12-18T14:48:49Z",
+      "state": "approved"
+    }
+  ],
+  "issue_number": 1836,
+  "lease_expires_at": "",
+  "lease_owner": "",
+  "recognized": {
+    "ambiguities": [],
+    "assumptions": [
+      "Issue title '新增镜像需求' explicitly requests a new image, so intent is create_image.",
+      "Registry catalog resolves 'fcgi' with source_url https://github.com/FastCGI-Archives/fcgi2 and domain Others; the catalog currently lists it only as conda package 'fcgi2' (has_docker=false), so this request adds the new Docker image.",
+      "User-supplied versions are preserved unchanged: software version 2.4.11, openEuler 24.03-LTS-SP4 normalized to 24.03-lts-sp4.",
+      "Source URL was given by the user and matches the registry catalog entry, so no inference was needed."
+    ],
+    "clarification_question": "",
+    "confidence": 0.95,
+    "intent": "create_image",
+    "missing_fields": [],
+    "schema_version": 1,
+    "source": "agent",
+    "target": {
+      "app": "fcgi",
+      "app_display_name": "fcgi",
+      "domain": "Others",
+      "evidence": {},
+      "os_version": "24.03-lts-sp4",
+      "scope": [],
+      "source_url": "https://github.com/FastCGI-Archives/fcgi2",
+      "version": "2.4.11"
+    }
+  },
+  "request_id": "req-d3df92feddd16af8",
+  "scenario": "new-image",
+  "state": "approved",
+  "updated_at": "2026-12-18T14:48:49Z",
+  "workflow_run_id": null,
+  "workflow_run_url": ""
+}
