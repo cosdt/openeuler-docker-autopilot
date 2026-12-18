@@ -168,8 +168,8 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple <pack
 `doc/picture/` 下至少放一张有效图片，默认保存为 `doc/picture/logo.png`：
 
 - **优先官方图片**：上游官方 logo 或 CNCF artwork，下载后保存到 `doc/picture/logo.png`（或保留有效图片格式），不得修改或伪造
-- **无官方图片时生成占位图**：上游没有官方图片或无法获取可信图片时，必须生成一张**白底黑字**的 PNG 占位图并保存为 `doc/picture/logo.png`：纯白背景，用黑色无衬线字体在画布中央绘制软件名（`package_name`，保持原始大小写），PNG 格式有效、非空、文字清晰可读（建议 512×512）
-- **生成方式**：使用环境中已有工具（如 Python Pillow、ImageMagick），或仅用 Python 标准库 `zlib`/`struct` 写有效 PNG；不得执行 pip/apt/dnf 等安装操作，不得留下空文件或伪造 PNG 文件头
+- **无官方图片时生成占位图**：上游没有官方图片或无法获取可信图片时，必须生成一张**白底黑字**的 PNG 占位图并保存为 `doc/picture/logo.png`：纯白背景，用黑色正规字体在画布中央绘制软件名（`package_name`，保持原始大小写），PNG 格式有效、非空、文字清晰可读（建议 512×512）
+- **生成方式与字体**：使用环境中已有工具（如 Python Pillow、ImageMagick、.NET System.Drawing）并开启抗锯齿，优先使用 `Microsoft YaHei`（微软雅黑）或系统无衬线字体，按画布宽度自动缩放字号；禁止使用自制点阵/像素位图字体，不得执行 pip/apt/dnf 等安装操作，不得留下空文件或伪造 PNG 文件头
 - **🚫 禁止伪装**：不得用 AI 生成 logo，也不得把占位图冒充官方 logo；占位图只允许采用白底黑字软件名的样式
 
 ### 步骤 9：更新 image-list.yml
