@@ -495,3 +495,10 @@ Agent 复用现有 `scripts/lib/ai_provider.py` / `ai_runner.py`，与场景 Age
 - **审批人名单**：GitCode 仓库 maintainer/owner + `config/intake-approvers.yml` 扩展名单。
 - **状态存储**：同仓 orphan 分支 `autopilot-state`，监控 workflow 增加最小 `contents: write` 权限。
 - **信息不足/被拒的普通用户 Issue**：Issue 保持打开，公共层评论说明缺失字段或拒绝原因，供用户修改正文后重新识别或关闭重提；不自动关闭。
+
+## 14. 实现进度
+
+- 批次 1（PR #245）：公共层契约、registry、旧模板 Fast Path、纯函数 Router、设计文档。
+- 批次 2（PR #246）：ClaimStore（`autopilot-state` 分支 + sha CAS）、白名单/审批人配置与 `/autopilot` 指令、`issue-intake` 服务与 CLI、monitor workflow 切换、移除 GitHub schedule、fail-closed 评论读取。
+- 批次 3（PR #247）：Recognition Agent 与 Claim Agent、OpenAI 兼容客户端复用现有 AI 配置、自然语言新建 Issue 三个场景支持、未知自然语言 Issue ignored 缓存、openEuler 升级显式参数支持。
+- 后续批次：文档与旧路径清理；旧固定模板与旧 `issue-dispatch` 待维护者测试确认后再下线。
