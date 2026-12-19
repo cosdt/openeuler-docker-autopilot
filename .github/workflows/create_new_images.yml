@@ -1181,6 +1181,17 @@ jobs:
           name: phase1-needs-human-${{ github.run_id }}
           path: ${{ runner.temp }}/needs-human
 
+      - name: Collect failed job logs
+        if: ${{ always() && needs.deliver-fork-pr.result != 'success' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 scripts/utils/collect_failed_logs.py \
+            --output "${RUNNER_TEMP}/failure-log.md"
+
       - name: Report scenario result to source Issue
         if: ${{ always() }}
         env:
@@ -1224,6 +1235,10 @@ jobs:
         run: |
           issue_number="${SOURCE_ISSUE#issue:}"
           issue_number="${issue_number#upgrade-issue:}"
+          failure_summary="${FAILURE_SUMMARY}"
+          if [ -s "${RUNNER_TEMP}/failure-log.md" ]; then
+            failure_summary="$(cat "${RUNNER_TEMP}/failure-log.md")"
+          fi
           python3 scripts/harness/flow.py \
             issue-finalize \
             --target-repo openeuler/openeuler-docker-images \
@@ -1231,7 +1246,7 @@ jobs:
             --outcome "${OUTCOME}" \
             --run-url "${RUN_URL}" \
             --pr-url "${PR_URL}" \
-            --failure-summary "${FAILURE_SUMMARY}" \
+            --failure-summary "${failure_summary}" \
             --failure-evidence-dir "${RUNNER_TEMP}/needs-human"
 
   # 场景二清单外软件转场景一：PR 提交成功后才写软件清单，不占用场景二 Runner 等待。

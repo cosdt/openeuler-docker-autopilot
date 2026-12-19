@@ -840,13 +840,21 @@ def _finalize_issue(
         )
     else:
         headline = f"{pipeline_label}未完成，需要人工处理。"
+        display_failure = failure_summary
+        if (
+            failure_summary.strip()
+            and _pipeline_status_fallback(failure_summary) is not None
+        ):
+            # 不把 prepare=success/round-1=failure 之类的内部状态串展示给 Issue 读者；
+            # 正常情况下 workflow 已收集最后一轮失败日志，这里是兜底。
+            display_failure = "流水线执行失败，请打开 Workflow 查看失败日志。"
         comment = render_result_comment(
             scenario=scenario,
             headline=headline,
             status="⚠️ 需要人工处理",
             run_url=run_url,
             summary_lines=_summary_lines(summary),
-            failure_summary=failure_summary,
+            failure_summary=display_failure,
         )
     client.create_issue_comment(
         target_repo=target_repo,
