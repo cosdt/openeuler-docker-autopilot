@@ -766,7 +766,7 @@ Git 与平台写操作集中在验证完成后的交付阶段，由确定性代�
 
 1. 标题是否以 `【自动升级需求】` 开头，后缀是 `add ...`（新增镜像）/ `upgrade <app> to ...`（应用升级）/ `upgrade openEuler to ...`（openEuler 升级）；旧标题 `【new-image】` / `【new-version】` / `【oe-upgrade】` 已下线，不再识别；
 2. 所选场景对应的必填字段是否齐全（新增镜像至少要有软件包名称、源码仓库、所属领域；升级要有软件名、源码仓库、软件版本）；
-3. 单次扫描默认最多认领 3 个新 Issue，高峰期可能排队；
+3. 单次扫描默认最多认领 1 个新 Issue，高峰期可能排队；
 4. 查看 **Watch auto-upgrade GitCode Issues** 工作流的运行日志。
 
 ### Q: 为什么不用 QEMU 做跨架构构建，而要准备两组 Runner？

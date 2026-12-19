@@ -42,6 +42,13 @@ def test_workflow_does_not_modify_issue_status():
     assert "Annotate requested Issues" in text
 
 
+def test_workflow_defaults_to_one_claimed_issue_per_scan():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+
+    assert 'default: "1"' in workflow
+    assert "inputs.max_issues || '1'" in workflow
+
+
 def test_workflow_keeps_legacy_issue_dispatch_every_5_minutes():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     dispatcher = DISPATCH.read_text(encoding="utf-8")
