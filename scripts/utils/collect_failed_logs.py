@@ -14,6 +14,7 @@ import gzip
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -386,6 +387,34 @@ def _section(job: dict, lines: list[str], repo: str) -> str:
     return f"**{name}**\n\n{url}\n\n```text\n{body}\n```"
 
 
+def _failed_step_names(job: dict) -> list[str]:
+    names: list[str] = []
+    for step in job.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        conclusion = str(step.get("conclusion") or "")
+        if conclusion not in _FAILED_CONCLUSIONS:
+            continue
+        name = str(step.get("name") or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _unavailable_section(job: dict, repo: str) -> str:
+    raw_name = job.get("name") or f"job {job.get('id')}"
+    name = display_job_name(raw_name)
+    url = job.get("html_url") or f"https://github.com/{repo}"
+    lines = [f"**{name}**", "", url, "", "日志暂不可用，请打开上面的运行链接查看。"]
+    failed_steps = _failed_step_names(job)
+    if failed_steps:
+        lines.append(
+            "- 失败步骤："
+            + "、".join(f"`{step}`" for step in failed_steps[:5])
+        )
+    return "\n".join(lines)
+
+
 def collect(repo: str, run_id: str, token: str) -> str:
     sections: list[str] = []
     used = 0
@@ -393,11 +422,15 @@ def collect(repo: str, run_id: str, token: str) -> str:
         list_failed_jobs(repo, run_id, token)
     )
     for job in failed_jobs[:_MAX_JOBS]:
-        name = job.get("name") or f"job {job.get('id')}"
         try:
             lines = excerpt(download_job_log(repo, job["id"], token))
         except Exception as error:  # noqa: BLE001 - 单个 job 失败不影响其余摘要
-            section = f"**{name}**\n\n日志获取失败：{error}"
+            print(
+                f"collect_failed_logs: log unavailable for "
+                f"{job.get('name') or job.get('id')}: {error}",
+                file=sys.stderr,
+            )
+            section = _unavailable_section(job, repo)
         else:
             section = _section(job, lines, repo)
         if used + len(section) > _MAX_TOTAL_CHARS:

@@ -212,21 +212,32 @@ def test_collect_survives_a_job_whose_log_cannot_be_downloaded(monkeypatch):
         logs,
         "list_failed_jobs",
         lambda repo, run_id, token: [
-            {"id": 1, "name": "broken", "html_url": "u1"},
+            {
+                "id": 1,
+                "name": "broken",
+                "html_url": "u1",
+                "steps": [
+                    {"name": "Validate natively (x86_64)", "conclusion": "failure"}
+                ],
+            },
             {"id": 2, "name": "ok", "html_url": "u2"},
         ],
     )
 
     def fake_download(repo, job_id, token):
         if job_id == 1:
-            raise RuntimeError("404")
+            raise RuntimeError("HTTP Error 404: The specified blob does not exist")
         return "error: real failure\n"
 
     monkeypatch.setattr(logs, "download_job_log", fake_download)
 
     text = logs.collect("o/r", "9", "token")
 
-    assert "日志获取失败" in text
+    assert "日志暂不可用" in text
+    assert "HTTP Error 404" not in text
+    assert "The specified blob does not exist" not in text
+    assert "失败步骤" in text
+    assert "Validate natively (x86_64)" in text
     assert "**ok**" in text
 
 
