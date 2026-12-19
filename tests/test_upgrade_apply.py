@@ -711,6 +711,7 @@ class UpgradePrBodyTest(unittest.TestCase):
         )
 
         self.assertNotIn("## 上游证据", body)
+        self.assertNotIn("Issue 提供的上游证据", body)
         self.assertNotIn("L3 openEuler", body)
         self.assertNotIn("kp.l1.arm_ci", body)
         self.assertNotIn("本 PR 由场景二（应用自动升级）生成", body)
