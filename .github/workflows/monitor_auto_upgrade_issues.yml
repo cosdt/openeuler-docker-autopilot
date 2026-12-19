@@ -21,7 +21,7 @@ on:
         description: "Maximum Issues claimed in one scan run"
         required: false
         type: string
-        default: "3"
+        default: "1"
       annotate_issues:
         description: >-
           JSON array like [{"number":1495,"comment":"..."}]; when non-empty,
@@ -130,7 +130,7 @@ jobs:
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
-          MAX_ISSUES: ${{ inputs.max_issues || '3' }}
+          MAX_ISSUES: ${{ inputs.max_issues || '1' }}
         run: |
           case "${MAX_ISSUES}" in
             ''|*[!0-9]*|0)
