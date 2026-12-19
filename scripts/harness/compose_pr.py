@@ -52,7 +52,7 @@ def _get_changed_files() -> str:
         capture_output=True, text=True,
         cwd=_target_dir(),
     )
-    return result.stdout.strip() or "(no changes)"
+    return result.stdout.strip() or "（无变更）"
 
 
 def _collect_build_logs() -> tuple[str, dict]:
@@ -85,11 +85,14 @@ def _collect_build_logs() -> tuple[str, dict]:
             chosen = (candidates[0], candidates[0].read_text(errors="replace", encoding="utf-8"))
 
         if chosen is None:
-            sections.append(f"<details><summary>{arch} build (no log)</summary>\n\n_no build log found_\n</details>")
+            sections.append(
+                f"<details><summary>{arch} 构建（无日志）</summary>\n\n"
+                "_未找到构建日志_\n</details>"
+            )
             continue
 
         log, content = chosen
-        status = "exit 0" if build_success[arch] else "FAILED"
+        status = "成功" if build_success[arch] else "失败"
         digest = ""
         for line in content.split("\n"):
             if "naming to" in line:
@@ -97,8 +100,8 @@ def _collect_build_logs() -> tuple[str, dict]:
                 digest = line.strip()
                 break
         sections.append(
-            f"<details><summary>{arch} build ({status})</summary>\n\n"
-            f"Log: `{log.name}`\n\n"
+            f"<details><summary>{arch} 构建（{status}）</summary>\n\n"
+            f"日志：`{log.name}`\n\n"
             f"```\n{content[-3000:]}\n```\n</details>"
         )
 
@@ -118,7 +121,10 @@ def _collect_test_results() -> tuple[str, dict]:
     for arch in ("amd64", "arm64"):
         junit_files = list(target.glob(f"**/results/**/{arch}.junit.xml"))
         if not junit_files:
-            sections.append(f"<details><summary>{arch} - no test results</summary>\n\n_skipped_\n</details>")
+            sections.append(
+                f"<details><summary>{arch} 无测试结果</summary>\n\n"
+                "_未执行_\n</details>"
+            )
             continue
 
         blocks = []
@@ -134,7 +140,7 @@ def _collect_test_results() -> tuple[str, dict]:
                     pass_rate[arch] = max(pass_rate[arch], (total - fails) / total)
             blocks.append(f"<!-- {rel} -->\n```xml\n{content}\n```")
         sections.append(
-            f"<details><summary>{arch} JUnit XML</summary>\n\n" +
+            f"<details><summary>{arch} JUnit XML 结果</summary>\n\n" +
             "\n\n".join(blocks) +
             "\n</details>"
         )
@@ -150,7 +156,7 @@ def _collect_qa_records() -> str:
     app_dir = target / domain / app
 
     if not app_dir.exists():
-        return "_No adversarial review records found_"
+        return "_未找到对抗复核记录_"
 
     sections = []
     for role in ("testcase",):
@@ -158,7 +164,7 @@ def _collect_qa_records() -> str:
         if not records:
             continue
 
-        title = "Testcase Creator ↔ Testcase QA"
+        title = "测试用例生成 ↔ 测试用例复核"
 
         lines = [f"<details><summary>{title}</summary>", ""]
         lines.append("| 轮次 | 结论 | 摘要 | 问题数 |")
@@ -168,20 +174,20 @@ def _collect_qa_records() -> str:
             approved = "✓ 通过" if rec.get("approved") else "✗ 需修正"
             summary = (rec.get("summary") or "")[:80]
             issues = rec.get("issues") or []
-            lines.append(f"| R{rec.get('round')} | {approved} | {summary} | {len(issues)} |")
+            lines.append(f"| 第 {rec.get('round')} 轮 | {approved} | {summary} | {len(issues)} |")
 
         ai_path = app_dir / "test-ai-result.json"
         if ai_path.exists():
             try:
                 ai = json.loads(ai_path.read_text(encoding="utf-8"))
-                lines.append(f"\nCreator self-assessment: `{json.dumps(ai, ensure_ascii=False)[:300]}`")
+                lines.append(f"\n生成器自评：`{json.dumps(ai, ensure_ascii=False)[:300]}`")
             except json.JSONDecodeError:
                 pass
 
         lines.append("</details>")
         sections.append("\n".join(lines))
 
-    return "\n\n".join(sections) if sections else "_No adversarial review records found_"
+    return "\n\n".join(sections) if sections else "_未找到对抗复核记录_"
 
 
 def _calculate_confidence(build_success: dict, test_pass_rate: dict) -> dict:
@@ -203,12 +209,19 @@ def _calculate_confidence(build_success: dict, test_pass_rate: dict) -> dict:
 
 def _format_confidence(score_data: dict) -> str:
     d = score_data.get("details", {})
+    level_labels = {
+        "auto-merge": "可自动合入",
+        "review": "需要复核",
+        "loop": "需要继续修复",
+        "unknown": "未知",
+    }
     return (
-        f"- Build: {d.get('build', 0)} | "
-        f"Test: {d.get('test', 0)} | "
-        f"Lint: {d.get('lint', 0)} | "
-        f"Meta: {d.get('meta', 0)}\n"
-        f"- **Total: {score_data.get('score', 0)}** (level: {score_data.get('level', 'unknown')})"
+        f"- 构建：{d.get('build', 0)} | "
+        f"测试：{d.get('test', 0)} | "
+        f"规范检查：{d.get('lint', 0)} | "
+        f"元数据：{d.get('meta', 0)}\n"
+        f"- **总分：{score_data.get('score', 0)}**"
+        f"（等级：{level_labels.get(str(score_data.get('level', 'unknown')), score_data.get('level', 'unknown'))}）"
     )
 
 
@@ -223,38 +236,39 @@ def compose_pr_body(scenario: str, oe_version: str = "") -> str:
     score_data = _calculate_confidence(build_success, test_pass_rate)
 
     parts = [
-        f"## Automated PR: {app_name} {app_version} on {os_version}",
+        f"## 自动生成的 PR：{app_name} {app_version} on openEuler {os_version}",
         "",
-        "### Changes",
+        "### 变更内容",
         "```",
         _get_changed_files(),
         "```",
         "",
-        "### Build Proof",
+        "### 构建证据",
         build_section,
         "",
-        "### Adversarial Review Records",
+        "### 对抗复核记录",
         qa_section,
         "",
-        "### Test Results",
+        "### 测试结果",
         test_section,
         "",
-        "### Confidence Score",
+        "### 置信度评分",
         _format_confidence(score_data),
         "",
-        "### Generated By",
-        f"- Scenario: {scenario}",
-        "- Image Creator (deterministic gates; no semantic review)",
-        "- Testcase Creator + Testcase QA (adversarial pair, ≤2 rounds)",
+        "### 生成方式",
+        f"- 场景：{ {'new-image': '新增镜像', 'version-update': '应用版本升级', 'oe-upgrade': 'openEuler 版本升级'}.get(scenario, scenario) }",
+        "- 镜像生成：通过确定性门禁校验（不做语义复核）",
+        "- 测试用例生成 + 测试用例复核（对抗复核，最多 2 轮）",
     ]
 
     body = "\n".join(parts)
     body = render_pr_body(
         body,
         prompt_context=(
-            f"场景一 TaskSpec（app={app_name}, version={app_version}, "
-            f"os_version={os_version}）、仓库目录与元数据规范、上游源码；"
-            "由 Image Creator/Testcase Creator/Testcase QA/Fixer 生成与验证。"
+            f"新增镜像需求：应用 `{app_name}`，版本 `{app_version}`，"
+            f"openEuler `{os_version}`  \n"
+            "参考仓库目录与元数据规范、上游源码；"
+            "由镜像生成、测试用例生成与复核流程完成并验证。"
         ),
     )
     Path("/tmp/pr-body.md").write_text(body, encoding="utf-8")

@@ -330,10 +330,24 @@ def _load_json(path: Path, label: str) -> Mapping[str, object]:
 def _brief(value: object, *, limit: int = 300) -> str:
     text = " ".join(str(value or "").split())
     if not text:
-        return "No summary recorded."
+        return "未记录摘要。"
     if len(text) <= limit:
         return text
     return text[: limit - 3].rstrip() + "..."
+
+
+_CHECK_LABELS = {
+    "native_build": "原生构建",
+    "os_identity": "系统版本校验",
+    "runtime_test": "功能测试",
+}
+
+
+def _check_labels(checks: Mapping[str, object]) -> str:
+    return "、".join(
+        _CHECK_LABELS.get(str(name), str(name))
+        for name in sorted(checks)
+    )
 
 
 def _hadolint_violation_count(root: Path) -> int:
@@ -630,7 +644,7 @@ def compose_pull_request(
                 str(report.get("platform", "")),
                 image_tag,
                 f"{report.get('duration_seconds', '')}s",
-                ", ".join(sorted(checks)),
+                _check_labels(checks),
             )
         )
     gates = _load_json(bundle.root / "reports" / "gates.json", "target gates")
@@ -662,10 +676,10 @@ def compose_pull_request(
             "已声明架构的原生构建 + 功能测试已在自托管 Runner 上通过。"
         )
         prompt_context = (
-            f"场景三 openEuler 版本升级 TaskSpec（app={task.app}, "
-            f"mdu_path={task.mdu_path}, version={task.version}, "
-            f"derive_from={task.derive_from}, os_version={task.os_version}）、"
-            "仓库元数据与测试契约；由升级 Agent/Fixer 生成候选并验证。"
+            f"openEuler 版本升级需求：应用 `{task.app}`（目录 `{task.mdu_path}`），"
+            f"版本 `{task.version}`，从 openEuler `{source_oe}` 升级到 "
+            f"`{task.os_version}`；参考仓库元数据与测试契约；"
+            "由升级与修复流程生成候选并验证。"
         )
     else:
         title = render_pr_title(
@@ -686,11 +700,11 @@ def compose_pull_request(
             "双架构原生构建 + 功能测试已在自托管 Runner 上通过。"
         )
         prompt_context = (
-            f"场景一新增镜像 TaskSpec（app={task.app}, version={task.version}, "
-            f"os_version={task.os_version}, domain={task.domain}）  \n"
-            f"source_url：`{task.source_url}`  \n"
-            "仓库目录与元数据规范、上游源码；"
-            "由 Image Creator/Testcase Creator/Testcase QA/Fixer 生成与验证。"
+            f"新增镜像需求：应用 `{task.app}`，版本 `{task.version}`，"
+            f"openEuler `{task.os_version}`，领域 `{task.domain}`  \n"
+            f"上游源码：`{task.source_url}`  \n"
+            "参考仓库目录与元数据规范、上游源码；"
+            "由镜像生成、测试用例生成与复核流程完成并验证。"
         )
     change_status_cn = {
         "Added": "新增",

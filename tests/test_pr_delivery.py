@@ -353,7 +353,9 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
     assert (
         "| aarch64 | linux/arm64 | openeulertest/2.16.0-oe2403sp4 | 12s |"
     ) in content.body
-    assert "native_build, runtime_test" in content.body
+    assert "原生构建、功能测试" in content.body
+    assert "native_build" not in content.body
+    assert "runtime_test" not in content.body
     assert "对抗性审查" not in content.body
     assert "检查清单" not in content.body
     assert "Image review" not in content.body
@@ -368,14 +370,16 @@ def test_pr_prompt_context_puts_source_url_on_its_own_code_line(tmp_path):
 
     content = compose_pull_request(_candidate(tmp_path))
 
-    assert "__3.  Prompt上下文:  \n\n场景一新增镜像 TaskSpec" in content.body
+    assert "__3.  Prompt上下文:  \n\n新增镜像需求" in content.body
     assert (
-        "）  \nsource_url：`https://github.com/apache/kvrocks/tree/v2.16.0`  \n"
-        "仓库目录与元数据规范、上游源码；"
+        "领域 `Database`  \n"
+        "上游源码：`https://github.com/apache/kvrocks/tree/v2.16.0`  \n"
+        "参考仓库目录与元数据规范、上游源码；"
         in content.body
     )
     # URL 不能在行内被 Markdown 自动链接吞掉后面的中文描述
     assert "source_url=https://" not in content.body
+    assert "TaskSpec" not in content.body
 
 
 def test_pr_content_footer_links_validation_run(tmp_path):
@@ -424,7 +428,8 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     assert "| 应用 | `Database/redis` |" in content.body
     assert "x86_64" in content.body
     assert "aarch64" not in content.body
-    assert "os_identity" in content.body
+    assert "系统版本校验" in content.body
+    assert "os_identity" not in content.body
     assert "| x86_64 | linux/amd64 | openeulertest/8.2.1-oe2603lts | 12s |" in content.body
     assert "## 结论" not in content.body
     assert "已验证运行" not in content.body

@@ -87,7 +87,7 @@ def render_footer(lines: Sequence[str], run_url: str = "") -> str:
         parts.append(
             f"> 流水线运行记录：[查看本次 GitHub Actions 运行]({run_url})"
         )
-    return "\n\n".join(parts)
+    return "\n>\n".join(parts)
 
 
 def with_ai_coauthor(message: str) -> str:
@@ -126,8 +126,7 @@ def render_pr_body(
         "",
         description.strip(),
         "",
-        "### 该PR关联的issue   ",
-        linked,
-        "",
     ]
+    if linked:
+        lines.extend(("### 该PR关联的issue   ", linked, ""))
     return "\n".join(lines)

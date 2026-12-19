@@ -256,8 +256,21 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
         artifact_name="oe-upgrade-worker-123",
     )
     assert f"oe-upgrade-failure:{request.request_key}:{task.task_key}" in failure
-    assert "Reason: `build`" in failure
+    assert "- 失败原因：构建失败" in failure
+    assert "<!-- oe-upgrade-reason:build -->" in failure
+    assert "Reason: `build`" not in failure
     assert len(failure) < 3000
+
+    worker_failure = render_failure_comment(
+        request=request,
+        task=task,
+        reason="contract",
+        run_url="https://github.example/actions/runs/124",
+        summary="prepare=failure, package=skipped, delivery=skipped",
+        artifact_name="oe-upgrade-worker-124",
+    )
+    assert "准备阶段：失败；候选封存：未执行；交付：未执行" in worker_failure
+    assert "prepare=failure" not in worker_failure
 
     state = ResolvedTaskState(
         schema_version=1,
@@ -278,10 +291,13 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
         run_url="https://github.example/actions/runs/999",
         artifact_name="oe-upgrade-final-999",
     )
-    assert "failed: `1`" in summary
+    assert "- 已创建 PR：`0`" in summary
+    assert "- 失败：`1`" in summary
+    assert "failed: `1`" not in summary
     assert "oe-upgrade-summary:" in summary
     assert summary.startswith("## openEuler 版本升级处理结果")
     assert "- **场景**：③ openEuler 版本升级" in summary
+    assert "- `Database/redis`：构建失败" in summary
     assert "### 失败摘要" in summary
 
 
@@ -328,25 +344,27 @@ def test_large_initial_summary_uses_domain_counts_instead_of_full_task_list():
 
     assert "按领域统计" in body
     assert (
-        "Scope: `all`（AI、Bigdata、Cloud、Database、Distroless、HPC、Others、Storage）"
+        "升级范围：全部领域（AI、Bigdata、Cloud、Database、Distroless、HPC、Others、Storage）"
         in body
     )
     assert "| `Database` | `31` | `31` | `0` | `0` | `0` |" in body
     assert (
-        "任务明细已省略；完整 TaskSpec、规划失败、Warnings 和状态投影"
-        "请通过上方“查看全量结果”获取。"
+        "任务明细已省略；完整任务定义、规划失败、警告"
+        "和状态明细请通过上方“查看全量结果”获取。"
     ) in body
+    assert "TaskSpec" not in body
+    assert "Warnings" not in body
     assert "请下载下方 Artifact" not in body
     assert "`Database/app-30`:" not in body
-    assert "已在运行: `1`" in body
+    assert "- 已在运行：`1`" in body
     assert "已有开放 PR:" not in body
     assert "已合并:" not in body
     assert "基线后已满足:" not in body
     assert "已记录任务失败:" not in body
     assert (
-        "数据质量警告: `7`（[查看全量结果]"
+        "数据质量警告：`7`（[查看全量结果]"
         "(https://github.example/actions/runs/11)，"
-        "Artifact: `oe-upgrade-advance-11`）"
+        "完整结果：`oe-upgrade-advance-11`）"
     ) in body
     assert body.count("https://github.example/actions/runs/11") == 1
     assert "`oe-upgrade-advance-11`" in body
@@ -374,6 +392,20 @@ def test_failure_markers_are_parsed_only_from_trusted_comments():
         request_key=request.request_key,
         trusted_author="oe-bot",
     ) == {task.task_key: "runtime-test"}
+    hidden = [
+        {
+            "body": (
+                f"- 失败原因：构建失败\n\n{marker}\n"
+                "<!-- oe-upgrade-reason:build -->"
+            ),
+            "user": {"login": "oe-bot"},
+        }
+    ]
+    assert parse_failure_reasons(
+        hidden,
+        request_key=request.request_key,
+        trusted_author="oe-bot",
+    ) == {task.task_key: "build"}
 
 
 def test_deliver_entry_establishes_one_request_but_plan_is_read_only(tmp_path):

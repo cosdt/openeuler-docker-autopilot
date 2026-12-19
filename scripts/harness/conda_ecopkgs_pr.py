@@ -459,14 +459,14 @@ def pr_body(
         render_section("变更", ("文件", "变更"), change_rows),
         "",
         render_section("验证", ("检查项", "结果"), validation_rows),
-        "",
-        render_footer((), run_url),
     ]
+    footer = render_footer((), run_url)
+    if footer:
+        sections.extend(["", footer])
     prompt_context = (
-        f"场景二 conda-ecopkgs 版本登记/用例补齐"
-        f"（package={item.get('package')}, version={item.get('version')}, "
-        f"os_version={item.get('os_version')}）；由确定性登记与 Testgen Agent "
-        "生成用例。"
+        f"conda 版本登记 / 用例补齐需求：包 `{package}`，"
+        f"版本 `{version or '-'}`，openEuler `{os_version}`；"
+        "由确定性登记与测试用例生成流程处理。"
     )
     return render_pr_body(
         "\n".join(sections),

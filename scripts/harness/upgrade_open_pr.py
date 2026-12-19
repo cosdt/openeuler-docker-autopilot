@@ -34,7 +34,10 @@ _TEST_STATUS_TEXT = {
         "该应用已有 `tests/test.sh`，但未通过 KunpengTest 静态契约；"
         "本次就地修复该脚本后复用原有测试覆盖"
     ),
-    "pending": "该应用缺 `tests/test.sh`，本次生成未通过（非阻断，可手动触发 Generate Test Scripts 补）",
+    "pending": (
+        "该应用缺 `tests/test.sh`，本次生成未通过"
+        "（不阻断本次升级，可手动触发「Generate Test Scripts（生成功能测试脚本）」工作流补全）"
+    ),
 }
 
 
@@ -64,7 +67,9 @@ def build_body(
     domain = item["domain"]
     os_version = item["os_version"]
     app_path = f"{domain}/{app}"
-    test_text = _TEST_STATUS_TEXT.get(test_status, test_status or "unknown")
+    test_text = _TEST_STATUS_TEXT.get(
+        test_status, test_status or "未记录测试状态"
+    )
     sections = [
         f"本 PR 把 **{app}** 升级到上游 **{version}**（openEuler `{os_version}`）。",
         "",
@@ -86,7 +91,7 @@ def build_body(
             [
                 (
                     f"`{app_path}/{version}/{os_version}/Dockerfile`",
-                    "由 AI 结合上游证据包与固定 tag 源码重新生成",
+                    "由 AI 依据固定版本上游源码重新生成",
                 ),
                 (
                     f"`{app_path}/doc/image-info.yml`",
@@ -113,9 +118,10 @@ def build_body(
         ),
     ]
     prompt_context = (
-        f"场景二应用升级 Item（app={app}, version={version}, "
-        f"os_version={os_version}, domain={domain}）、"
-        "旧版本 Dockerfile 与仓库元数据规范；由升级/修复 Agent 生成并验证。"
+        f"应用升级需求：应用 `{app}`，版本 `{version}`，"
+        f"openEuler `{os_version}`，领域 `{domain}`；"
+        "参考旧版本 Dockerfile 与仓库元数据规范；"
+        "由升级与修复流程生成并验证。"
     )
     return render_pr_body(
         "\n".join(sections),

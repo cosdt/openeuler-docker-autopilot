@@ -914,6 +914,21 @@ def build_fix_pr_body(
     os_version = str(context.get("os_version", ""))
     domain = str(context.get("domain", "") or "")
     app_path = f"{domain}/{app}" if domain else app
+    severity_labels = {
+        "blocker": "阻断",
+        "critical": "严重",
+        "major": "主要",
+        "minor": "次要",
+        "info": "提示",
+        "unknown": "未知",
+    }
+    verdict_labels = {
+        "ok": "无问题",
+        "issues": "发现问题",
+        "critical": "严重问题",
+    }
+    verdict = str(audit_payload.get("verdict") or "")
+    audit_summary = str(audit_payload.get("summary") or "")
     overview_rows = [
         ("场景", SCENARIO_LABELS["audit"]),
         ("应用", f"`{app_path}`"),
@@ -921,21 +936,24 @@ def build_fix_pr_body(
         ("openEuler", f"`{os_version}`"),
         (
             "AI 审计结论",
-            f"`{audit_payload.get('verdict')}`：{audit_payload.get('summary')}",
+            f"{verdict_labels.get(verdict, verdict)}：{audit_summary}",
         ),
     ]
     conclusion_rows: list[tuple[str, str]] = []
     for issue in audit_payload.get("dockerfile_issues") or []:
+        severity = str(issue.get("severity", "unknown"))
         conclusion_rows.append(
             (
-                f"`{issue.get('severity', 'unknown')}`",
+                severity_labels.get(severity, severity),
                 str(issue.get("message", "")),
             )
         )
     for finding in findings:
+        severity = str(finding["severity"])
+        code = str(finding["code"])
         conclusion_rows.append(
             (
-                f"`{finding['severity']}` `{finding['code']}`",
+                f"{severity_labels.get(severity, severity)}（`{code}`）",
                 str(finding["message"]),
             )
         )
@@ -946,7 +964,7 @@ def build_fix_pr_body(
         for index, change in enumerate(fix_payload.get("changes") or [], 1)
     ] or [("-", "无变更说明")]
     sections = [
-        f"本 PR 修复 **{app} {version}** 的审计问题，"
+        f"本 PR 对 **{app} {version}** 的 Dockerfile、test.sh 进行审计或补充，"
         f"并同步 `meta.yml`、`README.md` 与 `doc/image-info.yml` 的版本登记"
         f"（openEuler `{os_version}`）。",
         "",
@@ -961,7 +979,13 @@ def build_fix_pr_body(
         test_rows = [
             (
                 f"`{script['path']}`",
-                f"`{commands}`" if commands else "-",
+                (
+                    f"`{commands[0]}`"
+                    if len(commands) == 1
+                    else "、".join(f"`{command}`" for command in commands)
+                    if commands
+                    else "-"
+                ),
             )
             for script in context["test_scripts"]
         ]
@@ -973,18 +997,19 @@ def build_fix_pr_body(
         "",
         render_footer(
             [
-                "`doc/image-info.yml` 的 usage "
+                "`doc/image-info.yml` 的 `usage` 说明"
                 "与功能测试脚本保持一致，Dockerfile 依据看板 tag/commit 与上游源码修复。"
             ],
             run_url,
         ),
     ]
     prompt_context = (
-        f"场景二 Dockerfile 审计与修复（app={context.get('app')}, "
-        f"version={context.get('version')}, "
-        f"os_version={context.get('os_version')}, "
-        f"domain={context.get('domain')}）、Issue 证据包与确定性审计结果；"
-        "由 Upgrade Auditor/Fixer 修复并验证。"
+        f"Dockerfile 审计与修复需求：应用 `{context.get('app')}`，"
+        f"版本 `{context.get('version')}`，"
+        f"openEuler `{context.get('os_version')}`，"
+        f"领域 `{context.get('domain')}`；"
+        "参考仓库元数据、测试契约与确定性审计结果；"
+        "由审计与修复流程处理并验证。"
     )
     return render_pr_body(
         "\n".join(sections),

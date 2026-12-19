@@ -32,6 +32,7 @@ from scripts.lib.oe_upgrade_advance import (
 )
 from scripts.lib.oe_upgrade_contract import (
     InvocationOptions,
+    UPGRADE_DOMAINS,
     UpgradeRequest,
     normalize_oe_version,
     normalize_scope,
@@ -103,19 +104,23 @@ def _pull_views(raw: Sequence[Mapping[str, object]]) -> tuple[PullRequestView, .
 def _plan_preview_body(
     *, request: UpgradeRequest, plan: UpgradePlan, run_url: str, artifact_name: str
 ) -> str:
+    if tuple(request.scope) == UPGRADE_DOMAINS:
+        scope = "全部领域（" + "、".join(UPGRADE_DOMAINS) + "）"
+    else:
+        scope = "、".join(request.scope)
     return "\n".join(
         (
             "## openEuler 升级规划预览已生成；本次没有建立交付活动。",
             "",
-            f"- Target openEuler: `{request.oe_version}`",
-            f"- Scope: `{', '.join(request.scope)}`",
-            f"- Base SHA: `{request.base_sha}`",
-            f"- Indexed MDU: `{plan.summary['mdu_count']}`",
-            f"- Tasks: `{plan.summary['task_count']}`",
-            f"- Planning failures: `{plan.summary['planning_failed_count']}`",
-            f"- Warnings: `{plan.summary['warning_count']}`",
-            f"- Workflow: {run_url}",
-            f"- Plan artifact: `{artifact_name}`",
+            f"- 目标 openEuler：`{request.oe_version}`",
+            f"- 升级范围：{scope}",
+            f"- 基线提交：`{request.base_sha}`",
+            f"- 扫描应用目录：`{plan.summary['mdu_count']}`",
+            f"- 可形成任务：`{plan.summary['task_count']}`",
+            f"- 规划失败：`{plan.summary['planning_failed_count']}`",
+            f"- 数据质量警告：`{plan.summary['warning_count']}`",
+            f"- 运行记录：{run_url}",
+            f"- 完整规划结果：`{artifact_name}`",
         )
     )
 
@@ -386,7 +391,7 @@ def run_activity(
                     task=task,
                     reason=reason,
                     run_url=run.url if run else run_url,
-                    summary="Activity state reconciliation detected a terminal failure.",
+                    summary="活动状态核对发现任务已终止失败。",
                     artifact_name=(
                         f"oe-upgrade-worker-{run.run_id}"
                         if run

@@ -90,7 +90,7 @@ def test_legacy_pr_composer_reads_target_testcase_qa_records(
 
     records = compose_pr._collect_qa_records()
 
-    assert "Testcase Creator ↔ Testcase QA" in records
+    assert "测试用例生成 ↔ 测试用例复核" in records
     assert "tests approved" in records
 
 
@@ -108,8 +108,8 @@ def test_legacy_pr_body_describes_the_remaining_agent_roles(
 
     body = compose_pr.compose_pr_body("version-update")
 
-    assert "Image Creator (deterministic gates; no semantic review)" in body
-    assert "Testcase Creator + Testcase QA" in body
+    assert "镜像生成：通过确定性门禁校验（不做语义复核）" in body
+    assert "测试用例生成 + 测试用例复核（对抗复核，最多 2 轮）" in body
 
 
 def test_legacy_qa_prompt_rejects_image_role(tmp_path, monkeypatch):

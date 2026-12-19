@@ -52,9 +52,9 @@ def render_result_comment(
         f"- **状态**：{status}",
     ]
     if run_url:
-        lines.append(f"- **Workflow**：{run_url}")
+        lines.append(f"- **运行记录**：{run_url}")
     if pr_url:
-        lines.append(f"- **Pull request**：{pr_url}")
+        lines.append(f"- **Pull Request**：{pr_url}")
 
     if summary_lines:
         lines.extend(("", "### 摘要", ""))

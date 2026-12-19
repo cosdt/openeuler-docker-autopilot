@@ -176,23 +176,25 @@ def test_deliver_comments_initial_projection_before_planning_failures(tmp_path):
     )
     assert initial_index < failure_index
     initial = bodies[initial_index]
-    assert "扫描 MDU: `3`" in initial
-    assert "可形成任务: `2`" in initial
-    assert "规划失败: `1`" in initial
-    assert "基线上已存在: `1`" in initial
-    assert "本次需要执行: `1`" in initial
-    assert "运行中:" not in initial
-    assert "已创建 PR:" not in initial
-    assert "已合并:" not in initial
-    assert "基线后已满足:" not in initial
-    assert "任务失败:" not in initial
-    assert "`Database/a`: `1.0.0`, `24.03-lts-sp4` → `26.03-lts`" in initial
+    assert "扫描应用目录：`3`" in initial
+    assert "可形成任务：`2`" in initial
+    assert "规划失败：`1`" in initial
+    assert "基线中已存在：`1`" in initial
+    assert "本次需要执行：`1`" in initial
+    assert "运行中：" not in initial
+    assert "已创建 PR：" not in initial
+    assert "已合并：" not in initial
+    assert "基线后已满足：" not in initial
+    assert "任务失败：" not in initial
+    assert "`Database/a`：`1.0.0`，`24.03-lts-sp4` → `26.03-lts`" in initial
     assert "`Database/b`" in initial
     assert (
-        "数据质量警告: `1`（[查看全量结果]"
+        "数据质量警告：`1`（[查看全量结果]"
         "(https://github.example/actions/runs/10)，"
-        "Artifact: `oe-upgrade-advance-10`）"
+        "完整结果：`oe-upgrade-advance-10`）"
     ) in initial
+    assert "MDU" not in initial
+    assert "Artifact" not in initial
     assert initial.count("https://github.example/actions/runs/10") == 1
     assert "`oe-upgrade-advance-10`" in initial
     assert "oe-upgrade-initial-summary:" in initial
@@ -244,7 +246,8 @@ def test_completed_failure_is_commented_then_next_task_is_dispatched(tmp_path):
 
     assert result.action == "dispatched"
     assert result.next_task.mdu_path == "Database/b"
-    assert any("Reason: `infrastructure`" in item["body"] for item in client.comments)
+    assert any("失败原因：基础设施故障" in item["body"] for item in client.comments)
+    assert any("<!-- oe-upgrade-reason:infrastructure -->" in item["body"] for item in client.comments)
 
 
 def test_established_request_ignores_later_issue_body_edits(tmp_path):

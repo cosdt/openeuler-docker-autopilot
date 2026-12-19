@@ -148,7 +148,8 @@ class TestPRComposition:
 
         from compose_pr import compose_pr_body
         body = compose_pr_body("new-image")
-        assert "## Automated PR" in body
-        assert "### Changes" in body
-        assert "### Build Proof" in body
-        assert "### Test Results" in body
+        assert "## 自动生成的 PR" in body
+        assert "### 变更内容" in body
+        assert "### 构建证据" in body
+        assert "### 测试结果" in body
+        assert "### 对抗复核记录" in body

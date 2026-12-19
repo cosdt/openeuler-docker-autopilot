@@ -478,6 +478,10 @@ class FixValidationTest(unittest.TestCase):
                 run_url="https://github.com/example/autopilot/actions/runs/1",
             )
 
+        self.assertIn(
+            "本 PR 对 **slurm 26.05.6.1** 的 Dockerfile、test.sh 进行审计或补充",
+            body,
+        )
         self.assertIn("审计结论", body)
         self.assertIn("doc/image-info.yml", body)
         self.assertIn("srun", body)

@@ -9,6 +9,7 @@ from scripts.lib.issue_comment import (
     render_result_comment,
 )
 from scripts.lib.intake.models import RecognizedRequest, RouteDecision
+from scripts.lib.user_messages import humanize_rejection_reason
 
 
 PENDING_APPROVAL_MARKER = "<!-- oe-autopilot:pending-approval -->"
@@ -28,6 +29,22 @@ _SCENARIO_BY_ROUTE = {
     "new-image": SCENARIO_NEW_IMAGE,
     "version-update": SCENARIO_UPGRADE,
     "oe-upgrade": SCENARIO_OE_UPGRADE,
+}
+_ROUTE_LABELS = {
+    "new-image": "新增镜像",
+    "version-update": "应用版本升级",
+    "oe-upgrade": "openEuler 版本升级",
+    "reject": "无法自动处理",
+}
+_FIELD_LABELS = {
+    "app": "应用名",
+    "app_display_name": "应用显示名",
+    "version": "版本号",
+    "os_version": "openEuler 版本",
+    "domain": "领域",
+    "source_url": "源码仓库",
+    "name": "软件名",
+    "scope": "升级范围",
 }
 
 _ACCEPTED_COMMENTS = {
@@ -93,7 +110,7 @@ def render_pending_approval_comment(
         f"- **openEuler 版本**：`{target.os_version or '-'}`",
         f"- **领域**：`{target.domain or '-'}`",
         f"- **源码仓库**：{target.source_url or '-'}",
-        f"- **路由场景**：`{decision.scenario}`",
+        f"- **处理场景**：{_ROUTE_LABELS.get(decision.scenario, decision.scenario)}",
         f"- **Request ID**：`{request_id}`",
     ]
     lines = [
@@ -126,16 +143,28 @@ def render_need_info_comment(
     lines = [
         "## 自动处理需要补充信息",
         "",
-        f"- **原因**：{reason or '需求信息不完整'}",
+        f"- **原因**：{humanize_rejection_reason(reason) if reason else '需求信息不完整'}",
     ]
     if recognized is not None:
         if recognized.missing_fields:
-            lines.append("- **缺少字段**：" + "、".join(recognized.missing_fields))
+            lines.append(
+                "- **缺少字段**："
+                + "、".join(
+                    _FIELD_LABELS.get(str(field), str(field))
+                    for field in recognized.missing_fields
+                )
+            )
         if recognized.ambiguities:
             lines.append(
                 "- **待澄清**："
                 + "；".join(
-                    str(item.get("question") or item.get("field") or "歧义")
+                    str(
+                        item.get("question")
+                        or _FIELD_LABELS.get(
+                            str(item.get("field") or ""),
+                            str(item.get("field") or "歧义"),
+                        )
+                    )
                     for item in recognized.ambiguities
                 )
             )
@@ -160,7 +189,7 @@ def render_rejected_comment(reason: str) -> str:
         [
             "## 自动处理未启动",
             "",
-            f"- **原因**：{reason}",
+            f"- **原因**：{humanize_rejection_reason(reason)}",
             "- **下一步**：请修改 Issue 内容后重新提交。",
             "",
             REJECTED_COMMENT_MARKER,
@@ -174,10 +203,9 @@ def render_duplicate_comment(linked_issue: int, dedupe_key: str = "") -> str:
         "",
         f"- **已关联 Issue**：#{linked_issue}",
         "- **处理**：同一需求已有活跃任务，本次不重复派发。",
+        "",
+        REJECTED_COMMENT_MARKER,
     ]
-    if dedupe_key:
-        lines.append(f"- **Dedupe Key**：`{dedupe_key}`")
-    lines.extend(["", REJECTED_COMMENT_MARKER])
     return "\n".join(lines)
 
 

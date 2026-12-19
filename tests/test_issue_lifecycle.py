@@ -135,10 +135,15 @@ def test_terminal_failure_creates_structured_needs_human_review_issue():
     assert not create_call["title"].startswith("[E2E TEST]")
     body = create_call["body"]
     assert f"<!-- oe-autopilot-task:{_task().task_id} -->" in body
-    assert _task().to_json() in body
+    assert "## 自动处理已终止，需要人工处理" in body
+    assert "## 任务信息" in body
+    assert "`Database/kvrocks`" in body
+    assert "kvrocks" in body
+    assert "`2.16.0`" in body
+    assert _task().to_json() not in body
     assert "dual-arch-test" in body
-    assert "x86_64: passed" in body
-    assert "aarch64: failed: version assertion" in body
+    assert "x86_64：通过" in body
+    assert "aarch64：失败：version assertion" in body
     assert "round 3: version assertion still fails" in body
     assert "Inspect the aarch64 version output." in body
 
@@ -400,7 +405,7 @@ def test_trigger_issue_is_finalized_from_scenario_one_result(
     else:
         assert "package_candidate=failure" in comment
         if outcome == "needs-human-review":
-            assert "需要人工review" in comment
+            assert "需要人工处理" in comment
     assert client.issue["issue_state"] == expected_status
     assert client.issue["state"] == expected_state
 
@@ -430,7 +435,7 @@ def test_failure_branch_hides_internal_pipeline_status_string(tmp_path):
     )
 
     comment = client.calls[1][1]["body"]
-    assert "流水线执行失败，请打开 Workflow 查看失败日志" in comment
+    assert "流水线执行失败，请打开工作流运行日志查看失败原因。" in comment
     assert "prepare=success" not in comment
     assert "round-1=failure" not in comment
 
@@ -462,10 +467,10 @@ def test_needs_human_review_fallback_renders_readable_pipeline_status(tmp_path):
     )
 
     comment = client.calls[1][1]["body"]
-    assert "未获取到 needs-human 证据" in comment
-    assert "prepare 失败" in comment
-    assert "失败阶段：`prepare`" in comment
-    assert "请打开本次 Workflow 运行日志定位具体失败步骤" in comment
+    assert "未获取到需要人工处理的阶段证据" in comment
+    assert "准备 失败" in comment
+    assert "失败阶段：`准备`" in comment
+    assert "请打开本次工作流运行日志定位具体失败步骤。" in comment
     assert "prepare=failure" not in comment
     assert "round-1=skipped" not in comment
 
@@ -483,8 +488,8 @@ def test_pipeline_status_fallback_ignores_free_text_summaries():
         "package=skipped, delivery=skipped"
     )
     assert rendered is not None
-    assert "arm-replay 失败" in rendered
-    assert "失败阶段：`arm-replay`" in rendered
+    assert "ARM 复现 失败" in rendered
+    assert "失败阶段：`ARM 复现`" in rendered
 
 
 def test_already_closed_issue_is_left_alone_after_pr_merge():
@@ -706,19 +711,19 @@ def test_needs_human_comment_summarizes_stages_fixer_and_blocker(tmp_path):
 
     summary = render_needs_human_summary(tmp_path)
 
-    assert "## Stage summary" in summary
-    assert "Image Creator" in summary
+    assert "#### 阶段摘要" in summary
+    assert "镜像生成" in summary
     assert "Created the image files" in summary
     assert "Image QA" not in summary
-    assert "Testcase QA round 1" in summary
+    assert "测试用例复核（第 1 轮）" in summary
     assert "Expected UID differs from Dockerfile" in summary
-    assert "Native x86_64" in summary and "passed" in summary
-    assert "Native aarch64" in summary and "native_build" in summary
-    assert "Fixer round 3, attempt 1" in summary
-    assert "Fixer round 1, attempt 1" in summary
+    assert "原生 x86_64：通过" in summary
+    assert "原生 aarch64：失败（失败阶段：原生构建）" in summary
+    assert "修复第 3 轮，第 1 次尝试：已修复" in summary
+    assert "修复第 1 轮，第 1 次尝试：已修复" in summary
     assert "Pinned the missing build dependency" in summary
     assert "Install libatomic on aarch64" in summary
-    assert "## Blocking error" in summary
+    assert "#### 阻塞原因" in summary
     assert "libatomic.so.1" in summary
 
     client = TriggerIssueClient(
@@ -737,8 +742,8 @@ def test_needs_human_comment_summarizes_stages_fixer_and_blocker(tmp_path):
     )
 
     comment = client.calls[1][1]["body"]
-    assert "## Stage summary" in comment
-    assert "## Blocking error" in comment
+    assert "#### 阶段摘要" in comment
+    assert "#### 阻塞原因" in comment
     assert "libatomic.so.1" in comment
 
 
@@ -772,13 +777,14 @@ def test_prepare_failure_comment_summarizes_completed_agents_and_blocker(tmp_pat
 
     summary = render_needs_human_summary(tmp_path)
 
-    assert "## Stage summary" in summary
-    assert "Image Creator" in summary
+    assert "#### 阶段摘要" in summary
+    assert "镜像生成" in summary
     assert "Created the image files" in summary
-    assert "Testcase Creator" in summary
+    assert "测试用例生成" in summary
     assert "Created the smoke test" in summary
-    assert "## Blocking error" in summary
-    assert "testcase_qa" in summary
+    assert "#### 阻塞原因" in summary
+    assert "测试用例复核" in summary
+    assert "testcase_qa" not in summary
     assert "agent" in summary
     assert "required JSON contract: issues, summary" in summary
 
@@ -798,9 +804,10 @@ def test_prepare_failure_comment_summarizes_completed_agents_and_blocker(tmp_pat
     )
 
     comment = client.calls[1][1]["body"]
-    assert "需要人工review" in comment
+    assert "需要人工处理" in comment
+    assert "需要人工review" not in comment
     assert "三轮自动修复" not in comment
-    assert "testcase_qa" in comment
+    assert "testcase_qa" not in comment
     assert "required JSON contract: issues, summary" in comment
 
 
@@ -1105,7 +1112,7 @@ def test_upgrade_comment_uses_the_shared_result_layout():
     body = client.calls[1][1]["body"]
     assert body.startswith("## 自动升级流水线未完成")
     assert "- **场景**：② 应用自动升级" in body
-    assert "- **Workflow**：https://github.com/Meihan-chen/repo/actions/runs/456" in body
+    assert "- **运行记录**：https://github.com/Meihan-chen/repo/actions/runs/456" in body
     assert "### 摘要" in body
     assert "- 升级任务：`failure`" in body
     assert "### 失败摘要" in body

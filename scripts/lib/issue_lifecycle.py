@@ -18,6 +18,7 @@ from scripts.lib.issue_router import (
     SCENARIO_UPGRADE,
 )
 from scripts.lib.task_spec import TaskSpec
+from scripts.lib.user_messages import humanize_rejection_reason
 
 
 class IssueLifecycleError(RuntimeError):
@@ -184,10 +185,69 @@ def _load_evidence(path: Path, label: str) -> Mapping[str, object]:
 def _brief(value: object, *, limit: int = 500) -> str:
     text = " ".join(str(value or "").split())
     if not text:
-        return "No summary recorded."
+        return "未记录摘要。"
     if len(text) <= limit:
         return text
     return text[: limit - 3].rstrip() + "..."
+
+
+_REPORT_STATUS_LABELS = {
+    "completed": "已完成",
+    "success": "成功",
+    "failed": "失败",
+    "approved": "通过",
+    "needs_fix": "需要修正",
+    "passed": "通过",
+    "fixed": "已修复",
+    "unknown": "未知",
+}
+_SEVERITY_LABELS = {
+    "blocker": "阻断",
+    "critical": "严重",
+    "major": "主要",
+    "minor": "次要",
+    "info": "提示",
+    "unknown": "未知",
+}
+_ROLE_LABELS = {
+    "workflow": "工作流",
+    "image_creator": "镜像生成",
+    "image-creator": "镜像生成",
+    "testcase_creator": "测试用例生成",
+    "testcase-creator": "测试用例生成",
+    "testcase_qa": "测试用例复核",
+    "testcase-qa": "测试用例复核",
+    "code_fixer": "代码修复",
+    "code-fixer": "代码修复",
+    "upgrade_auditor": "升级审计",
+    "upgrade-fixer": "升级修复",
+}
+_STAGE_LABELS = {
+    "prepare": "准备",
+    "arm-replay": "ARM 复现",
+    "round-1": "第 1 轮校验",
+    "round-2": "第 2 轮校验",
+    "round-3": "第 3 轮校验",
+    "round-4": "第 4 轮校验",
+    "package": "候选封存",
+    "delivery": "交付",
+}
+_FAILURE_STAGE_LABELS = {
+    "agent": "AI 生成",
+    "scenario_one_precheck": "新增镜像前置检查",
+    "native_build": "原生构建",
+    "runtime_test": "功能测试",
+    "os_identity": "系统版本校验",
+    "test_contract": "测试契约校验",
+    "format_check": "格式校验",
+    "upstream_format": "上游格式校验",
+    "dual-arch-test": "双架构测试",
+}
+
+
+def _label(mapping: Mapping[str, str], value: object) -> str:
+    raw = str(value or "").strip()
+    return mapping.get(raw, raw or "未知")
 
 
 def _summary_lines(text: str) -> list[str]:
@@ -196,16 +256,16 @@ def _summary_lines(text: str) -> list[str]:
 
 def _agent_stage_lines(generation_dir: Path) -> list[str]:
     stage_files = (
-        ("image-creator.json", "Image Creator"),
-        ("image-creator-precheck-repair.json", "Image Creator precheck repair"),
-        ("testcase-creator.json", "Testcase Creator"),
+        ("image-creator.json", "镜像生成"),
+        ("image-creator-precheck-repair.json", "镜像生成预检修复"),
+        ("testcase-creator.json", "测试用例生成"),
         (
             "testcase-creator-precheck-repair.json",
-            "Testcase Creator precheck repair",
+            "测试用例生成预检修复",
         ),
-        ("testcase-qa-round1.json", "Testcase QA round 1"),
-        ("testcase-creator-round2.json", "Testcase Creator QA repair"),
-        ("testcase-qa-round2.json", "Testcase QA round 2"),
+        ("testcase-qa-round1.json", "测试用例复核（第 1 轮）"),
+        ("testcase-creator-round2.json", "测试用例生成修复"),
+        ("testcase-qa-round2.json", "测试用例复核（第 2 轮）"),
     )
     lines: list[str] = []
     for filename, label in stage_files:
@@ -214,11 +274,14 @@ def _agent_stage_lines(generation_dir: Path) -> list[str]:
             continue
         report = _load_evidence(path, label)
         if "status" in report:
-            status = _brief(report.get("status"), limit=40)
+            status = _label(
+                _REPORT_STATUS_LABELS,
+                _brief(report.get("status"), limit=40),
+            )
         else:
-            status = "completed" if report.get("success") is True else "failed"
+            status = "已完成" if report.get("success") is True else "失败"
         lines.append(
-            f"- {label}: `{status}` — {_brief(report.get('summary'))}"
+            f"- {label}：{status} — {_brief(report.get('summary'))}"
         )
         issues = report.get("issues")
         if not isinstance(issues, list):
@@ -226,15 +289,18 @@ def _agent_stage_lines(generation_dir: Path) -> list[str]:
         for issue in issues[:3]:
             if not isinstance(issue, Mapping):
                 continue
-            severity = _brief(issue.get("severity", "unknown"), limit=30)
+            severity = _label(
+                _SEVERITY_LABELS,
+                _brief(issue.get("severity", "unknown"), limit=30),
+            )
             file = _brief(issue.get("file"), limit=180) if issue.get("file") else ""
-            location = f"`{file}`: " if file else ""
+            location = f"`{file}`：" if file else ""
             lines.append(
-                f"  - `{severity}` — {location}"
+                f"  - {severity} — {location}"
                 f"{_brief(issue.get('description'))}"
             )
         if len(issues) > 3:
-            lines.append(f"  - {len(issues) - 3} more issues are in the Artifact.")
+            lines.append(f"  - 其余 {len(issues) - 3} 条问题见验证产物。")
     return lines
 
 
@@ -249,14 +315,18 @@ def _native_stage_lines(terminal: Mapping[str, object]) -> list[str]:
             raise IssueLifecycleError(
                 f"terminal evidence is missing {architecture} report"
             )
-        status = _brief(report.get("status", "unknown"), limit=40)
-        failed_stage = _brief(report.get("failed_stage"), limit=80)
+        status = _label(
+            _REPORT_STATUS_LABELS,
+            _brief(report.get("status", "unknown"), limit=40),
+        )
+        failed_stage_raw = _brief(report.get("failed_stage"), limit=80)
+        failed_stage = _FAILURE_STAGE_LABELS.get(failed_stage_raw, failed_stage_raw)
         failure = _brief(report.get("failure"))
-        if status == "passed":
-            lines.append(f"- Native {architecture}: `passed`.")
+        if report.get("status") == "passed":
+            lines.append(f"- 原生 {architecture}：通过。")
         else:
             lines.append(
-                f"- Native {architecture}: `{status}` at `{failed_stage}` — "
+                f"- 原生 {architecture}：{status}（失败阶段：{failed_stage}）— "
                 f"{failure}"
             )
     return lines
@@ -283,15 +353,18 @@ def _fixer_stage_lines(evidence_dir: Path) -> list[str]:
         match = pattern.fullmatch(path.name)
         if match is None:
             continue
-        report = _load_evidence(path, "Native Fixer")
+        report = _load_evidence(path, "原生修复")
         round_number = int(match.group("round"))
         attempt = int(match.group("attempt") or 1)
-        status = _brief(
-            report.get("status", "fixed" if report.get("success") else "failed"),
-            limit=40,
+        status = _label(
+            _REPORT_STATUS_LABELS,
+            _brief(
+                report.get("status", "fixed" if report.get("success") else "failed"),
+                limit=40,
+            ),
         )
         lines.append(
-            f"- Fixer round {round_number}, attempt {attempt}: `{status}` — "
+            f"- 修复第 {round_number} 轮，第 {attempt} 次尝试：{status} — "
             f"{_brief(report.get('summary'))}"
         )
         changes = report.get("changes")
@@ -302,10 +375,10 @@ def _fixer_stage_lines(evidence_dir: Path) -> list[str]:
                 file = _brief(change.get("file"), limit=180) if change.get("file") else ""
                 location = f"`{file}` — " if file else ""
                 lines.append(
-                    f"  - Change: {location}{_brief(change.get('change'))}"
+                    f"  - 变更：{location}{_brief(change.get('change'))}"
                 )
             else:
-                lines.append(f"  - Change: {_brief(change)}")
+                lines.append(f"  - 变更：{_brief(change)}")
     return lines
 
 
@@ -319,18 +392,19 @@ def _render_prepare_failure_summary(evidence_dir: Path) -> str:
         raise IssueLifecycleError("generation failure evidence is not failed")
 
     stage_lines = _agent_stage_lines(generation_dir)
+    failed_stage = _brief(failure.get("stage"), limit=80)
     blockers = (
-        f"- Failed role: `{_brief(failure.get('role'), limit=80)}`.",
-        f"- Failed stage: `{_brief(failure.get('stage'), limit=80)}`.",
-        f"- Error: {_brief(failure.get('error'))}",
+        f"- 失败角色：{_label(_ROLE_LABELS, _brief(failure.get('role'), limit=80))}。",
+        f"- 失败阶段：{_FAILURE_STAGE_LABELS.get(failed_stage, failed_stage)}（`{failed_stage}`）。",
+        f"- 错误信息：{_brief(failure.get('error'))}",
     )
     return "\n".join(
         (
-            "## Stage summary",
+            "#### 阶段摘要",
             "",
-            *(stage_lines or ["- No completed agent reports were recorded."]),
+            *(stage_lines or ["- 未记录任何已完成的阶段报告。"]),
             "",
-            "## Blocking error",
+            "#### 阻塞原因",
             "",
             *blockers,
         )
@@ -353,6 +427,10 @@ _PIPELINE_STATUS_TERMINAL_KEYS = (
     "terminal3",
     "terminal4",
 )
+_TERMINAL_REASON_LABELS = {
+    "native-repair-budget-exhausted": "原生修复轮次已用尽",
+    "target-contract-repair-exhausted": "目标仓库契约修复轮次已用尽",
+}
 _PIPELINE_STATUS_RESULTS = {
     "success": "成功",
     "failure": "失败",
@@ -384,20 +462,22 @@ def _pipeline_status_fallback(text: str) -> str | None:
         return None
 
     readable = "，".join(
-        f"{key} {_PIPELINE_STATUS_RESULTS.get(value, value or '未知')}"
+        f"{_STAGE_LABELS.get(key, key)} {_PIPELINE_STATUS_RESULTS.get(value, value or '未知')}"
         for key, value in stages
     )
     failed = [key for key, value in stages if value == "failure"]
     lines = [
-        "未获取到 needs-human 证据（缺少 generation / convergence 报告），"
-        "失败发生在生成阶段报告之前（例如 prepare 在 runner 初始化时失败），"
+        "未获取到需要人工处理的阶段证据（缺少生成 / 收敛报告），"
+        "失败发生在生成阶段报告之前（例如准备阶段在 Runner 初始化时失败），"
         "无法列出阶段报告与阻塞原因。",
         "",
         f"- 流水线状态：{readable}",
     ]
     if failed:
-        lines.append("- 失败阶段：" + "、".join(f"`{key}`" for key in failed))
-    lines.append("- 请打开本次 Workflow 运行日志定位具体失败步骤。")
+        lines.append(
+            "- 失败阶段：" + "、".join(f"`{_STAGE_LABELS.get(key, key)}`" for key in failed)
+        )
+    lines.append("- 请打开本次工作流运行日志定位具体失败步骤。")
     return "\n".join(lines)
 
 
@@ -422,16 +502,23 @@ def render_needs_human_summary(evidence_dir: Path) -> str:
     stage_lines.extend(_native_stage_lines(terminal))
     stage_lines.extend(_fixer_stage_lines(evidence_dir))
 
+    terminal_reason = _brief(terminal.get("reason"), limit=100)
+    terminal_reason_text = _TERMINAL_REASON_LABELS.get(
+        terminal_reason, terminal_reason
+    )
     blockers: list[str] = [
-        f"- Terminal reason: `{_brief(terminal.get('reason'), limit=100)}`.",
-        f"- Repair attempts: `{terminal.get('repair_attempts', 'unknown')}`.",
+        f"- 终止原因：{terminal_reason_text}。",
+        f"- 自动修复尝试次数：`{terminal.get('repair_attempts', '未知')}`。",
     ]
+
     architectures = terminal["architectures"]
     for architecture in ("x86_64", "aarch64"):
         report = architectures[architecture]
         if isinstance(report, Mapping) and report.get("status") != "passed":
+            failed_stage_raw = _brief(report.get("failed_stage"), limit=80)
+            failed_stage = _FAILURE_STAGE_LABELS.get(failed_stage_raw, failed_stage_raw)
             blockers.append(
-                f"- **{architecture} `{_brief(report.get('failed_stage'), limit=80)}`**: "
+                f"- **{architecture} 失败阶段：{failed_stage}**："
                 f"{_brief(report.get('failure'))}"
             )
     gate = terminal.get("gate")
@@ -441,17 +528,17 @@ def render_needs_human_summary(evidence_dir: Path) -> str:
             for finding in findings[:3]:
                 if isinstance(finding, Mapping):
                     blockers.append(
-                        f"- **Gate `{_brief(finding.get('code'), limit=100)}`**: "
+                        f"- **门禁校验 `{_brief(finding.get('code'), limit=100)}`**："
                         f"{_brief(finding.get('message'))}"
                     )
 
     return "\n".join(
         (
-            "## Stage summary",
+            "#### 阶段摘要",
             "",
-            *(stage_lines or ["- No stage reports were recorded."]),
+            *(stage_lines or ["- 未记录任何阶段报告。"]),
             "",
-            "## Blocking error",
+            "#### 阻塞原因",
             "",
             *blockers,
         )
@@ -555,7 +642,7 @@ def _reject_issue(
         number=_issue_number(issue),
         body=(
             "## 自动处理未启动\n\n"
-            f"- **原因**：{reason}\n"
+            f"- **原因**：{humanize_rejection_reason(reason)}\n"
             "- **下一步**：按原因修正标题或正文后重新提交。\n\n"
             f"{REJECTED_COMMENT_MARKER}"
         ),
@@ -833,7 +920,7 @@ def _finalize_issue(
             )
         comment = render_result_comment(
             scenario=scenario,
-            headline=f"需要人工review: {pipeline_label}任务失败，需要人工处理。",
+            headline=f"需要人工处理：{pipeline_label}任务未完成，请查看失败摘要。",
             status="🧑‍💻 待人工处理",
             run_url=run_url,
             evidence=evidence_summary,
@@ -847,7 +934,7 @@ def _finalize_issue(
         ):
             # 不把 prepare=success/round-1=failure 之类的内部状态串展示给 Issue 读者；
             # 正常情况下 workflow 已收集最后一轮失败日志，这里是兜底。
-            display_failure = "流水线执行失败，请打开 Workflow 查看失败日志。"
+            display_failure = "流水线执行失败，请打开工作流运行日志查看失败原因。"
         comment = render_result_comment(
             scenario=scenario,
             headline=headline,
@@ -970,47 +1057,82 @@ def dispatch_github_workflow(
 
 def _default_title(report: FailureIssueReport) -> str:
     return (
-        f"[Autopilot Failure] {report.task.app.capitalize()} "
-        f"{report.task.version} on openEuler {report.task.os_version}"
+        f"【自动处理失败】{report.task.app} {report.task.version} "
+        f"（openEuler {report.task.os_version}）"
     )
 
 
+def _architecture_status_text(value: object) -> str:
+    text = str(value or "").strip()
+    if text == "passed":
+        return "通过"
+    if text.startswith("failed"):
+        remainder = text[len("failed") :].lstrip(":： ")
+        return "失败" + (f"：{remainder}" if remainder else "")
+    return text or "未知"
+
+
 def _render_body(report: FailureIssueReport, idempotency_key: str) -> str:
+    task = report.task
     architecture_lines = "\n".join(
-        f"- {arch}: {report.architecture_status[arch]}"
+        f"- {arch}：{_architecture_status_text(report.architecture_status[arch])}"
         for arch in ("x86_64", "aarch64")
     )
     repair_lines = "\n".join(
         f"- {summary}" for summary in report.repair_summaries
     )
     if not repair_lines:
-        repair_lines = "- No automated repair was applicable."
+        repair_lines = "- 没有可执行的自动修复。"
+    scenario_labels = {
+        "new-image": "新增镜像",
+        "version-update": "应用版本升级",
+        "oe-upgrade": "openEuler 版本升级",
+        "test-script": "功能测试脚本补齐",
+    }
+    app_path = task.mdu_path or f"{task.domain}/{task.app}"
+    architectures = "、".join(f"`{value}`" for value in task.architectures)
+    task_lines = [
+        f"- 应用：`{app_path}`",
+        f"- 版本：`{task.version}`",
+        f"- openEuler：`{task.os_version}`",
+        f"- 场景：{scenario_labels.get(task.scenario, task.scenario)}",
+    ]
+    if task.source_url:
+        task_lines.append(f"- 上游源码：{task.source_url}")
+    if task.derive_from:
+        task_lines.append(f"- 派生自：`{task.derive_from}`")
+    if task.architectures:
+        task_lines.append(f"- 目标架构：{architectures}")
+    stage_raw = str(report.failure_stage)
+    stage_text = (
+        f"{_FAILURE_STAGE_LABELS[stage_raw]}（`{stage_raw}`）"
+        if stage_raw in _FAILURE_STAGE_LABELS
+        else f"`{stage_raw}`"
+    )
     return "\n".join(
         (
             _marker(idempotency_key),
             "",
-            "## Terminal automation failure",
+            "## 自动处理已终止，需要人工处理",
             "",
-            f"- Failure stage: {report.failure_stage}",
-            f"- Repair attempts: {report.attempt_count}/3",
-            f"- Workflow run: {report.run_url}",
-            f"- Diagnostic artifact: {report.artifact_url}",
+            f"- 失败阶段：{stage_text}",
+            f"- 自动修复尝试次数：{report.attempt_count}/3",
+            f"- 流水线运行记录：{report.run_url}",
+            f"- 诊断产物：{report.artifact_url}",
             "",
-            "## TaskSpec",
+            "## 任务信息",
             "",
-            "```json",
-            report.task.to_json(),
-            "```",
+            *task_lines,
             "",
-            "## Native architecture status",
+            "## 原生架构状态",
             "",
             architecture_lines,
             "",
-            "## Automated repair summary",
+            "## 自动修复摘要",
             "",
             repair_lines,
             "",
-            "## Suggested human action",
+            "## 建议的人工处理步骤",
             "",
             report.suggested_action,
         )

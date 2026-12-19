@@ -147,11 +147,11 @@ class TestBuildTitle:
 class TestBuildBody:
     def test_body_contains_pr_number(self):
         result = build(2534, '【自动升级】etcd容器镜像升级至3.6.11版本.')
-        assert '## Fix for #2534' in result['body']
+        assert '## 修复 PR #2534' in result['body']
 
     def test_body_contains_original_pr_reference(self):
         result = build(2534, '【自动升级】etcd容器镜像升级至3.6.11版本.')
-        assert 'Original PR: #2534' in result['body']
+        assert '原始 PR：#2534' in result['body']
 
     def test_body_contains_root_cause_from_analysis(self):
         result = build(2534, '【自动升级】etcd容器镜像升级至3.6.11版本.')
@@ -163,11 +163,11 @@ class TestBuildBody:
 
     def test_body_contains_fail_type(self):
         result = build(2534, '【自动升级】etcd容器镜像升级至3.6.11版本.')
-        assert 'build-error' in result['body']
+        assert '构建失败（`build-error`）' in result['body']
 
     def test_body_fallback_when_no_ci_data(self, monkeypatch):
         monkeypatch.setattr('scripts.lib.fix_pr_body.ci_data.read_file', lambda _: '')
         result = build(1, 'some title')
-        assert '(see CI analysis)' in result['body']
-        assert '(see fix summary)' in result['body']
-        assert '(see commit diff)' in result['body']
+        assert '（详见 CI 分析报告）' in result['body']
+        assert '（详见修复摘要）' in result['body']
+        assert '（详见本次提交的 diff）' in result['body']

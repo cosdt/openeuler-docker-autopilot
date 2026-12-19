@@ -258,7 +258,7 @@ def publish(
 
     run_url = os.environ.get("RUN_URL", "")
     body_lines = [
-        f"## App notes: `{app}`",
+        f"## 应用升级笔记：`{app}`",
         "",
         f"- 目标版本：`{version}` / openEuler `{os_version}`",
         f"- 文件：`{relative}`",

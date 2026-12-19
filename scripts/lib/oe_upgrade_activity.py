@@ -14,6 +14,10 @@ from scripts.lib.issue_comment import (
 )
 from scripts.lib.oe_upgrade_contract import UPGRADE_DOMAINS, UpgradeRequest
 from scripts.lib.task_spec import TaskSpec
+from scripts.lib.user_messages import (
+    humanize_planning_reason,
+    humanize_rejection_reason,
+)
 
 
 class ActivityError(RuntimeError):
@@ -32,6 +36,9 @@ _FAILURE_RE = re.compile(
 _REASON_RE = re.compile(
     r"^(?:-\s*)?Reason:\s*`(?P<reason>[a-z-]+)`\s*$", re.MULTILINE
 )
+_HIDDEN_REASON_RE = re.compile(
+    r"<!-- oe-upgrade-reason:(?P<reason>[a-z-]+) -->"
+)
 _REASON_VALUES = {
     "generation",
     "contract",
@@ -45,6 +52,41 @@ _REASON_VALUES = {
     "delivery",
     "result-missing",
 }
+_REASON_LABELS = {
+    "generation": "生成失败",
+    "contract": "契约校验失败",
+    "build": "构建失败",
+    "os-identity": "系统版本校验失败",
+    "runtime-test": "功能测试失败",
+    "repair-exhausted": "自动修复次数已用尽",
+    "evidence-insufficient": "证据不足",
+    "dependency": "依赖问题",
+    "infrastructure": "基础设施故障",
+    "delivery": "交付失败",
+    "result-missing": "缺少任务结果",
+    "planning": "规划失败",
+}
+_STATUS_LABELS = {
+    "pending": "待处理任务",
+    "running": "运行中任务",
+    "skipped-existing": "基线中已存在",
+    "pr-created": "已创建 PR",
+    "merged": "已合并",
+    "satisfied-after-base": "基线后已满足",
+    "failed": "任务失败",
+}
+_RESULT_LABELS = {
+    "success": "成功",
+    "failure": "失败",
+    "skipped": "未执行",
+    "cancelled": "已取消",
+    "timed_out": "超时",
+}
+_PIPELINE_STAGE_LABELS = {
+    "prepare": "准备阶段",
+    "package": "候选封存",
+    "delivery": "交付",
+}
 _TERMINAL_STATES = {
     "skipped-existing",
     "pr-created",
@@ -52,6 +94,34 @@ _TERMINAL_STATES = {
     "satisfied-after-base",
     "failed",
 }
+
+
+def _reason_label(reason: object) -> str:
+    raw = str(reason or "").strip()
+    return _REASON_LABELS.get(raw, raw or "未知原因")
+
+
+def _scope_display(scope: Sequence[str]) -> str:
+    if tuple(scope) == UPGRADE_DOMAINS:
+        return "全部领域（" + "、".join(UPGRADE_DOMAINS) + "）"
+    return "、".join(scope)
+
+
+def _humanize_worker_summary(summary: str) -> str:
+    """把 workflow 传入的 ``prepare=..., package=..., delivery=...`` 转成中文说明。"""
+    raw = " ".join(str(summary or "").split())
+    if not raw:
+        return ""
+    parts: list[str] = []
+    for chunk in raw.split(","):
+        key, separator, value = chunk.partition("=")
+        key, value = key.strip(), value.strip()
+        if not separator or key not in _PIPELINE_STAGE_LABELS:
+            return raw
+        parts.append(
+            f"{_PIPELINE_STAGE_LABELS[key]}：{_RESULT_LABELS.get(value, value or '未知')}"
+        )
+    return "- " + "；".join(parts) if parts else raw
 
 
 def _author(comment: Mapping[str, object]) -> str:
@@ -108,10 +178,19 @@ def render_request_comment(request: UpgradeRequest) -> str:
         (
             "openEuler 大版本升级活动已建立。请求内容在活动期间保持不变。",
             "",
+            f"- 目标 openEuler：`{request.oe_version}`",
+            f"- 升级范围：{_scope_display(request.scope)}",
+            f"- 基线提交：`{request.base_sha}`",
+            "",
+            "<details>",
+            "<summary>机器可读的请求记录（无需修改）</summary>",
+            "",
             request_marker(request.request_key),
             "```json",
             json.dumps(request.to_dict(), ensure_ascii=False, sort_keys=True),
             "```",
+            "",
+            "</details>",
         )
     )
 
@@ -124,7 +203,7 @@ def render_rejection_comment(
         (
             "## openEuler 大版本升级请求格式校验失败，自动化未建立活动。",
             "",
-            f"- 原因: {_brief(reason, limit=1200)}",
+            f"- 原因：{_brief(humanize_rejection_reason(reason), limit=1200)}",
             "- 请修正 Issue 标题和必填字段后，将状态重新设为「新建」。",
             "",
             marker,
@@ -152,20 +231,24 @@ def render_failure_comment(
         raise ValueError("failure comment run URL must use HTTPS")
     assert task.task_key and task.mdu_path and task.derive_from
     source_oe = task.derive_from.split("/", 1)[1]
+    human_summary = _humanize_worker_summary(summary)
     return render_result_comment(
         scenario=SCENARIO_OE_UPGRADE,
         headline="openEuler 版本升级任务自动处理失败",
-        status="⚠️ 已挂起（本活动不会自动重试该 MDU）",
+        status="⚠️ 已挂起（本活动不会自动重试该应用）",
         run_url=run_url,
         summary_lines=[
-            f"- MDU: `{task.mdu_path}`",
-            f"- 应用版本: `{task.version}`",
-            f"- openEuler: `{source_oe}` → `{task.os_version}`",
-            f"- Reason: `{reason}`",
-            f"- Evidence artifact: `{_brief(artifact_name, limit=200)}`",
+            f"- 应用目录：`{task.mdu_path}`",
+            f"- 应用版本：`{task.version}`",
+            f"- openEuler：`{source_oe}` → `{task.os_version}`",
+            f"- 失败原因：{_reason_label(reason)}",
+            f"- 证据产物：`{_brief(artifact_name, limit=200)}`",
         ],
-        failure_summary=_brief(summary),
-        footer_lines=[failure_marker(request.request_key, task.task_key)],
+        failure_summary=_brief(human_summary or summary),
+        footer_lines=[
+            failure_marker(request.request_key, task.task_key),
+            f"<!-- oe-upgrade-reason:{reason} -->",
+        ],
     )
 
 
@@ -173,18 +256,18 @@ def render_planning_failure_comment(
     *, request: UpgradeRequest, failure: Mapping[str, object]
 ) -> str:
     mdu_path = str(failure.get("mdu_path", "")).strip()
-    reason = _brief(failure.get("reason"), limit=800)
+    reason = humanize_planning_reason(failure.get("reason"))
     if not mdu_path:
         raise ValueError("planning failure requires mdu_path")
     return render_result_comment(
         scenario=SCENARIO_OE_UPGRADE,
-        headline="该 MDU 无法形成安全的 openEuler 升级任务",
-        status="⚠️ 已跳过该 MDU",
+        headline="该应用目录无法形成安全的 openEuler 升级任务",
+        status="⚠️ 已跳过该应用目录",
         summary_lines=[
-            f"- MDU: `{mdu_path}`",
-            "- Reason: `planning`",
+            f"- 应用目录：`{mdu_path}`",
+            "- 失败原因：规划失败",
         ],
-        failure_summary=reason,
+        failure_summary=_brief(reason, limit=800),
         footer_lines=[
             planning_failure_marker(
                 request.request_key, mdu_path, request.oe_version
@@ -231,24 +314,19 @@ def render_initial_summary_comment(
         ),
         None,
     )
-    scope_label = (
-        "`all`（" + "、".join(UPGRADE_DOMAINS) + "）"
-        if request.scope == UPGRADE_DOMAINS
-        else f"`{', '.join(request.scope)}`"
-    )
     lines = [
         "## openEuler 升级交付活动初始汇总已生成；即将按顺序处理待执行任务。",
         "",
-        f"- Target openEuler: `{request.oe_version}`",
-        f"- Scope: {scope_label}",
-        f"- Base SHA: `{request.base_sha}`",
-        f"- 扫描 MDU: `{mdu_count}`",
-        f"- 可形成任务: `{len(tasks)}`",
-        f"- 规划失败: `{len(planning_failures)}`",
-        f"- 基线上已存在: `{counts['skipped-existing']}`",
-        f"- 本次需要执行: `{counts['pending']}`",
-        f"- 数据质量警告: `{warning_count}`（[查看全量结果]({run_url})，"
-        f"Artifact: `{_brief(artifact_name, limit=200)}`）",
+        f"- 目标 openEuler：`{request.oe_version}`",
+        f"- 升级范围：{_scope_display(request.scope)}",
+        f"- 基线提交：`{request.base_sha}`",
+        f"- 扫描应用目录：`{mdu_count}`",
+        f"- 可形成任务：`{len(tasks)}`",
+        f"- 规划失败：`{len(planning_failures)}`",
+        f"- 基线中已存在：`{counts['skipped-existing']}`",
+        f"- 本次需要执行：`{counts['pending']}`",
+        f"- 数据质量警告：`{warning_count}`（[查看全量结果]({run_url})，"
+        f"完整结果：`{_brief(artifact_name, limit=200)}`）",
     ]
     exceptional_counts = (
         ("已在运行", counts["running"]),
@@ -258,22 +336,14 @@ def render_initial_summary_comment(
         ("已记录任务失败", counts["failed"]),
     )
     lines.extend(
-        f"- {label}: `{count}`" for label, count in exceptional_counts if count
+        f"- {label}：`{count}`" for label, count in exceptional_counts if count
     )
     if first_pending is not None:
-        lines.append(f"- 首个待处理任务: `{first_pending.mdu_path}`")
+        lines.append(f"- 首个待处理任务：`{first_pending.mdu_path}`")
 
     detail_count = len(tasks) + len(planning_failures)
     if detail_count <= 30:
-        labels = {
-            "pending": "待处理任务",
-            "running": "运行中任务",
-            "skipped-existing": "基线上已存在",
-            "pr-created": "已创建 PR",
-            "merged": "已合并",
-            "satisfied-after-base": "基线后已满足",
-            "failed": "任务失败",
-        }
+        labels = _STATUS_LABELS
         for status, label in labels.items():
             selected = [
                 task
@@ -286,14 +356,14 @@ def render_initial_summary_comment(
             for task in selected:
                 source_oe = (task.derive_from or "/").split("/", 1)[1]
                 lines.append(
-                    f"- `{task.mdu_path}`: `{task.version}`, "
+                    f"- `{task.mdu_path}`：`{task.version}`，"
                     f"`{source_oe}` → `{task.os_version}`"
                 )
         if planning_failures:
             lines.extend(("", f"### 规划失败（{len(planning_failures)}）", ""))
             lines.extend(
-                f"- `{failure.get('mdu_path', '')}`: "
-                f"{_brief(failure.get('reason'), limit=300)}"
+                f"- `{failure.get('mdu_path', '')}`："
+                f"{_brief(humanize_planning_reason(failure.get('reason')), limit=300)}"
                 for failure in planning_failures
             )
     else:
@@ -331,7 +401,7 @@ def render_initial_summary_comment(
                 "",
                 "### 按领域统计",
                 "",
-                "| 领域 | 可形成任务 | 待处理/运行 | 基线上已存在 | 其他终态 | 规划失败 |",
+                "| 领域 | 可形成任务 | 待处理/运行 | 基线中已存在 | 其他终态 | 规划失败 |",
                 "|---|---:|---:|---:|---:|---:|",
             )
         )
@@ -344,8 +414,8 @@ def render_initial_summary_comment(
         lines.extend(
             (
                 "",
-                "范围较大，任务明细已省略；完整 TaskSpec、规划失败、Warnings "
-                "和状态投影请通过上方“查看全量结果”获取。",
+                "范围较大，任务明细已省略；完整任务定义、规划失败、警告"
+                "和状态明细请通过上方“查看全量结果”获取。",
             )
         )
 
@@ -372,8 +442,15 @@ def parse_failure_reasons(
         marker = _FAILURE_RE.search(body)
         if not marker or marker.group("request") != request_key:
             continue
+        hidden_match = _HIDDEN_REASON_RE.search(body)
         reason_match = _REASON_RE.search(body)
-        reason = reason_match.group("reason") if reason_match else ""
+        reason = (
+            hidden_match.group("reason")
+            if hidden_match
+            else reason_match.group("reason")
+            if reason_match
+            else ""
+        )
         if reason not in _REASON_VALUES:
             raise ActivityError("trusted failure comment has an invalid reason")
         task_key = marker.group("task")
@@ -410,20 +487,27 @@ def render_summary_comment(
     open_pr_count = counts["pr-created"]
     pr_items = [
         (
-            f"- `{state.mdu_path}`: "
+            f"- `{state.mdu_path}`："
             f"[PR #{state.pr_number}]({state.pr_url})"
         )
         for state in states
         if state.pr_number is not None and state.pr_url
     ][:20]
     failure_items = [
-        f"- `{state.mdu_path}`: `{state.reason}`"
+        f"- `{state.mdu_path}`：{_reason_label(state.reason)}"
         for state in states
         if state.status == "failed"
     ][:20]
     failure_items.extend(
-        f"- `{failure.get('mdu_path', '')}`: `planning`"
+        f"- `{failure.get('mdu_path', '')}`：规划失败"
         for failure in planning_failures[: max(0, 20 - len(failure_items))]
+    )
+    count_labels = (
+        ("pr-created", "已创建 PR"),
+        ("merged", "已合并"),
+        ("satisfied-after-base", "基线后已满足"),
+        ("skipped-existing", "基线中已存在"),
+        ("failed", "失败"),
     )
     return render_result_comment(
         scenario=SCENARIO_OE_UPGRADE,
@@ -435,15 +519,15 @@ def render_summary_comment(
         ),
         run_url=run_url,
         summary_lines=[
-            f"- Target openEuler: `{request.oe_version}`",
-            f"- Scope: `{', '.join(request.scope)}`",
-            f"- Base SHA: `{request.base_sha}`",
-            *(f"- {name}: `{counts[name]}`" for name in counts),
+            f"- 目标 openEuler：`{request.oe_version}`",
+            f"- 升级范围：{_scope_display(request.scope)}",
+            f"- 基线提交：`{request.base_sha}`",
+            *(f"- {label}：`{counts[key]}`" for key, label in count_labels),
         ],
         extra_sections=(("PR 摘要", tuple(pr_items)),),
         failure_summary="\n".join(failure_items),
         footer_lines=[
-            f"- 全量结果 Artifact：`{artifact_name}`",
+            f"- 完整结果见归档产物：`{artifact_name}`",
             "",
             summary_marker(request.request_key, digest),
         ],

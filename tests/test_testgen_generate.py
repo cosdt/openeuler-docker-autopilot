@@ -368,7 +368,9 @@ class RunGenerateTest(unittest.TestCase):
         self.assertEqual(pr["repo"], "openeuler/openeuler-docker-images")
         self.assertEqual(pr["head"], "m0_fork:auto/test-script/myapp")
         self.assertEqual(pr["base"], "master")
+        self.assertNotIn("降级脚本", pr["body"])
         self.assertNotIn("Fallback", pr["body"])
+        self.assertIn("功能测试脚本补齐需求", pr["body"])
         # 目标仓 CI 直接拉最新镜像跑测试，Dockerfile 不再被改动。
         dockerfile = (
             self.repo / "Database" / "myapp" / "2.0.0" / "24.03-lts-sp4" / "Dockerfile"
@@ -397,7 +399,7 @@ class RunGenerateTest(unittest.TestCase):
         result = self._full_run([_BAD_SCRIPT] * 3, fallback=True)
         self.assertEqual(result["code"], 0)
         self.assertEqual(len(result["created"]), 1)
-        self.assertIn("Fallback", result["created"][0]["body"])
+        self.assertIn("降级脚本", result["created"][0]["body"])
         test_path = self.repo / "Database" / "myapp" / "tests" / "test.sh"
         self.assertEqual(
             test_path.read_text(encoding="utf-8"),
