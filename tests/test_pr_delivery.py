@@ -363,6 +363,21 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
     assert "流水线运行记录" not in content.body
 
 
+def test_pr_prompt_context_puts_source_url_on_its_own_code_line(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    content = compose_pull_request(_candidate(tmp_path))
+
+    assert "__3.  Prompt上下文:  \n\n场景一新增镜像 TaskSpec" in content.body
+    assert (
+        "）  \nsource_url：`https://github.com/apache/kvrocks/tree/v2.16.0`  \n"
+        "仓库目录与元数据规范、上游源码；"
+        in content.body
+    )
+    # URL 不能在行内被 Markdown 自动链接吞掉后面的中文描述
+    assert "source_url=https://" not in content.body
+
+
 def test_pr_content_footer_links_validation_run(tmp_path):
     from scripts.harness.compose_pr import compose_pull_request
 

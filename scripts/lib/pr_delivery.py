@@ -687,8 +687,9 @@ def compose_pull_request(
         )
         prompt_context = (
             f"场景一新增镜像 TaskSpec（app={task.app}, version={task.version}, "
-            f"os_version={task.os_version}, domain={task.domain}, "
-            f"source_url={task.source_url}）、仓库目录与元数据规范、上游源码；"
+            f"os_version={task.os_version}, domain={task.domain}）  \n"
+            f"source_url：`{task.source_url}`  \n"
+            "仓库目录与元数据规范、上游源码；"
             "由 Image Creator/Testcase Creator/Testcase QA/Fixer 生成与验证。"
         )
     change_status_cn = {
