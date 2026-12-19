@@ -114,7 +114,7 @@ def build_body(
     ]
     prompt_context = (
         f"场景二应用升级 Item（app={app}, version={version}, "
-        f"os_version={os_version}, domain={domain}）、Issue 提供的上游证据、"
+        f"os_version={os_version}, domain={domain}）、"
         "旧版本 Dockerfile 与仓库元数据规范；由升级/修复 Agent 生成并验证。"
     )
     return render_pr_body(
