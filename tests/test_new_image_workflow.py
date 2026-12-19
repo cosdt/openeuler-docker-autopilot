@@ -264,6 +264,10 @@ def test_prepare_failure_uses_generation_evidence_for_human_review():
     assert "needs.prepare.result == 'failure'" in report["env"]["OUTCOME"]
     assert "needs-human-review" in report["env"]["OUTCOME"]
     assert "--failure-evidence-dir" in report["run"]
+    collect = steps["Collect failed job logs"]
+    assert "collect_failed_logs.py" in collect["run"]
+    assert "failure-log.md" in collect["run"]
+    assert 'failure_summary="$(cat "${RUNNER_TEMP}/failure-log.md")"' in report["run"]
 
 
 def test_repair_budget_terminal_is_preserved_without_emitting_round_five():

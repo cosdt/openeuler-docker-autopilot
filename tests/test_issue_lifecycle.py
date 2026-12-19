@@ -405,6 +405,36 @@ def test_trigger_issue_is_finalized_from_scenario_one_result(
     assert client.issue["state"] == expected_state
 
 
+def test_failure_branch_hides_internal_pipeline_status_string(tmp_path):
+    from scripts.lib.issue_lifecycle import finalize_new_image_issue
+
+    client = TriggerIssueClient(
+        _new_trigger_issue(
+            issue_state="已接纳",
+            issue_state_detail={"title": "已接纳"},
+        )
+    )
+
+    finalize_new_image_issue(
+        client=client,
+        target_repo=TARGET_REPO,
+        issue_number=64,
+        outcome="failure",
+        run_url="https://github.com/cosdt/openeuler-docker-autopilot/actions/runs/1",
+        failure_summary=(
+            "prepare=success, arm-replay=success, round-1=failure, "
+            "round-2=skipped, round-3=skipped, round-4=skipped, "
+            "terminal1=, terminal2=, terminal3=, terminal4=, "
+            "package=skipped, delivery=skipped"
+        ),
+    )
+
+    comment = client.calls[1][1]["body"]
+    assert "流水线执行失败，请打开 Workflow 查看失败日志" in comment
+    assert "prepare=success" not in comment
+    assert "round-1=failure" not in comment
+
+
 def test_needs_human_review_fallback_renders_readable_pipeline_status(tmp_path):
     """缺 needs-human 报告时，workflow 的机器状态串要转成可读说明，不再原样进证据。"""
     from scripts.lib.issue_lifecycle import finalize_new_image_issue
