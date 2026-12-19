@@ -155,9 +155,56 @@ def test_collect_renders_one_section_per_failed_job(monkeypatch):
 
     text = logs.collect("o/r", "9", "token")
 
-    assert text.startswith("**Upgrade folly / Validate x86_64**")
+    assert text.startswith("**folly / Validate x86_64**")
     assert "https://github.com/o/r/actions/runs/9/job/1" in text
     assert "##[error]boom" in text
+
+
+def test_collect_only_keeps_last_round_failed_jobs(monkeypatch):
+    failed_jobs = [
+        {
+            "id": 1,
+            "name": "Upgrade 3fs / Validate aarch64",
+            "html_url": "https://github.com/o/r/actions/runs/9/job/1",
+        },
+        {
+            "id": 2,
+            "name": "Auto repair 3fs / Validate x86_64",
+            "html_url": "https://github.com/o/r/actions/runs/9/job/2",
+        },
+    ]
+    monkeypatch.setattr(
+        logs,
+        "list_failed_jobs",
+        lambda repo, run_id, token: failed_jobs,
+    )
+
+    def fake_download(repo, job_id, token):
+        if job_id == 1:
+            return "error: upgrade round failure\n"
+        return "error: repair round failure\n"
+
+    monkeypatch.setattr(logs, "download_job_log", fake_download)
+
+    text = logs.collect("o/r", "9", "token")
+
+    assert "**3fs / Validate x86_64**" in text
+    assert "3fs: Validate" not in text
+    assert "Auto repair" not in text
+    assert "Upgrade 3fs" not in text
+    assert "repair round failure" in text
+    assert "upgrade round failure" not in text
+
+
+def test_select_final_round_jobs_preserves_unrelated_scenario_one_jobs():
+    jobs = [
+        {"id": 1, "name": "Create kvrocks image"},
+        {"id": 2, "name": "Prepare kvrocks"},
+        {"id": 3, "name": "Upgrade vtk / Validate x86_64"},
+        {"id": 4, "name": "Auto repair vtk / Validate x86_64"},
+    ]
+    selected = logs.select_final_round_jobs(jobs)
+    assert [job["id"] for job in selected] == [1, 2, 4]
 
 
 def test_collect_survives_a_job_whose_log_cannot_be_downloaded(monkeypatch):
@@ -165,21 +212,32 @@ def test_collect_survives_a_job_whose_log_cannot_be_downloaded(monkeypatch):
         logs,
         "list_failed_jobs",
         lambda repo, run_id, token: [
-            {"id": 1, "name": "broken", "html_url": "u1"},
+            {
+                "id": 1,
+                "name": "broken",
+                "html_url": "u1",
+                "steps": [
+                    {"name": "Validate natively (x86_64)", "conclusion": "failure"}
+                ],
+            },
             {"id": 2, "name": "ok", "html_url": "u2"},
         ],
     )
 
     def fake_download(repo, job_id, token):
         if job_id == 1:
-            raise RuntimeError("404")
+            raise RuntimeError("HTTP Error 404: The specified blob does not exist")
         return "error: real failure\n"
 
     monkeypatch.setattr(logs, "download_job_log", fake_download)
 
     text = logs.collect("o/r", "9", "token")
 
-    assert "日志获取失败" in text
+    assert "日志暂不可用" in text
+    assert "HTTP Error 404" not in text
+    assert "The specified blob does not exist" not in text
+    assert "失败步骤" in text
+    assert "Validate natively (x86_64)" in text
     assert "**ok**" in text
 
 

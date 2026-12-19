@@ -14,6 +14,7 @@ import gzip
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,6 +30,77 @@ _TAIL_LINES = 20
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 _TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?")
+
+# 内部链路归类仅用于挑选最后一轮结果，不展示给 Issue 读者。
+_KIND_MARKERS = (
+    ("Auto repair ", "修复"),
+    ("Repair ", "修复"),
+    ("Upgrade ", "升级"),
+    ("Audit and fix ", "审计"),
+)
+_KIND_PRIORITY = {"修复": 3, "升级": 2, "审计": 1}
+_ROUND_PARENT_RE = re.compile(r"^(?P<parent>.+?)\s*/\s*(?P<child>.+)$")
+_ROUND_SUFFIX_RE = re.compile(r"\s*\(from run \d+\)$")
+
+
+def display_job_name(name: object) -> str:
+    """Hide internal round prefixes (升级/修复/审计) from Issue readers."""
+
+    text = str(name or "")
+    match = _ROUND_PARENT_RE.match(text)
+    parsed = parse_job_round(text)
+    if match is not None and parsed is not None:
+        app = parsed[1]
+        child = match.group("child").strip()
+        return f"{app} / {child}" if child else app
+    return text
+
+
+def parse_job_round(name: object) -> tuple[str, str] | None:
+    """Return (kind, app) for jobs produced by upgrade/repair/audit chains."""
+
+    match = _ROUND_PARENT_RE.match(str(name or ""))
+    if match is None:
+        return None
+    parent = _ROUND_SUFFIX_RE.sub("", match.group("parent").strip())
+    for marker, label in _KIND_MARKERS:
+        if parent.startswith(marker):
+            app = parent[len(marker) :].strip()
+            if app:
+                return label, app
+    return None
+
+
+def select_final_round_jobs(jobs: list[dict]) -> list[dict]:
+    """Keep only the last round (repair > upgrade > audit) per app.
+
+    Unrelated jobs, such as scenario-one jobs whose names do not contain a
+    round marker, are preserved.
+    """
+
+    allowed_ids: set[int] = set()
+    parsed_groups: dict[str, dict[str, list[dict]]] = {}
+    for job in jobs:
+        parsed = parse_job_round(job.get("name"))
+        if parsed is None:
+            continue
+        kind, app = parsed
+        parsed_groups.setdefault(app, {}).setdefault(kind, []).append(job)
+    for kinds in parsed_groups.values():
+        final_kind = max(
+            kinds,
+            key=lambda kind: _KIND_PRIORITY.get(kind, 0),
+        )
+        for job in kinds[final_kind]:
+            allowed_ids.add(id(job))
+    unparsed_ids = {
+        id(job) for job in jobs if parse_job_round(job.get("name")) is None
+    }
+    return [
+        job
+        for job in jobs
+        if id(job) in allowed_ids or id(job) in unparsed_ids
+    ]
 # 明确的错误行优先；不够时再补 "failed/exit code" 之类的泛化行。
 _STRONG_MARKERS = (
     "::error::",
@@ -306,7 +378,8 @@ def excerpt(text: str) -> list[str]:
 
 
 def _section(job: dict, lines: list[str], repo: str) -> str:
-    name = job.get("name") or f"job {job.get('id')}"
+    raw_name = job.get("name") or f"job {job.get('id')}"
+    name = display_job_name(raw_name)
     url = job.get("html_url") or f"https://github.com/{repo}"
     body = "\n".join(lines)
     if len(body) > _MAX_CHARS_PER_JOB:
@@ -314,15 +387,50 @@ def _section(job: dict, lines: list[str], repo: str) -> str:
     return f"**{name}**\n\n{url}\n\n```text\n{body}\n```"
 
 
+def _failed_step_names(job: dict) -> list[str]:
+    names: list[str] = []
+    for step in job.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        conclusion = str(step.get("conclusion") or "")
+        if conclusion not in _FAILED_CONCLUSIONS:
+            continue
+        name = str(step.get("name") or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _unavailable_section(job: dict, repo: str) -> str:
+    raw_name = job.get("name") or f"job {job.get('id')}"
+    name = display_job_name(raw_name)
+    url = job.get("html_url") or f"https://github.com/{repo}"
+    lines = [f"**{name}**", "", url, "", "日志暂不可用，请打开上面的运行链接查看。"]
+    failed_steps = _failed_step_names(job)
+    if failed_steps:
+        lines.append(
+            "- 失败步骤："
+            + "、".join(f"`{step}`" for step in failed_steps[:5])
+        )
+    return "\n".join(lines)
+
+
 def collect(repo: str, run_id: str, token: str) -> str:
     sections: list[str] = []
     used = 0
-    for job in list_failed_jobs(repo, run_id, token)[:_MAX_JOBS]:
-        name = job.get("name") or f"job {job.get('id')}"
+    failed_jobs = select_final_round_jobs(
+        list_failed_jobs(repo, run_id, token)
+    )
+    for job in failed_jobs[:_MAX_JOBS]:
         try:
             lines = excerpt(download_job_log(repo, job["id"], token))
         except Exception as error:  # noqa: BLE001 - 单个 job 失败不影响其余摘要
-            section = f"**{name}**\n\n日志获取失败：{error}"
+            print(
+                f"collect_failed_logs: log unavailable for "
+                f"{job.get('name') or job.get('id')}: {error}",
+                file=sys.stderr,
+            )
+            section = _unavailable_section(job, repo)
         else:
             section = _section(job, lines, repo)
         if used + len(section) > _MAX_TOTAL_CHARS:

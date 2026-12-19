@@ -28,6 +28,7 @@ if __package__ in (None, ""):
 from scripts.utils.collect_failed_logs import (  # noqa: E402
     download_job_log,
     list_jobs,
+    parse_job_round,
 )
 
 _ARCHITECTURES = ("x86_64", "aarch64")
@@ -37,14 +38,8 @@ _MAX_APPS = 20
 _VALIDATE_JOB_RE = re.compile(
     r"^(?P<parent>.+?)\s*/\s*Validate\s+(?P<arch>x86_64|aarch64)$"
 )
-_PARENT_SUFFIX_RE = re.compile(r"\s*\(from run \d+\)$")
-# 父 job 名 → 中文归类。``Auto repair`` 必须先于 ``Repair`` 判断。
-_KIND_MARKERS = (
-    ("Auto repair ", "修复"),
-    ("Repair ", "修复"),
-    ("Upgrade ", "升级"),
-    ("Audit and fix ", "审计"),
-)
+# 内部链路优先级：修复(最后一轮) > 升级 > 审计；不展示给用户。
+_KIND_PRIORITY = {"修复": 3, "升级": 2, "审计": 1}
 # 校验失败时，日志里 ``FAIL <stage>`` 的 stage → 给人看的结论。
 _FAILURE_STAGES = (
     ("runtime_test", "测试用例失败"),
@@ -81,20 +76,18 @@ def _duration(job: dict) -> str:
     return _format_duration((completed - started).total_seconds())
 
 
-def _kind_and_app(parent: str) -> tuple[str, str]:
-    for marker, label in _KIND_MARKERS:
-        if parent.startswith(marker):
-            return label, parent[len(marker) :].strip()
-    return "", parent
-
-
 def parse_validate_job(job: dict) -> dict[str, str] | None:
     """把一个 ``... / Validate <arch>`` job 拆成应用、链路和架构。"""
+
     match = _VALIDATE_JOB_RE.match(str(job.get("name") or ""))
     if match is None:
         return None
-    parent = _PARENT_SUFFIX_RE.sub("", match.group("parent").strip())
-    kind, app = _kind_and_app(parent)
+    parent = match.group("parent").strip()
+    parsed_round = parse_job_round(job.get("name"))
+    if parsed_round is not None:
+        kind, app = parsed_round
+    else:
+        kind, app = "", parent
     if not app:
         return None
     return {"app": app, "kind": kind, "arch": match.group("arch")}
@@ -140,17 +133,24 @@ def arch_result(job: dict, arch: str, log_fetcher=None) -> str:
 
 
 def render_lines(jobs: list[dict], log_fetcher=None) -> list[str]:
-    """把 job 列表渲染成 markdown 摘要行（每个应用一行）。"""
-    grouped: dict[tuple[str, str], dict[str, dict]] = {}
+    """把 job 列表渲染成 markdown 摘要行（每个应用只保留最终结果一行）。"""
+    by_app: dict[str, dict[str, dict[str, dict]]] = {}
     for job in jobs:
         parsed = parse_validate_job(job)
         if parsed is None:
             continue
-        key = (parsed["app"], parsed["kind"])
-        grouped.setdefault(key, {})[parsed["arch"]] = job
+        by_app.setdefault(parsed["app"], {}).setdefault(
+            parsed["kind"], {}
+        )[parsed["arch"]] = job
 
     lines: list[str] = []
-    for (app, kind), by_arch in sorted(grouped.items()):
+    for app in sorted(by_app):
+        kinds = by_app[app]
+        final_kind = max(
+            kinds,
+            key=lambda kind: _KIND_PRIORITY.get(kind, 0),
+        )
+        by_arch = kinds[final_kind]
         parts: list[str] = []
         for arch in _ARCHITECTURES:
             job = by_arch.get(arch)
@@ -164,8 +164,7 @@ def render_lines(jobs: list[dict], log_fetcher=None) -> list[str]:
             parts.append(piece)
         if not parts:
             continue
-        prefix = f"`{app}`（{kind}）" if kind else f"`{app}`"
-        lines.append(f"- {prefix}：{'；'.join(parts)}")
+        lines.append(f"- `{app}`：{'；'.join(parts)}")
 
     if len(lines) > _MAX_APPS:
         hidden = len(lines) - _MAX_APPS

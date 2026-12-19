@@ -42,7 +42,7 @@ def test_successful_upgrade_renders_both_architectures():
     ]
 
     assert results.render_lines(jobs) == [
-        "- `vtk`（升级）：x86_64 校验 12m34s，测试用例通过；"
+        "- `vtk`：x86_64 校验 12m34s，测试用例通过；"
         "aarch64 校验 15m02s，测试用例通过"
     ]
 
@@ -51,7 +51,7 @@ def test_repair_parent_name_loses_the_run_suffix():
     jobs = [_job("Repair vtk (from run 123) / Validate x86_64")]
 
     assert results.render_lines(jobs) == [
-        "- `vtk`（修复）：x86_64 校验 12m34s，测试用例通过"
+        "- `vtk`：x86_64 校验 12m34s，测试用例通过"
     ]
 
 
@@ -67,7 +67,7 @@ def test_runtime_test_failure_is_named_from_the_job_log():
         log_fetcher=lambda _job_id: "flow: PASS native_build\nflow: FAIL runtime_test: exit 1\n",
     )
 
-    assert lines == ["- `vtk`（修复）：x86_64 校验 12m34s，测试用例失败"]
+    assert lines == ["- `vtk`：x86_64 校验 12m34s，测试用例失败"]
 
 
 def test_build_failure_is_distinguished_from_a_test_failure():
@@ -82,7 +82,7 @@ def test_build_failure_is_distinguished_from_a_test_failure():
         log_fetcher=lambda _job_id: "flow: FAIL native_build: ERROR: failed to solve\n",
     )
 
-    assert lines == ["- `vtk`（审计）：aarch64 校验 12m34s，构建失败"]
+    assert lines == ["- `vtk`：aarch64 校验 12m34s，构建失败"]
 
 
 def test_failed_upload_after_a_passing_validation_keeps_the_test_result():
@@ -93,7 +93,7 @@ def test_failed_upload_after_a_passing_validation_keeps_the_test_result():
     )
 
     assert results.render_lines([job]) == [
-        "- `vtk`（升级）：x86_64 校验 12m34s，测试用例通过（后续步骤失败）"
+        "- `vtk`：x86_64 校验 12m34s，测试用例通过（后续步骤失败）"
     ]
 
 
@@ -105,13 +105,13 @@ def test_unfinished_validation_reports_no_completion():
         end="",
     )
 
-    assert results.render_lines([job]) == ["- `vtk`（升级）：x86_64 校验，未完成"]
+    assert results.render_lines([job]) == ["- `vtk`：x86_64 校验，未完成"]
 
 
 def test_skipped_validation_is_marked():
     job = _job("Upgrade vtk / Validate x86_64", conclusion="skipped")
 
-    assert results.render_lines([job]) == ["- `vtk`（升级）：x86_64 校验，未执行"]
+    assert results.render_lines([job]) == ["- `vtk`：x86_64 校验，未执行"]
 
 
 def test_non_validation_jobs_are_ignored():
@@ -122,6 +122,29 @@ def test_non_validation_jobs_are_ignored():
     ]
 
     assert results.render_lines(jobs) == []
+
+
+def test_final_round_result_hides_internal_kinds_and_earlier_upgrade_round():
+    jobs = [
+        _job("Upgrade vtk / Validate x86_64", end="2026-12-14T11:00:00Z"),
+        _job("Upgrade vtk / Validate aarch64", end="2026-12-14T11:00:00Z"),
+        _job(
+            "Auto repair vtk / Validate x86_64",
+            conclusion="failure",
+            steps=[{"name": "Validate natively (x86_64)", "conclusion": "failure"}],
+        ),
+        _job("Auto repair vtk / Validate aarch64"),
+    ]
+
+    lines = results.render_lines(
+        jobs,
+        log_fetcher=lambda _job_id: "flow: FAIL native_build: boom\n",
+    )
+
+    assert lines == [
+        "- `vtk`：x86_64 校验 12m34s，构建失败；"
+        "aarch64 校验 12m34s，测试用例通过"
+    ]
 
 
 def test_duration_formatting_covers_seconds_and_hours():
