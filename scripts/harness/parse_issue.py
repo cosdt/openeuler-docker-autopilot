@@ -76,7 +76,7 @@ _TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 _NEW_IMAGE_ADD_TITLE_RE = re.compile(
-    r"^\s*【新建镜像需求】\s*add\s+(?P<app>.+?)\s+to\s+(?P<version>\S+)\s+"
+    r"^\s*【(?:新建|新增)镜像需求】\s*add\s+(?P<app>.+?)\s+to\s+(?P<version>\S+)\s+"
     r"on\s+openEuler\s+(?P<os_version>\d{2}\.\d{2}"
     r"(?:-lts)?(?:-sp\d+)?)\s*$",
     re.IGNORECASE,

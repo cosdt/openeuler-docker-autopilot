@@ -47,7 +47,11 @@ def try_fast_parse(
     try:
         scenario = route_issue(title)
     except IssueRoutingError:
-        if title.startswith("【自动升级需求】") or title.startswith("【新建镜像需求】"):
+        if (
+            title.startswith("【自动升级需求】")
+            or title.startswith("【新建镜像需求】")
+            or title.startswith("【新增镜像需求】")
+        ):
             # Template-looking titles with unsupported suffixes must stay
             # rejected, matching the previous router behavior.
             raise FastParseError("无法判断场景：不支持的 Issue 标题格式")

@@ -661,6 +661,11 @@ def claim_routed_issue(
                 candidate_number = _issue_number(candidate)
             except IssueLifecycleError:
                 continue
+            note_count = candidate.get("user_notes_count")
+            if isinstance(note_count, int) and note_count <= 1:
+                # 只有欢迎评论的新 Issue 不需要查评论；省下 GitCode 评论接口配额。
+                comments_by_number[candidate_number] = []
+                continue
             comments_by_number[candidate_number] = _comment_bodies(
                 client, target_repo=target_repo, number=candidate_number
             )

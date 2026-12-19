@@ -754,11 +754,15 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
         raise IssueLifecycleError("--max-issues must be a positive integer")
     limit = args.max_issues if args.issue_number is None else 1
     claimed: list[ClaimedRoutedIssue] = []
+    # GitCode 评论接口限流：每用户每分钟 50 次，扫描时按 1.5s 间隔节流。
+    client = GitCodeClient(
+        token=gitcode_token,
+        issue_token=_issue_manage_token(),
+        comment_interval=1.5,
+    )
     for _ in range(limit):
         result = claim_routed_issue(
-            client=GitCodeClient(
-                token=gitcode_token, issue_token=_issue_manage_token()
-            ),
+            client=client,
             target_repo=args.target_repo,
             issue_number=args.issue_number,
             route=route,
