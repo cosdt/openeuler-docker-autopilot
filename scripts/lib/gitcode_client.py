@@ -221,6 +221,8 @@ class GitCodeClient:
         api_base: str = "https://api.gitcode.com/api/v5",
         timeout: float = 30,
         sleep: Callable[[float], None] = time.sleep,
+        comment_interval: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
     ):
         if not token:
             raise ValueError("GitCode token is required")
@@ -230,6 +232,21 @@ class GitCodeClient:
         self._issue_token = (issue_token or "").strip() or token
         self._transport = transport or _UrllibTransport(api_base, timeout)
         self._sleep = sleep
+        self._comment_interval = max(0.0, float(comment_interval))
+        self._clock = clock
+        self._last_comment_request_at: float | None = None
+
+    def _throttle_comment_request(self) -> None:
+        interval = self._comment_interval
+        if interval <= 0:
+            return
+        now = self._clock()
+        if self._last_comment_request_at is not None:
+            remaining = interval - (now - self._last_comment_request_at)
+            if remaining > 0:
+                self._sleep(remaining)
+                now = self._clock()
+        self._last_comment_request_at = now
 
     def _access_token(self, method: str, path: str) -> str:
         """Issue 读取/编辑走 Issue 管理账号；评论、PR、代码交付走 bot。"""
@@ -667,6 +684,7 @@ class GitCodeClient:
         page = 1
         comments: list[Mapping[str, object]] = []
         while True:
+            self._throttle_comment_request()
             payload = self._request(
                 "GET",
                 f"/repos/{owner}/{repo}/issues/{number}/comments",

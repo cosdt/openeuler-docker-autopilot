@@ -29,6 +29,9 @@ NEW_IMAGE_TITLE = (
 NEW_IMAGE_ADD_TITLE = (
     "【新建镜像需求】add kvrocks to 2.16.0 on openEuler 24.03-LTS-SP4"
 )
+NEW_IMAGE_ALT_ADD_TITLE = (
+    "【新增镜像需求】add openhands to 1.57.0 on openEuler 24.03-LTS-SP4"
+)
 OE_UPGRADE_TITLE = (
     "【自动升级需求】upgrade openEuler to 24.03-LTS-SP4"
 )
@@ -72,6 +75,7 @@ def _oe_body():
         (UPGRADE_TITLE_WITH_NAME_SUFFIX, SCENARIO_UPGRADE),
         (NEW_IMAGE_TITLE, SCENARIO_NEW_IMAGE),
         (NEW_IMAGE_ADD_TITLE, SCENARIO_NEW_IMAGE),
+        (NEW_IMAGE_ALT_ADD_TITLE, SCENARIO_NEW_IMAGE),
         (OE_UPGRADE_TITLE, SCENARIO_OE_UPGRADE),
     ],
 )

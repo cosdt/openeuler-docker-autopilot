@@ -21,7 +21,12 @@ SCENARIO_OE_UPGRADE = "oe-upgrade"
 
 AUTO_UPGRADE_TITLE_PREFIX = "【自动升级需求】"
 NEW_IMAGE_TITLE_PREFIX = "【新建镜像需求】"
-ISSUE_TITLE_PREFIXES = (AUTO_UPGRADE_TITLE_PREFIX, NEW_IMAGE_TITLE_PREFIX)
+NEW_IMAGE_ALT_TITLE_PREFIX = "【新增镜像需求】"
+ISSUE_TITLE_PREFIXES = (
+    AUTO_UPGRADE_TITLE_PREFIX,
+    NEW_IMAGE_TITLE_PREFIX,
+    NEW_IMAGE_ALT_TITLE_PREFIX,
+)
 
 # 「upgrade openEuler to <版本>」必须先于通用的应用升级标题匹配，否则会被当成
 # `upgrade <app> to <version>`。
@@ -41,7 +46,7 @@ _NEW_IMAGE_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 _NEW_IMAGE_ADD_TITLE_RE = re.compile(
-    r"^\s*【新建镜像需求】\s*add\s+.+?\s+to\s+\S+\s+"
+    r"^\s*【(?:新建|新增)镜像需求】\s*add\s+.+?\s+to\s+\S+\s+"
     r"on\s+openEuler\s+\S+\s*$",
     re.IGNORECASE,
 )

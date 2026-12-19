@@ -807,6 +807,40 @@ def test_update_issue_comment_uses_bot_token_and_patch_endpoint():
     assert request.json_body == {"body": "new text"}
 
 
+def test_list_issue_comments_is_throttled_between_requests():
+    from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
+
+    now = [0.0]
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    transport = RecordingTransport(
+        [
+            GitCodeResponse(status=200, payload=[]),
+            GitCodeResponse(status=200, payload=[]),
+            GitCodeResponse(status=200, payload=[]),
+        ]
+    )
+    client = GitCodeClient(
+        token="token",
+        transport=transport,
+        sleep=fake_sleep,
+        clock=lambda: now[0],
+        comment_interval=1.5,
+    )
+
+    client.list_issue_comments(target_repo=TARGET_REPO, number=1)
+    now[0] += 0.5
+    client.list_issue_comments(target_repo=TARGET_REPO, number=2)
+    now[0] += 2.0
+    client.list_issue_comments(target_repo=TARGET_REPO, number=3)
+
+    assert sleeps == [1.0]
+
+
 def test_missing_issue_token_falls_back_to_the_bot_token():
     from scripts.lib.gitcode_client import GitCodeClient, GitCodeResponse
 
