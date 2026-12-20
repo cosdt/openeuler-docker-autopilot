@@ -818,3 +818,61 @@ def test_validate_only_refuses_before_push_or_pr(tmp_path):
 
     assert calls == []
     assert client.calls == []
+
+
+def test_pr_change_table_can_use_actual_branch_changed_files(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    bundle = _candidate(tmp_path)
+    content = compose_pull_request(
+        bundle,
+        changed_files=(
+            ("A", "Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile"),
+            ("M", "Database/kvrocks/README.md"),
+            ("M", "Database/kvrocks/meta.yml"),
+            ("M", "Database/kvrocks/doc/image-info.yml"),
+            ("A", "Database/kvrocks/tests/test.sh"),
+        ),
+    )
+    change_section = content.body.split("## 变更", 1)[1].split("## 验证", 1)[0]
+
+    assert change_section.count("| ") >= 7
+    assert "`Database/kvrocks/tests/test.sh`" in change_section
+    assert "`Database/kvrocks/README.md`" in change_section
+    assert "| 新增 | `Database/kvrocks/tests/test.sh` |" in change_section
+
+
+def test_target_workspace_changed_files_reads_committed_diff(tmp_path):
+    import subprocess
+
+    from scripts.lib.git_workspace import TargetWorkspace
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    git("init", "-b", "master")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    (repo / "meta.yml").write_text("old\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "base")
+    base_sha = git("rev-parse", "HEAD")
+    workspace = TargetWorkspace(path=repo, branch="master", base_sha=base_sha)
+    (repo / "meta.yml").write_text("new\n", encoding="utf-8")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "candidate")
+
+    assert workspace.changed_files() == (
+        ("M", "meta.yml"),
+        ("A", "tests/test.sh"),
+    )

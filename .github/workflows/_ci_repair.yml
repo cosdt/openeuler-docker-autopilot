@@ -473,6 +473,19 @@ jobs:
           fi
           git push origin "+refs/heads/${{ needs.prepare.outputs.fix_branch }}:refs/heads/${{ needs.prepare.outputs.fix_branch }}"
 
+      - name: Collect changed files for fix PR body
+        if: steps.code_fix.outputs.no_changes != 'true'
+        run: |
+          changed="$(git -C source-repo diff --name-only "${PR_HEAD_SHA}...HEAD" 2>/dev/null || true)"
+          if [ -z "${changed}" ]; then
+            changed="$(git -C source-repo diff --name-only "HEAD^...HEAD" 2>/dev/null || true)"
+          fi
+          {
+            echo "FIX_CHANGED_FILES<<EOF"
+            echo "${changed}"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
       - name: Create fix PR if not exists
         if: steps.code_fix.outputs.no_changes != 'true'
         env:

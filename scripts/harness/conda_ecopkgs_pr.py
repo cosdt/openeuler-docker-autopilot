@@ -418,6 +418,13 @@ def pr_body(
                 f"新增 `{version}` 版本记录（{arches or '全部架构'}）。",
             )
         ]
+        if with_cases:
+            change_rows.append(
+                (
+                    f"`packages/{package}/tests/cases.yml`",
+                    "补充或更新功能测试用例。",
+                )
+            )
         if channel:
             validation_rows.append(
                 (

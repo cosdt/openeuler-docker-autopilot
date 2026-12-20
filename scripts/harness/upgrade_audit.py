@@ -901,6 +901,20 @@ def _branch_name(app: str, version: str) -> str:
     return f"auto/image-audit/{app}/{version}"
 
 
+def _audit_change_description(path: str) -> str:
+    if path.endswith("/Dockerfile"):
+        return "更新 Dockerfile"
+    if path.endswith("/doc/image-info.yml"):
+        return "同步版本登记"
+    if path.endswith("/meta.yml") or path.endswith("/README.md"):
+        return "同步版本登记"
+    if path.endswith("/tests/test.sh") or path.endswith("/test.sh"):
+        return "补充或修复功能测试脚本"
+    if path.endswith("/aarch64.patch"):
+        return "更新 aarch64 架构适配补丁"
+    return "修改文件"
+
+
 def build_fix_pr_body(
     context: dict,
     findings: list[dict],
@@ -908,6 +922,7 @@ def build_fix_pr_body(
     fix_payload: dict,
     run_url: str = "",
     issue_number: int | None = None,
+    changed_files: list[str] | None = None,
 ) -> str:
     app = str(context.get("app", ""))
     version = str(context.get("version", ""))
@@ -959,10 +974,25 @@ def build_fix_pr_body(
         )
     if not conclusion_rows:
         conclusion_rows.append(("-", "未发现额外问题"))
-    change_rows = [
-        (str(index), str(change))
-        for index, change in enumerate(fix_payload.get("changes") or [], 1)
-    ] or [("-", "无变更说明")]
+    actual_files = list(
+        dict.fromkeys(
+            str(path).strip()
+            for path in (changed_files or [])
+            if str(path).strip()
+        )
+    )
+    if actual_files:
+        change_rows = [
+            (f"`{path}`", _audit_change_description(path))
+            for path in actual_files
+        ]
+        change_headers = ("文件", "变更")
+    else:
+        change_rows = [
+            (str(index), str(change))
+            for index, change in enumerate(fix_payload.get("changes") or [], 1)
+        ] or [("-", "无变更说明")]
+        change_headers = ("序号", "变更")
     sections = [
         f"本 PR 对 **{app} {version}** 的 Dockerfile、test.sh 进行审计或补充，"
         f"并同步 `meta.yml`、`README.md` 与 `doc/image-info.yml` 的版本登记"
@@ -972,8 +1002,18 @@ def build_fix_pr_body(
         "",
         render_section("审计结论", ("级别/规则", "说明"), conclusion_rows),
         "",
-        render_section("变更", ("序号", "变更"), change_rows),
+        render_section("变更", change_headers, change_rows),
     ]
+    if actual_files:
+        ai_changes = [
+            (str(index), str(change))
+            for index, change in enumerate(fix_payload.get("changes") or [], 1)
+            if str(change).strip()
+        ]
+        if ai_changes:
+            sections.extend(
+                ["", render_section("修复说明", ("序号", "说明"), ai_changes)]
+            )
     if context["test_scripts"]:
         commands = _test_commands(context["test_scripts"])
         test_rows = [
@@ -1088,6 +1128,7 @@ def open_fix_pr(
     push_repo: str,
     issue_number: int | None = None,
     run_url: str = "",
+    changed_files: list[str] | None = None,
 ) -> str:
     """在修复分支已推送的前提下创建 PR（已存在则复用）。"""
     token = (os.environ.get("GITCODE_TOKEN") or "").strip()
@@ -1145,6 +1186,7 @@ def open_fix_pr(
             fix_payload,
             run_url=run_url or os.environ.get("RUN_URL", ""),
             issue_number=issue_number,
+            changed_files=changed_files,
         ),
         token,
         issue_number=issue_number,
@@ -1169,7 +1211,13 @@ def deliver_fix(
     if not changed:
         return ""
     return open_fix_pr(
-        context, findings, audit_payload, fix_payload, branch, push_repo
+        context,
+        findings,
+        audit_payload,
+        fix_payload,
+        branch,
+        push_repo,
+        changed_files=changed,
     )
 
 
@@ -1241,6 +1289,7 @@ def open_pr_from_delivery(path: Path, issue_number: int | None = None) -> str:
         str(document["branch"]),
         str(document["push_repo"]),
         issue_number=issue_number,
+        changed_files=list(document.get("changed") or []),
     )
 
 

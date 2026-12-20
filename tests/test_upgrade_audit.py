@@ -476,6 +476,13 @@ class FixValidationTest(unittest.TestCase):
                 audit_payload,
                 fix_payload,
                 run_url="https://github.com/example/autopilot/actions/runs/1",
+                changed_files=[
+                    "Others/slurm/26.05.6.1/24.03-lts-sp4/Dockerfile",
+                    "Others/slurm/26.05.6.1/24.03-lts-sp4/aarch64.patch",
+                    "Others/slurm/doc/image-info.yml",
+                    "Others/slurm/meta.yml",
+                    "Others/slurm/README.md",
+                ],
             )
 
         self.assertIn(
@@ -490,6 +497,8 @@ class FixValidationTest(unittest.TestCase):
         self.assertIn("## 概览", body)
         self.assertIn("| 场景 | ② 应用审计修复 |", body)
         self.assertIn("| 级别/规则 | 说明 |", body)
+        change_section = body.split("## 变更", 1)[1].split("## 测试脚本依据", 1)[0]
+        self.assertEqual(change_section.count("| `Others/slurm/"), 5)
         self.assertIn(
             "https://github.com/example/autopilot/actions/runs/1", body
         )
@@ -743,6 +752,9 @@ class DryRunTest(unittest.TestCase):
                 create.call_args.args[1], "fork:auto/image-audit/slurm/26.05.6.1"
             )
             self.assertEqual(create.call_args.kwargs.get("issue_number"), 1495)
+            body = create.call_args.args[4]
+            self.assertIn("`Others/slurm/26.05.6.1/24.03-lts-sp4/Dockerfile`", body)
+            self.assertIn("## 修复说明", body)
 
     def test_ai_payload_is_rendered_into_the_report(self) -> None:
         payload = {

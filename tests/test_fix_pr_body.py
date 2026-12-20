@@ -171,3 +171,14 @@ class TestBuildBody:
         assert '（详见 CI 分析报告）' in result['body']
         assert '（详见修复摘要）' in result['body']
         assert '（详见本次提交的 diff）' in result['body']
+
+    def test_body_uses_actual_changed_files_when_available(self, monkeypatch):
+        monkeypatch.setattr('scripts.lib.fix_pr_body.ci_data.read_file', lambda _: '')
+        result = build(
+            1,
+            'some title',
+            changed_files=['Database/demo/Dockerfile', 'Database/demo/tests/test.sh'],
+        )
+        assert '- `Database/demo/Dockerfile`' in result['body']
+        assert '- `Database/demo/tests/test.sh`' in result['body']
+        assert '（详见本次提交的 diff）' not in result['body']

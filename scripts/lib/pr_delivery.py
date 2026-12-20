@@ -612,6 +612,7 @@ def compose_pull_request(
     *,
     issue_number: int | None = None,
     run_url: str = "",
+    changed_files: Sequence[tuple[str, str]] | None = None,
 ) -> PullRequestContent:
     task = bundle.task
     architectures = (
@@ -619,7 +620,7 @@ def compose_pull_request(
         if task.schema_version == 2
         else ("x86_64", "aarch64")
     )
-    changes = _patch_changes(bundle)
+    changes = tuple(changed_files) if changed_files is not None else _patch_changes(bundle)
     rows: list[tuple[str, str, str, str, str]] = []
     image_tag = f"openeulertest/{task.version}-{_os_tag(task.os_version)}"
     for architecture in architectures:
@@ -711,6 +712,12 @@ def compose_pull_request(
         "Modified": "修改",
         "Deleted": "删除",
         "Renamed": "重命名",
+        "A": "新增",
+        "M": "修改",
+        "D": "删除",
+        "R": "重命名",
+        "C": "复制",
+        "T": "类型变更",
     }
     overview_rows = [
         ("场景", scenario_label),
@@ -943,10 +950,15 @@ def deliver_validated_candidate(
         workspace=workspace,
         branch=delivery_branch,
     )
+    changed_files = None
+    collector = getattr(workspace, "changed_files", None)
+    if callable(collector):
+        changed_files = collector()
     content = compose_pull_request(
         bundle,
         issue_number=source_issue_number,
         run_url=_github_run_url(bundle.manifest.validated_run_id),
+        changed_files=changed_files,
     )
     client = client_factory(token=token)
     return deliver(

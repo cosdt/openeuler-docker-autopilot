@@ -323,6 +323,9 @@ class WritePrTest(unittest.TestCase):
         body = self.create.call_args.args[4]
         self.assertIn("`conda-forge` 渠道确认", body)
         self.assertIn("tests/cases.yml", body)
+        change_section = body.split("## 变更", 1)[1].split("## 验证", 1)[0]
+        self.assertIn("packages/demo/supported-versions.yml", change_section)
+        self.assertIn("packages/demo/tests/cases.yml", change_section)
         self.assertIn("## 概览", body)
         self.assertIn("| 场景 | ② conda 版本登记 |", body)
         self.assertIn("## 变更", body)

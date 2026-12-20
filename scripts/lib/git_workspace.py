@@ -204,6 +204,32 @@ class TargetWorkspace:
         _run(self.path, "apply", "--check", "--binary", *excludes, str(patch))
         _run(self.path, "apply", "--binary", *excludes, str(patch))
 
+    def changed_files(self) -> tuple[tuple[str, str], ...]:
+        """返回候选提交相对基线真实改动的文件（状态码 + 路径）。."""
+
+        result = _run(
+            self.path,
+            "diff",
+            "--name-status",
+            self.base_sha,
+            "HEAD",
+        )
+        changes: list[tuple[str, str]] = []
+        for line in result.stdout.splitlines():
+            if not line.strip():
+                continue
+            fields = line.split("\t")
+            status = fields[0].strip()[:1] or "M"
+            if len(fields) >= 3 and status in {"R", "C"}:
+                path = fields[2].strip()
+            elif len(fields) >= 2:
+                path = fields[1].strip()
+            else:
+                continue
+            if path:
+                changes.append((status, path))
+        return tuple(changes)
+
     def commit_candidate(self, *, branch: str, message: str) -> str:
         if not branch.startswith("auto/"):
             raise GitWorkspaceError("candidate branch must be under auto/")

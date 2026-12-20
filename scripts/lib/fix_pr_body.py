@@ -37,7 +37,14 @@ def extract_field(text: str, field: str) -> str:
     return ''
 
 
-def build(pr_num: int, pr_title: str) -> dict:
+def _changed_files_from_env() -> list[str]:
+    raw = os.environ.get("FIX_CHANGED_FILES", "")
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
+def build(
+    pr_num: int, pr_title: str, changed_files: list[str] | None = None
+) -> dict:
     analysis    = ci_data.read_file(ci_data.analysis_path(pr_num)) or ''
     fix_summary = ci_data.read_file(ci_data.fix_summary_path(pr_num)) or ''
 
@@ -70,6 +77,16 @@ def build(pr_num: int, pr_title: str) -> dict:
         "lint-advisory": "规范检查告警",
         "unclassified": "未分类",
     }
+    if changed_files is None:
+        changed_files = _changed_files_from_env()
+    actual_files = list(
+        dict.fromkeys(str(path).strip() for path in changed_files if str(path).strip())
+    )
+    files_text = (
+        "\n".join(f"- `{path}`" for path in actual_files)
+        if actual_files
+        else (fix_files or '（详见本次提交的 diff）')
+    )
     fail_type_text = (
         f"{fail_type_labels[fail_type]}（`{fail_type}`）"
         if fail_type in fail_type_labels
@@ -84,7 +101,7 @@ def build(pr_num: int, pr_title: str) -> dict:
 {fix_desc or '（详见修复摘要）'}
 
 **修改的文件**：
-{fix_files or '（详见本次提交的 diff）'}
+{files_text}
 
 ---
 - 失败类型：{fail_type_text}
