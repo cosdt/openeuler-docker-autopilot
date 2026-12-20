@@ -43,6 +43,7 @@ sys.path.insert(0, PROJECT_ROOT)
 
 from scripts.harness.upgrade_apply import (  # noqa: E402
     DOCKER_SHIM_DIR,
+    _branch_changes,
     _emit_output,
     _env,
     _git,
@@ -748,12 +749,13 @@ def run(
         _git(repo_dir, "push", push_url, f"+refs/heads/{branch}:refs/heads/{branch}")
         log_stage(stage, f"{task.app}: pushed {branch} -> {push_repo}")
 
+    changed_files = _branch_changes(repo_dir, _env("TARGET_BRANCH", DEFAULT_TARGET_BRANCH))
     _emit_output(
         branch=branch,
         test_status=_test_status(repo_dir, test_rel),
         push_repo=push_repo,
         item_json=json.dumps(
-            {**item, "install_mode": install_mode},
+            {**item, "install_mode": install_mode, "changed_files": changed_files},
             ensure_ascii=False,
             separators=(",", ":"),
         ),

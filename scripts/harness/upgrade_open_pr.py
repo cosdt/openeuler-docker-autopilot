@@ -56,6 +56,84 @@ def build_title(item: dict) -> str:
     )
 
 
+_CHANGE_STATUS_LABELS = {
+    "A": "新增",
+    "M": "修改",
+    "D": "删除",
+    "R": "重命名",
+    "C": "复制",
+    "T": "类型变更",
+}
+
+
+def _fallback_changed_files(item: dict, test_status: str) -> list[dict[str, str]]:
+    domain = str(item.get("domain", "") or "")
+    app = str(item["app"])
+    version = str(item["version"])
+    os_version = str(item["os_version"])
+    app_path = f"{domain}/{app}" if domain else app
+    files = [
+        {"status": "M", "path": f"{app_path}/{version}/{os_version}/Dockerfile"},
+        {"status": "M", "path": f"{app_path}/doc/image-info.yml"},
+        {"status": "M", "path": f"{app_path}/meta.yml"},
+        {"status": "M", "path": f"{app_path}/README.md"},
+    ]
+    if test_status in {"added", "existing-fixed", "existing-repaired"}:
+        files.append(
+            {
+                "status": "A" if test_status == "added" else "M",
+                "path": f"{app_path}/tests/test.sh",
+            }
+        )
+    return files
+
+
+def _change_description(path: str, status: str, item: dict, test_status: str) -> str:
+    version = str(item["version"])
+    if path.endswith("/Dockerfile"):
+        return "由 AI 依据固定版本上游源码重新生成"
+    if path.endswith("/doc/image-info.yml"):
+        return f"追加 `{version}` 版本登记"
+    if path.endswith("/meta.yml"):
+        return f"追加 `{version}` 条目"
+    if path.endswith("/README.md"):
+        return f"追加 `{version}` 版本行"
+    if path.endswith("/tests/test.sh") or path.endswith("/test.sh"):
+        if status == "A":
+            if test_status == "added":
+                return "新增功能测试脚本（AI 生成 + 静态校验通过）"
+            return "新增功能测试脚本"
+        if test_status in {"existing-fixed", "existing-repaired"}:
+            return _TEST_STATUS_TEXT[test_status]
+        return "修改功能测试脚本"
+    if path.endswith("/aarch64.patch"):
+        return "新增 aarch64 架构适配补丁"
+    return _CHANGE_STATUS_LABELS.get(status, "修改")
+
+
+def _change_rows(item: dict, test_status: str) -> list[tuple[str, str]]:
+    raw = item.get("changed_files")
+    entries: list[dict[str, str]] = []
+    if isinstance(raw, list):
+        for entry in raw:
+            if isinstance(entry, dict) and str(entry.get("path") or "").strip():
+                entries.append(
+                    {
+                        "status": str(entry.get("status") or "M").strip().upper()[:1]
+                        or "M",
+                        "path": str(entry["path"]).strip(),
+                    }
+                )
+            elif isinstance(entry, str) and entry.strip():
+                entries.append({"status": "M", "path": entry.strip()})
+    if not entries:
+        entries = _fallback_changed_files(item, test_status)
+    return [
+        (f"`{entry['path']}`", _change_description(entry["path"], entry["status"], item, test_status))
+        for entry in entries
+    ]
+
+
 def build_body(
     item: dict,
     test_status: str,
@@ -88,17 +166,7 @@ def build_body(
         render_section(
             "变更",
             ("文件", "变更"),
-            [
-                (
-                    f"`{app_path}/{version}/{os_version}/Dockerfile`",
-                    "由 AI 依据固定版本上游源码重新生成",
-                ),
-                (
-                    f"`{app_path}/doc/image-info.yml`",
-                    f"追加 `{version}` 版本登记",
-                ),
-                (f"`{app_path}/meta.yml`", f"追加 `{version}` 条目"),
-            ],
+            _change_rows(item, test_status),
         ),
         "",
         render_section(

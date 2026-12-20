@@ -99,6 +99,27 @@ def _emit_output(**values: str) -> None:
             handle.write(f"{key}={value}\n")
 
 
+def _branch_changes(repo_dir: Path, base_branch: str) -> list[dict[str, str]]:
+    """返回当前分支相对目标分支真实改动的文件列表（状态 + 路径）。"""
+
+    base = (base_branch or DEFAULT_TARGET_BRANCH).strip()
+    for ref in (f"origin/{base}", base):
+        result = _git(repo_dir, "diff", "--name-status", f"{ref}...HEAD", check=False)
+        if result.returncode == 0:
+            changes: list[dict[str, str]] = []
+            for raw in (result.stdout or "").splitlines():
+                if not raw.strip():
+                    continue
+                fields = raw.split("\t")
+                status = fields[0].strip()
+                if len(fields) >= 3 and status[:1] in {"R", "C"}:
+                    changes.append({"status": status[:1], "path": fields[2].strip()})
+                elif len(fields) >= 2:
+                    changes.append({"status": status[:1] or "M", "path": fields[1].strip()})
+            return changes
+    return []
+
+
 # KunpengTest 4.7 禁止 set -e / set -o errexit，其余选项（-u、-o pipefail）允许。
 _SET_OPTIONS_LINE_RE = re.compile(r"^(\s*)set\s+(-[A-Za-z]+)(.*)$")
 _SET_ERREXIT_LINE_RE = re.compile(r"^(\s*)set\s+-o\s+errexit\s*$")
@@ -890,6 +911,7 @@ def run(
     payload["install_mode"] = install_mode
     task_spec_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    changed_files = _branch_changes(repo_dir, base_branch)
     _emit_output(
         branch=branch,
         test_status=test_status,
@@ -900,6 +922,7 @@ def run(
                 "version": dir_version,
                 "os_version": plan.os_version,
                 "install_mode": install_mode,
+                "changed_files": changed_files,
             },
             ensure_ascii=False,
             separators=(",", ":"),

@@ -732,6 +732,70 @@ class UpgradePrBodyTest(unittest.TestCase):
         self.assertNotIn("## 上游证据", body)
         self.assertNotIn("流水线运行记录", body)
 
+    def test_body_lists_all_actual_changed_files(self) -> None:
+        from scripts.harness import upgrade_open_pr
+
+        item = self._item()
+        item["changed_files"] = [
+            {"status": "A", "path": "rpc/grpc/1.85.4/24.03-LTS-SP4/Dockerfile"},
+            {"status": "M", "path": "rpc/grpc/doc/image-info.yml"},
+            {"status": "M", "path": "rpc/grpc/meta.yml"},
+            {"status": "M", "path": "rpc/grpc/README.md"},
+            {"status": "A", "path": "rpc/grpc/tests/test.sh"},
+        ]
+        body = upgrade_open_pr.build_body(item, "added")
+
+        for path in (
+            "rpc/grpc/1.85.4/24.03-LTS-SP4/Dockerfile",
+            "rpc/grpc/doc/image-info.yml",
+            "rpc/grpc/meta.yml",
+            "rpc/grpc/README.md",
+            "rpc/grpc/tests/test.sh",
+        ):
+            self.assertIn(f"`{path}`", body)
+        self.assertIn("追加 `1.85.4` 版本行", body)
+        self.assertIn("新增功能测试脚本（AI 生成 + 静态校验通过）", body)
+        change_section = body.split("## 变更", 1)[1].split("## 验证", 1)[0]
+        self.assertEqual(change_section.count("| `rpc/grpc/"), 5)
+
+
+def test_branch_changes_reads_real_diff() -> None:
+    import subprocess
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+
+        def run(*args: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(repo), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+        run("init", "-b", "master")
+        run("config", "user.email", "test@example.com")
+        run("config", "user.name", "Test")
+        (repo / "meta.yml").write_text("old\n", encoding="utf-8")
+        (repo / "README.md").write_text("old\n", encoding="utf-8")
+        run("add", ".")
+        run("commit", "-m", "base")
+        run("update-ref", "refs/remotes/origin/master", "HEAD")
+        (repo / "meta.yml").write_text("new\n", encoding="utf-8")
+        (repo / "README.md").write_text("new\n", encoding="utf-8")
+        (repo / "test.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+        run("add", ".")
+        run("commit", "-m", "upgrade")
+
+        changes = upgrade_apply._branch_changes(repo, "master")
+
+    assert changes == [
+        {"status": "M", "path": "README.md"},
+        {"status": "M", "path": "meta.yml"},
+        {"status": "A", "path": "test.sh"},
+    ]
+
 
 if __name__ == "__main__":
     unittest.main()
