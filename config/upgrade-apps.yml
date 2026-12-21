@@ -2617,3 +2617,8 @@ apps:
     app: gozstd
     domain: Others
   source_url: https://github.com/valyala/gozstd
+- name: uadk_engine
+  docker:
+    app: uadk_engine
+    domain: Others
+  source_url: https://github.com/Linaro/uadk_engine
