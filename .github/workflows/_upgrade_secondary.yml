@@ -1,0 +1,410 @@
+name: Validate one openEuler upgrade branch
+
+# 标题 OS 验证通过后，为其他受支持 openEuler 版本生成的独立分支做一轮双架构验证。
+# 任一架构失败不开 PR、不进入修复链路，只记录结果；验证通过后创建该 OS 的独立 PR。
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+      domain:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      os_version:
+        required: true
+        type: string
+      os_tag:
+        required: true
+        type: string
+      branch:
+        required: true
+        type: string
+      push_repo:
+        required: true
+        type: string
+      test_status:
+        required: false
+        default: 'existing'
+        type: string
+      issue_number:
+        required: false
+        default: ''
+        type: string
+      x64_runner_labels:
+        required: false
+        default: '["self-hosted","Linux","X64","oe-upgrade-x64"]'
+        type: string
+      arm64_runner_labels:
+        required: false
+        default: '["self-hosted","Linux","ARM64","oe-upgrade-arm64"]'
+        type: string
+      neutral_runner_labels:
+        required: false
+        default: '["self-hosted","Linux","oe-any"]'
+        type: string
+      build_timeout_minutes:
+        required: false
+        default: '180'
+        type: string
+    secrets:
+      GITCODE_TOKEN:
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  TARGET_REPO: openeuler/openeuler-docker-images
+  TARGET_BRANCH: master
+
+jobs:
+  validate-x86_64:
+    name: Validate x86_64
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
+    timeout-minutes: ${{ fromJSON(inputs.build_timeout_minutes) }}
+    outputs:
+      passed: ${{ steps.result.outputs.passed }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: x86_64
+          preflight: "true"
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Download task spec
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-os-tasks-${{ inputs.app }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/os-task
+
+      - name: Clone upgrade branch
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/${{ inputs.push_repo }}.git"
+          destination: source-repo
+          branch: ${{ inputs.branch }}
+          depth: "1"
+
+      - name: Validate natively (x86_64)
+        continue-on-error: true
+        env:
+          TASK_SPEC: ${{ runner.temp }}/os-task/${{ inputs.os_version }}/task-spec.json
+        run: |
+          mkdir -p "${RUNNER_TEMP}/os-evidence"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-validate \
+            --workspace source-repo \
+            --task-spec "${TASK_SPEC}" \
+            --architecture x86_64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}-${{ inputs.os_tag }}" \
+            --report "${RUNNER_TEMP}/os-evidence/x86_64.json" \
+            --junit "${RUNNER_TEMP}/os-evidence/x86_64.junit.xml"
+
+      - name: Upload evidence (x86_64)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-evidence-${{ inputs.app }}-${{ inputs.os_tag }}-x86_64
+          path: ${{ runner.temp }}/os-evidence/
+          if-no-files-found: warn
+
+      - name: Record validation result (x86_64)
+        id: result
+        if: ${{ always() }}
+        env:
+          REPORT: ${{ runner.temp }}/os-evidence/x86_64.json
+          APP: ${{ inputs.app }}
+          OS_VERSION: ${{ inputs.os_version }}
+          ARCH: x86_64
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" - "${REPORT}" "${GITHUB_OUTPUT}" <<'PY'
+          import json, os, sys
+          report_path, output_path = sys.argv[1], sys.argv[2]
+          try:
+              report = json.load(open(report_path, encoding="utf-8"))
+          except Exception:
+              report = {"status": "missing"}
+          passed = report.get("status") == "passed"
+          with open(output_path, "a", encoding="utf-8") as output:
+              output.write(f"passed={'true' if passed else 'false'}\n")
+          app = os.environ.get("APP", "")
+          os_version = os.environ.get("OS_VERSION", "")
+          arch = os.environ.get("ARCH", "")
+          failures = [
+              str(item.get("failure") or "").replace("\n", " | ")
+              for item in (report.get("failures") or [])
+          ]
+          if not passed:
+              print(f"::warning::{app} {os_version} {arch} validation {report.get('status')}: {'; '.join(failures[:3])}")
+          print(f"{arch}: status={report.get('status')}")
+          PY
+
+  validate-aarch64:
+    name: Validate aarch64
+    runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
+    timeout-minutes: ${{ fromJSON(inputs.build_timeout_minutes) }}
+    outputs:
+      passed: ${{ steps.result.outputs.passed }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: aarch64
+          preflight: "true"
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Download task spec
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-os-tasks-${{ inputs.app }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/os-task
+
+      - name: Clone upgrade branch
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/${{ inputs.push_repo }}.git"
+          destination: source-repo
+          branch: ${{ inputs.branch }}
+          depth: "1"
+
+      - name: Validate natively (aarch64)
+        continue-on-error: true
+        env:
+          TASK_SPEC: ${{ runner.temp }}/os-task/${{ inputs.os_version }}/task-spec.json
+        run: |
+          mkdir -p "${RUNNER_TEMP}/os-evidence"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-validate \
+            --workspace source-repo \
+            --task-spec "${TASK_SPEC}" \
+            --architecture aarch64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}-${{ inputs.os_tag }}" \
+            --report "${RUNNER_TEMP}/os-evidence/aarch64.json" \
+            --junit "${RUNNER_TEMP}/os-evidence/aarch64.junit.xml"
+
+      - name: Upload evidence (aarch64)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-evidence-${{ inputs.app }}-${{ inputs.os_tag }}-aarch64
+          path: ${{ runner.temp }}/os-evidence/
+          if-no-files-found: warn
+
+      - name: Record validation result (aarch64)
+        id: result
+        if: ${{ always() }}
+        env:
+          REPORT: ${{ runner.temp }}/os-evidence/aarch64.json
+          APP: ${{ inputs.app }}
+          OS_VERSION: ${{ inputs.os_version }}
+          ARCH: aarch64
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" - "${REPORT}" "${GITHUB_OUTPUT}" <<'PY'
+          import json, os, sys
+          report_path, output_path = sys.argv[1], sys.argv[2]
+          try:
+              report = json.load(open(report_path, encoding="utf-8"))
+          except Exception:
+              report = {"status": "missing"}
+          passed = report.get("status") == "passed"
+          with open(output_path, "a", encoding="utf-8") as output:
+              output.write(f"passed={'true' if passed else 'false'}\n")
+          app = os.environ.get("APP", "")
+          os_version = os.environ.get("OS_VERSION", "")
+          arch = os.environ.get("ARCH", "")
+          failures = [
+              str(item.get("failure") or "").replace("\n", " | ")
+              for item in (report.get("failures") or [])
+          ]
+          if not passed:
+              print(f"::warning::{app} {os_version} {arch} validation {report.get('status')}: {'; '.join(failures[:3])}")
+          print(f"{arch}: status={report.get('status')}")
+          PY
+
+  release-x86_64-builder:
+    name: Clean Environment (x86_64)
+    needs: [validate-x86_64]
+    if: ${{ always() && needs.validate-x86_64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.x64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (x86_64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture x86_64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}-${{ inputs.os_tag }}"
+
+  release-aarch64-builder:
+    name: Clean Environment (aarch64)
+    needs: [validate-aarch64]
+    if: ${{ always() && needs.validate-aarch64.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.arm64_runner_labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up tooling
+        uses: ./.github/actions/phase1-setup
+
+      - name: Release run builder (aarch64)
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-native-release \
+            --workspace "${GITHUB_WORKSPACE}" \
+            --architecture aarch64 \
+            --run-id "${{ github.run_id }}" \
+            --build-key "${{ inputs.app }}-${{ inputs.os_tag }}"
+
+  record-result:
+    name: Open PR and record result
+    needs: [validate-x86_64, validate-aarch64]
+    if: ${{ always() }}
+    runs-on: ${{ fromJSON(inputs.neutral_runner_labels) }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up runner environment
+        uses: ./.github/actions/phase1-setup
+
+      - name: Install dependencies
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
+            -r requirements.txt
+
+      - name: Download task item
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-os-tasks-${{ inputs.app }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/os-task
+
+      - name: Create cross-repo PR
+        id: pr
+        continue-on-error: true
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          PASSED_X86: ${{ needs.validate-x86_64.outputs.passed }}
+          PASSED_ARM: ${{ needs.validate-aarch64.outputs.passed }}
+        run: |
+          if [ "${PASSED_X86}" != "true" ] || [ "${PASSED_ARM}" != "true" ]; then
+            echo "validation did not pass on both architectures; skip PR"
+            exit 0
+          fi
+          item="$(cat "${RUNNER_TEMP}/os-task/${{ inputs.os_version }}/item.json")"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_open_pr.py \
+            --item "${item}" \
+            --branch "${{ inputs.branch }}" \
+            --push-repo "${{ inputs.push_repo }}" \
+            --test-status "${{ inputs.test_status }}" \
+            --issue-number "${{ inputs.issue_number || 0 }}" \
+            --no-close-related-issue \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+      - name: Record openEuler result
+        if: ${{ always() }}
+        env:
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+          OS_VERSION: ${{ inputs.os_version }}
+          OS_TAG: ${{ inputs.os_tag }}
+          PASSED_X86: ${{ needs.validate-x86_64.outputs.passed }}
+          PASSED_ARM: ${{ needs.validate-aarch64.outputs.passed }}
+          PR_OUTCOME: ${{ steps.pr.outcome }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
+          ISSUE_NUMBER: ${{ inputs.issue_number || 0 }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/os-result"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" - <<'PY'
+          import json, os
+          from pathlib import Path
+          app = os.environ["APP"]
+          os_version = os.environ["OS_VERSION"]
+          passed = (
+              os.environ.get("PASSED_X86") == "true"
+              and os.environ.get("PASSED_ARM") == "true"
+          )
+          outcome = os.environ.get("PR_OUTCOME", "")
+          pr_url = os.environ.get("PR_URL", "")
+          if not passed:
+              status = "validation-failed"
+              reason = "双架构原生验证未通过"
+          elif outcome == "success" and pr_url:
+              status = "pr-created"
+              reason = ""
+          else:
+              status = "pr-failed"
+              reason = "创建 PR 失败"
+          payload = {
+              "app": app,
+              "os_version": os_version,
+              "os_tag": os.environ.get("OS_TAG", ""),
+              "version": os.environ.get("VERSION", ""),
+              "status": status,
+              "reason": reason,
+              "pr_url": pr_url,
+              "issue_number": int(os.environ.get("ISSUE_NUMBER") or 0),
+          }
+          result_dir = Path(os.environ["RUNNER_TEMP"]) / "os-result"
+          result_dir.mkdir(parents=True, exist_ok=True)
+          name = f"{app}-{os.environ.get('OS_TAG', '')}.json"
+          (result_dir / name).write_text(
+              json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          summary = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary:
+              if status == "pr-created":
+                  text = f"已创建 PR（{pr_url}）"
+              elif status == "validation-failed":
+                  text = "验证未通过，未创建 PR"
+              else:
+                  text = "创建 PR 失败"
+              with open(summary, "a", encoding="utf-8") as handle:
+                  handle.write(f"- `{os_version}`：{text}\n")
+          print(json.dumps(payload, ensure_ascii=False))
+          PY
+
+      - name: Upload openEuler result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-os-result-${{ inputs.app }}-${{ inputs.os_tag }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/os-result/
+          if-no-files-found: warn

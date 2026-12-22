@@ -170,6 +170,49 @@ def plan_upgrade(
     )
 
 
+def plan_upgrade_for_os(
+    app_dir: Path, target_version: str, target_os: str
+) -> UpgradePlan:
+    """为指定 openEuler 版本挑选复制源。
+
+    与前台的 ``plan_upgrade`` 不同：这里先找**同 OS** 的历史版本目录，
+    找不到时再退回任意 OS 的目录（允许用同一版本在另一 OS 的目录补出新 OS
+    目录，也允许从更新的版本目录回退复制，因为下一步由 Agent 重写 Dockerfile）。
+    """
+    dockerfiles = list(app_dir.glob("*/*/Dockerfile"))
+    if not dockerfiles:
+        raise UpgradeError(f"{app_dir.name}: 没有 */*/Dockerfile，无法规划升级")
+    wanted_os = normalize_os_name(app_dir, target_os)
+    target = _numeric_parts(target_version)
+    if target is not None:
+        below = [
+            dockerfile
+            for dockerfile in dockerfiles
+            if (parts := _numeric_parts(dockerfile.parts[-3])) is not None
+            and parts < target
+        ]
+        if below:
+            dockerfiles = below
+    same_os = [
+        dockerfile
+        for dockerfile in dockerfiles
+        if dockerfile.parts[-2].casefold() == wanted_os.casefold()
+    ]
+    pool = same_os or dockerfiles
+    best = max(
+        pool,
+        key=lambda dockerfile: (
+            _version_key(dockerfile.parts[-3]),
+            _version_key(dockerfile.parts[-2]),
+        ),
+    )
+    return UpgradePlan(
+        old_version=best.parts[-3],
+        os_version=wanted_os,
+        src_dir=best.parent,
+    )
+
+
 def _version_pattern(version: str) -> re.Pattern[str]:
     # 整串匹配：左侧不能是字母/数字/点（避免 12.1.0 里的 2.1.0），
     # 右侧既不能接字母数字（避免 2.1.0rc1），也不能接 ".数字"（避免 2.1.0.1）。
@@ -408,7 +451,10 @@ def apply_upgrade(
     ``supporting_files`` 是审计后需要改写的辅助文件（相对版本目录 -> 新内容），
     例如 ``build-QGIS.sh``；只在从旧版本目录复制出的新目录里落盘。
     """
-    if new_version == plan.old_version:
+    if (
+        new_version == plan.old_version
+        and plan.src_dir.name.casefold() == plan.os_version.casefold()
+    ):
         raise UpgradeError(f"{app_dir.name}: 目标版本与当前版本相同（{new_version}）")
 
     findings = check_dockerfile(

@@ -242,6 +242,7 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     assert list(jobs) == [
         'prepare', 'replay-aarch64', 'validate-x86_64', 'validate-aarch64',
         'release-x86_64-builder', 'release-aarch64-builder', 'open-pr',
+        'generate-other-os', 'upgrade-other-os',
     ]
     assert _squash(jobs['validate-x86_64']['runs-on']) == '${{ fromJSON(inputs.x64_runner_labels) }}'
     assert _squash(jobs['validate-aarch64']['runs-on']) == '${{ fromJSON(inputs.arm64_runner_labels) }}'
@@ -282,6 +283,40 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
     assert 'upgrade_open_pr.py' in _squash(jobs['open-pr']['steps'])
     assert '--issue-number' in _squash(jobs['open-pr']['steps'])
     assert '--run-url' in _squash(jobs['open-pr']['steps'])
+
+    # 标题 OS 验证通过后触发生成/验证其他受支持 openEuler 版本
+    generate = jobs['generate-other-os']
+    generate_if = _squash(generate['if'])
+    assert "needs.validate-x86_64.result == 'success'" in generate_if
+    assert "needs.validate-aarch64.result == 'success'" in generate_if
+    assert "needs.replay-aarch64.result == 'skipped'" in generate_if
+    generate_text = _squash(generate['steps'])
+    assert 'upgrade_secondary.py' in generate_text
+    assert 'supported-os.yml' in generate_text
+    other = jobs['upgrade-other-os']
+    assert other['uses'] == './.github/workflows/_upgrade_secondary.yml'
+    assert other['needs'] == [
+        'prepare', 'replay-aarch64', 'validate-x86_64', 'validate-aarch64',
+        'generate-other-os',
+    ]
+    assert other['strategy']['matrix'] == \
+        '${{ fromJSON(needs.generate-other-os.outputs.matrix) }}'
+
+    secondary = _workflow(
+        ROOT / '.github' / 'workflows' / '_upgrade_secondary.yml'
+    )
+    secondary_jobs = secondary['jobs']
+    assert list(secondary_jobs) == [
+        'validate-x86_64', 'validate-aarch64',
+        'release-x86_64-builder', 'release-aarch64-builder', 'record-result',
+    ]
+    assert 'upgrade_open_pr.py' in _squash(secondary_jobs['record-result']['steps'])
+    assert '--no-close-related-issue' in _squash(
+        secondary_jobs['record-result']['steps']
+    )
+    assert 'Assert native validation passed' not in _squash(
+        secondary_jobs['validate-x86_64']['steps']
+    )
 
     # builder 状态卷不会随 job 释放，run 结束必须显式删除
     for name in ('release-x86_64-builder', 'release-aarch64-builder'):

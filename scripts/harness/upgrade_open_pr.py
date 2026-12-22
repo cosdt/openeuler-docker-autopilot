@@ -217,6 +217,11 @@ def main() -> int:
         default=os.environ.get("RUN_URL", ""),
         help="本次 GitHub Actions 运行链接，写入 PR 正文",
     )
+    parser.add_argument(
+        "--no-close-related-issue",
+        action="store_true",
+        help="关联 Issue 但不让 PR 合入时自动关闭它（多 OS 升级 PR 场景使用）",
+    )
     args = parser.parse_args()
 
     import json
@@ -243,10 +248,11 @@ def main() -> int:
             item,
             args.test_status,
             args.run_url,
-            issue_number=args.issue_number,
+            issue_number=0 if args.no_close_related_issue else args.issue_number,
         ),
         token,
         issue_number=args.issue_number or None,
+        close_related_issue=not args.no_close_related_issue,
     )
     url = str(pr.get("web_url") or pr.get("html_url") or "")
     log_stage("upgrade-pr", f"{item['app']}: PR created {url}")
