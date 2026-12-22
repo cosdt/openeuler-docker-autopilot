@@ -27,12 +27,10 @@ _TEST_STATUS_TEXT = {
     "added": "本次 PR 新增 `tests/test.sh`（AI 生成 + 静态校验通过）",
     "existing": "该应用已有 `tests/test.sh`，本次未改动",
     "existing-fixed": (
-        "该应用已有 `tests/test.sh`，但含 KunpengTest 4.7 禁止的 `set -e`，"
-        "本次只去掉该选项后复用其余断言"
+        "该应用已有 `tests/test.sh`，本次修正脚本兼容性后复用原有测试"
     ),
     "existing-repaired": (
-        "该应用已有 `tests/test.sh`，但未通过 KunpengTest 静态契约；"
-        "本次就地修复该脚本后复用原有测试覆盖"
+        "该应用已有 `tests/test.sh`，本次修复该脚本后复用原有测试"
     ),
     "pending": (
         "该应用缺 `tests/test.sh`，本次生成未通过"
@@ -103,8 +101,10 @@ def _change_description(path: str, status: str, item: dict, test_status: str) ->
             if test_status == "added":
                 return "新增功能测试脚本（AI 生成 + 静态校验通过）"
             return "新增功能测试脚本"
-        if test_status in {"existing-fixed", "existing-repaired"}:
-            return _TEST_STATUS_TEXT[test_status]
+        if test_status == "existing-fixed":
+            return "修正测试脚本兼容性后复用"
+        if test_status == "existing-repaired":
+            return "修复功能测试脚本后复用"
         return "修改功能测试脚本"
     if path.endswith("/aarch64.patch"):
         return "新增 aarch64 架构适配补丁"

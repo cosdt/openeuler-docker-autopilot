@@ -732,6 +732,16 @@ class UpgradePrBodyTest(unittest.TestCase):
         self.assertNotIn("## 上游证据", body)
         self.assertNotIn("流水线运行记录", body)
 
+    def test_body_hides_internal_test_contract_rule_numbers(self) -> None:
+        from scripts.harness import upgrade_open_pr
+
+        for status in ("existing-fixed", "existing-repaired"):
+            body = upgrade_open_pr.build_body(self._item(), status)
+
+            self.assertNotIn("KunpengTest", body)
+            self.assertNotIn("4.7", body)
+            self.assertIn("本次", body)
+
     def test_body_lists_all_actual_changed_files(self) -> None:
         from scripts.harness import upgrade_open_pr
 
