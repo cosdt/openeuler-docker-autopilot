@@ -163,7 +163,8 @@ class TestBuildBody:
 
     def test_body_contains_fail_type(self):
         result = build(2534, '【自动升级】etcd容器镜像升级至3.6.11版本.')
-        assert '构建失败（`build-error`）' in result['body']
+        assert '构建失败' in result['body']
+        assert 'build-error' not in result['body']
 
     def test_body_fallback_when_no_ci_data(self, monkeypatch):
         monkeypatch.setattr('scripts.lib.fix_pr_body.ci_data.read_file', lambda _: '')

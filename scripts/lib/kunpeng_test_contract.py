@@ -386,7 +386,7 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
                 "kunpeng.set_e",
                 "set -e / set -o errexit is forbidden: it aborts on the first "
                 "failed assertion and distorts PASS/FAIL output and the exit "
-                "code (KunpengTest 4.7)",
+                "code",
             )
         )
 
@@ -405,7 +405,7 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
                 _finding(
                     "kunpeng.test_func_name",
                     f"function {name}() starts with 'test' but the CI only "
-                    "recognises test[A-Za-z0-9_]+ names (KunpengTest 4.7)",
+                    "recognises test[A-Za-z0-9_]+ names",
                 )
             )
     if not case_names:
@@ -516,7 +516,7 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
             _finding(
                 "kunpeng.mktemp_without_trap",
                 "mktemp is used without a trap cleanup: clean up temporary "
-                "files on exit (KunpengTest 4.2)",
+                "files on exit",
             )
         )
 

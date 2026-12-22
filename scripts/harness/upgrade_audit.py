@@ -965,10 +965,9 @@ def build_fix_pr_body(
         )
     for finding in findings:
         severity = str(finding["severity"])
-        code = str(finding["code"])
         conclusion_rows.append(
             (
-                f"{severity_labels.get(severity, severity)}（`{code}`）",
+                severity_labels.get(severity, severity),
                 str(finding["message"]),
             )
         )
@@ -1000,7 +999,7 @@ def build_fix_pr_body(
         "",
         render_section("概览", ("项目", "内容"), overview_rows),
         "",
-        render_section("审计结论", ("级别/规则", "说明"), conclusion_rows),
+        render_section("审计结论", ("级别", "说明"), conclusion_rows),
         "",
         render_section("变更", change_headers, change_rows),
     ]

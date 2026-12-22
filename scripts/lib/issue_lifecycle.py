@@ -395,7 +395,7 @@ def _render_prepare_failure_summary(evidence_dir: Path) -> str:
     failed_stage = _brief(failure.get("stage"), limit=80)
     blockers = (
         f"- 失败角色：{_label(_ROLE_LABELS, _brief(failure.get('role'), limit=80))}。",
-        f"- 失败阶段：{_FAILURE_STAGE_LABELS.get(failed_stage, failed_stage)}（`{failed_stage}`）。",
+        f"- 失败阶段：{_FAILURE_STAGE_LABELS.get(failed_stage, failed_stage)}。",
         f"- 错误信息：{_brief(failure.get('error'))}",
     )
     return "\n".join(
@@ -528,8 +528,7 @@ def render_needs_human_summary(evidence_dir: Path) -> str:
             for finding in findings[:3]:
                 if isinstance(finding, Mapping):
                     blockers.append(
-                        f"- **门禁校验 `{_brief(finding.get('code'), limit=100)}`**："
-                        f"{_brief(finding.get('message'))}"
+                        f"- **门禁校验**：{_brief(finding.get('message'))}"
                     )
 
     return "\n".join(
@@ -1104,11 +1103,7 @@ def _render_body(report: FailureIssueReport, idempotency_key: str) -> str:
     if task.architectures:
         task_lines.append(f"- 目标架构：{architectures}")
     stage_raw = str(report.failure_stage)
-    stage_text = (
-        f"{_FAILURE_STAGE_LABELS[stage_raw]}（`{stage_raw}`）"
-        if stage_raw in _FAILURE_STAGE_LABELS
-        else f"`{stage_raw}`"
-    )
+    stage_text = _FAILURE_STAGE_LABELS.get(stage_raw, stage_raw)
     return "\n".join(
         (
             _marker(idempotency_key),

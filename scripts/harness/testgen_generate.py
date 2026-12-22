@@ -57,14 +57,11 @@ DEFAULT_AGENT_TIMEOUT = 3600
 REQUIRED_AGENT_KEYS = ("success", "files_created", "test_script_path", "summary")
 
 _PR_BODY_TEMPLATE = """\
-本 PR 为 **{app}** 新增功能测试脚本，便于 KunpengTest CI 在最新镜像上执行功能验证。
+本 PR 为 **{app}** 新增功能测试脚本，便于目标仓库 CI 在最新镜像上执行功能验证。
 
 - 测试入口：`{test_path}`（应用级脚本，通过 `EXPECTED_VERSION` 注入版本）
 - 上游仓库：{repo_url}
-- 脚本规范：[KunpengTest README](https://github.com/opensourceways/upstream-dashboard/blob/KunpengTest/README.md)
-- 已通过的静态检查：语法检查、未使用 `set -e`、`test[A-Za-z0-9_]+` 用例命名、\
-PASS/FAIL 输出约定、`EXPECTED_VERSION` 校验、不执行 Docker 操作、\
-使用 mktemp + trap 清理
+- 已通过静态检查：脚本语法、版本校验、输出约定与临时文件清理
 {fallback_note}"""
 
 _FALLBACK_NOTE = """\
@@ -374,7 +371,7 @@ def deliver(
             description,
             prompt_context=(
                 f"功能测试脚本补齐需求：应用 `{app}`，目录 `{test_rel}`；"
-                "参考 KunpengTest 规范与目标仓库测试约定；"
+                "参考目标仓库测试规范与测试约定；"
                 "由测试脚本生成与静态校验流程处理。"
             ),
         )

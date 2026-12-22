@@ -370,6 +370,7 @@ class RunGenerateTest(unittest.TestCase):
         self.assertEqual(pr["base"], "master")
         self.assertNotIn("降级脚本", pr["body"])
         self.assertNotIn("Fallback", pr["body"])
+        self.assertNotIn("KunpengTest", pr["body"])
         self.assertIn("功能测试脚本补齐需求", pr["body"])
         # 目标仓 CI 直接拉最新镜像跑测试，Dockerfile 不再被改动。
         dockerfile = (

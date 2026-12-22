@@ -141,7 +141,8 @@ def test_terminal_failure_creates_structured_needs_human_review_issue():
     assert "kvrocks" in body
     assert "`2.16.0`" in body
     assert _task().to_json() not in body
-    assert "dual-arch-test" in body
+    assert "双架构测试" in body
+    assert "dual-arch-test" not in body
     assert "x86_64：通过" in body
     assert "aarch64：失败：version assertion" in body
     assert "round 3: version assertion still fails" in body
@@ -785,7 +786,8 @@ def test_prepare_failure_comment_summarizes_completed_agents_and_blocker(tmp_pat
     assert "#### 阻塞原因" in summary
     assert "测试用例复核" in summary
     assert "testcase_qa" not in summary
-    assert "agent" in summary
+    assert "AI 生成" in summary
+    assert "agent" not in summary
     assert "required JSON contract: issues, summary" in summary
 
     client = TriggerIssueClient(

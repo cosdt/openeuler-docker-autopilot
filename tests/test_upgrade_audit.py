@@ -496,7 +496,8 @@ class FixValidationTest(unittest.TestCase):
         self.assertIn("流水线运行记录", body)
         self.assertIn("## 概览", body)
         self.assertIn("| 场景 | ② 应用审计修复 |", body)
-        self.assertIn("| 级别/规则 | 说明 |", body)
+        self.assertIn("| 级别 | 说明 |", body)
+        self.assertNotIn("`tag.mismatch`", body)
         change_section = body.split("## 变更", 1)[1].split("## 测试脚本依据", 1)[0]
         self.assertEqual(change_section.count("| `Others/slurm/"), 5)
         self.assertIn(

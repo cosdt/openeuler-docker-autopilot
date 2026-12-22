@@ -87,11 +87,7 @@ def build(
         if actual_files
         else (fix_files or '（详见本次提交的 diff）')
     )
-    fail_type_text = (
-        f"{fail_type_labels[fail_type]}（`{fail_type}`）"
-        if fail_type in fail_type_labels
-        else f"`{fail_type or '未知'}`"
-    )
+    fail_type_text = fail_type_labels.get(fail_type, "未知")
     body  = f"""## 修复 PR #{pr_num}
 
 **根因**：
