@@ -589,7 +589,10 @@ def main() -> int:
     parser.add_argument("--base-branch", default=DEFAULT_TARGET_BRANCH)
     parser.add_argument("--test-status", default="existing")
     parser.add_argument("--issue-number", type=int, default=0)
+    parser.add_argument("--github-output", default="")
     args = parser.parse_args()
+    if args.github_output:
+        os.environ["GITHUB_OUTPUT"] = args.github_output
     run(
         task_spec_path=args.task_spec,
         repo_dir=Path(args.repo),
