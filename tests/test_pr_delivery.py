@@ -348,10 +348,10 @@ def test_pr_content_contains_candidate_and_dual_architecture_evidence(tmp_path):
         "`Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile` |"
     ) in content.body
     assert (
-        "| x86_64 | linux/amd64 | openeulertest/2.16.0-oe2403sp4 | 12s |"
+        "| x86_64 | linux/amd64 | openeulertest/kvrocks:2.16.0-oe2403sp4-x86_64 | 12s |"
     ) in content.body
     assert (
-        "| aarch64 | linux/arm64 | openeulertest/2.16.0-oe2403sp4 | 12s |"
+        "| aarch64 | linux/arm64 | openeulertest/kvrocks:2.16.0-oe2403sp4-aarch64 | 12s |"
     ) in content.body
     assert "原生构建、功能测试" in content.body
     assert "native_build" not in content.body
@@ -430,7 +430,7 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     assert "aarch64" not in content.body
     assert "系统版本校验" in content.body
     assert "os_identity" not in content.body
-    assert "| x86_64 | linux/amd64 | openeulertest/8.2.1-oe2603lts | 12s |" in content.body
+    assert "| x86_64 | linux/amd64 | openeulertest/redis:8.2.1-oe2603lts-x86_64 | 12s |" in content.body
     assert "## 结论" not in content.body
     assert "已验证运行" not in content.body
     assert "候选包 SHA256" not in content.body

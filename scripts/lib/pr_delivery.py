@@ -622,7 +622,10 @@ def compose_pull_request(
     )
     changes = tuple(changed_files) if changed_files is not None else _patch_changes(bundle)
     rows: list[tuple[str, str, str, str, str]] = []
-    image_tag = f"openeulertest/{task.version}-{_os_tag(task.os_version)}"
+    image_tag = (
+        f"openeulertest/{task.image_name or task.app}:"
+        f"{task.version}-{_os_tag(task.os_version)}"
+    )
     for architecture in architectures:
         report = _load_json(
             bundle.root / "reports" / f"{architecture}.json",
@@ -643,7 +646,7 @@ def compose_pull_request(
             (
                 architecture,
                 str(report.get("platform", "")),
-                image_tag,
+                f"{image_tag}-{architecture}",
                 f"{report.get('duration_seconds', '')}s",
                 _check_labels(checks),
             )
