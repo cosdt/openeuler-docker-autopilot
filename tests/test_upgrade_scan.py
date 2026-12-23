@@ -908,12 +908,39 @@ class NewImageTest(unittest.TestCase):
 
         self.assertEqual(result["new_images"], [])
 
-    def test_create_target_is_skipped_when_a_delivery_pr_is_open(self) -> None:
+    def test_create_target_is_skipped_when_same_app_other_version_pr_is_open(self) -> None:
+        seen: list[tuple[str, str]] = []
+
+        def new_image_pr_exists(repo: str, app: str, token: str) -> dict | None:
+            seen.append((repo, app))
+            # 7.3 的 open PR 也应阻止 7.4 再次触发新建。
+            return {"number": 7373} if app == "grpc-java" else None
+
+        result = upgrade_scan.find_updates(
+            repo_dir=self.repo,
+            app_filter="grpc-java",
+            forced_version="1.85.4",
+            forced_os="24.03-lts-sp4",
+            apps=self.apps,
+            new_image_pr_exists=new_image_pr_exists,
+            target_repo="openeuler/openeuler-docker-images",
+            token="token",
+        )
+
+        self.assertEqual(result["new_images"], [])
+        self.assertEqual(
+            seen, [("openeuler/openeuler-docker-images", "grpc-java")]
+        )
+        self.assertIn("已有 open PR", result["skipped"][0]["reason"])
+        self.assertIn("应用 grpc-java 在途", result["skipped"][0]["reason"])
+
+    def test_create_target_is_skipped_when_pr_exists_callback_matches_app_prefix(self) -> None:
         seen: list[str] = []
 
         def pr_exists(repo: str, branch: str, token: str) -> dict | None:
             seen.append(branch)
-            return {"number": 1} if branch.endswith("/1.85.4-oe2403sp4") else None
+            # 不同版本/OS 的 PR 只要落在该应用的 new-image 前缀下就算在途。
+            return {"number": 1} if branch.startswith("auto/new-image/grpc-java/") else None
 
         result = upgrade_scan.find_updates(
             repo_dir=self.repo,
@@ -927,9 +954,7 @@ class NewImageTest(unittest.TestCase):
         )
 
         self.assertEqual(result["new_images"], [])
-        self.assertEqual(
-            seen, ["auto/new-image/grpc-java/1.85.4-oe2403sp4"]
-        )
+        self.assertEqual(seen, ["auto/new-image/grpc-java/"])
         self.assertIn("已有 open PR", result["skipped"][0]["reason"])
 
     def test_create_target_is_dispatched_when_no_delivery_pr_exists(self) -> None:
@@ -939,7 +964,7 @@ class NewImageTest(unittest.TestCase):
             forced_version="1.85.4",
             forced_os="24.03-lts-sp4",
             apps=self.apps,
-            pr_exists=lambda repo, branch, token: None,
+            new_image_pr_exists=lambda repo, app, token: None,
             target_repo="openeuler/openeuler-docker-images",
             token="token",
         )

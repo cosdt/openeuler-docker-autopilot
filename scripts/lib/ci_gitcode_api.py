@@ -104,21 +104,74 @@ def find_open_ci_successful_fix_pr(repo: str, pr_number: int, token: str) -> Opt
     return None
 
 
-def find_any_pr_by_head_branch(repo: str, head_branch: str, token: str,
-                               open_only: bool = False) -> Optional[Dict]:
+def _iter_pulls(repo: str, state: str, token: str):
+    """Yield every PR in one state, following GitCode's page-based list API."""
     owner, name, _ = parse_repo(repo)
     url = f"{GITCODE_BASE}/api/v5/repos/{owner}/{name}/pulls"
+    per_page = 100
+    max_pages = 50
+    for page in range(1, max_pages + 1):
+        try:
+            resp = requests.get(
+                url,
+                params={
+                    'state': state,
+                    'per_page': per_page,
+                    'page': page,
+                    'access_token': token,
+                },
+                timeout=30,
+            )
+        except Exception:
+            return
+        if not resp.ok:
+            return
+        try:
+            pulls = resp.json()
+        except Exception:
+            return
+        if not isinstance(pulls, list) or not pulls:
+            return
+        for pr in pulls:
+            if isinstance(pr, dict):
+                yield pr
+        if len(pulls) < per_page:
+            return
+
+
+def find_any_pr_by_head_branch(repo: str, head_branch: str, token: str,
+                               open_only: bool = False) -> Optional[Dict]:
     branch_name = head_branch.split(':')[-1]
+    prefix_match = branch_name.endswith('/')
     states = ('open',) if open_only else ('open', 'closed', 'merged')
     for state in states:
-        params = {'state': state, 'per_page': 50, 'access_token': token}
-        resp = requests.get(url, params=params, timeout=30)
-        if not resp.ok:
-            continue
-        for pr in resp.json() or []:
-            ref = pr.get('head', {}).get('ref', '')
-            if ref == head_branch or ref == branch_name or ref.split(':')[-1] == branch_name:
+        for pr in _iter_pulls(repo, state, token):
+            ref = str((pr.get('head') or {}).get('ref') or '')
+            normalized = ref.split(':')[-1]
+            if prefix_match:
+                if normalized.startswith(branch_name):
+                    return pr
+            elif (
+                ref == head_branch
+                or ref == branch_name
+                or normalized == branch_name
+            ):
                 return pr
+    return None
+
+
+def find_open_pr_by_branch_prefix(repo: str, branch_prefix: str,
+                                  token: str) -> Optional[Dict]:
+    """Find an open PR whose head branch starts with ``branch_prefix``."""
+    prefix = branch_prefix.split(':')[-1].strip()
+    if not prefix:
+        return None
+    if not prefix.endswith('/'):
+        prefix += '/'
+    for pr in _iter_pulls(repo, 'open', token):
+        ref = str((pr.get('head') or {}).get('ref') or '')
+        if ref.split(':')[-1].startswith(prefix):
+            return pr
     return None
 
 

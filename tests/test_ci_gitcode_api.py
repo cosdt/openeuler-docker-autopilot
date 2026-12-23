@@ -19,6 +19,8 @@ from scripts.lib.ci_gitcode_api import (
     _fetch_external_ci_log,
     _log_viewer_api_url,
     find_open_ci_successful_fix_pr,
+    find_any_pr_by_head_branch,
+    find_open_pr_by_branch_prefix,
     create_pull_request,
 )
 
@@ -392,6 +394,79 @@ class TestFindOpenCiSuccessfulFixPr:
         with patch('scripts.lib.ci_gitcode_api.requests.get', side_effect=Exception('timeout')):
             result = find_open_ci_successful_fix_pr(FREPO, 2534, FTOKEN)
         assert result is None
+
+
+class TestFindOpenPrByBranchPrefix:
+    @staticmethod
+    def _pr(number, ref):
+        return {'number': number, 'head': {'ref': ref}, 'state': 'open'}
+
+    def test_matches_any_version_under_app_prefix(self):
+        prs = [
+            self._pr(1, 'auto/version-update/linux/7.4-oe2403sp4'),
+            self._pr(7373, 'auto/new-image/linux/7.3-oe2403sp4-e2e-1-a1'),
+        ]
+        with patch('scripts.lib.ci_gitcode_api.requests.get',
+                   return_value=_mock_prs_response(prs)):
+            got = find_open_pr_by_branch_prefix(
+                FREPO, 'auto/new-image/linux/', FTOKEN
+            )
+        assert got["number"] == 7373
+
+    def test_requires_path_boundary_after_prefix(self):
+        prs = [self._pr(9, 'auto/new-image/linux2/7.4-oe2403sp4-e2e-1-a1')]
+        with patch('scripts.lib.ci_gitcode_api.requests.get',
+                   return_value=_mock_prs_response(prs)):
+            got = find_open_pr_by_branch_prefix(
+                FREPO, 'auto/new-image/linux', FTOKEN
+            )
+        assert got is None
+
+    def test_handles_fork_namespaced_head_ref(self):
+        prs = [self._pr(8, 'bot:auto/new-image/linux/7.3-oe2403sp4-e2e-1-a1')]
+        with patch('scripts.lib.ci_gitcode_api.requests.get',
+                   return_value=_mock_prs_response(prs)):
+            got = find_open_pr_by_branch_prefix(
+                FREPO, 'auto/new-image/linux/', FTOKEN
+            )
+        assert got["number"] == 8
+
+    def test_paginates_past_first_page(self):
+        first_page = [
+            self._pr(i, f'auto/new-image/other{i}/1.0-oe2403sp4-e2e-{i}-a1')
+            for i in range(100)
+        ]
+        second_page = [self._pr(500, 'auto/new-image/linux/7.3-oe2403sp4-e2e-1-a1')]
+        responses = [
+            _mock_prs_response(first_page),
+            _mock_prs_response(second_page),
+        ]
+        with patch('scripts.lib.ci_gitcode_api.requests.get',
+                   side_effect=responses) as get:
+            got = find_open_pr_by_branch_prefix(
+                FREPO, 'auto/new-image/linux/', FTOKEN
+            )
+        assert got["number"] == 500
+        assert get.call_count == 2
+        assert get.call_args_list[1].kwargs['params']['page'] == 2
+
+    def test_find_any_pr_by_head_branch_paginates(self):
+        first_page = [
+            self._pr(i, f'auto/version-update/other{i}/1.0-oe2403sp4')
+            for i in range(100)
+        ]
+        second_page = [self._pr(600, 'auto/version-update/linux/7.4-oe2403sp4')]
+        responses = [
+            _mock_prs_response(first_page),
+            _mock_prs_response(second_page),
+        ]
+        with patch('scripts.lib.ci_gitcode_api.requests.get',
+                   side_effect=responses):
+            got = find_any_pr_by_head_branch(
+                FREPO, 'auto/version-update/linux/7.4-oe2403sp4', FTOKEN,
+                open_only=True,
+            )
+        assert got["number"] == 600
 
 
 # ── get_latest_failed_run ─────────────────────────────────────────────────────

@@ -498,7 +498,7 @@ create_new_images.yml  (operation = scenario_one)
 - 缺 `version` / `source_url` → 跳过并记录原因；`version` 为 `Undefined` / `latest` 等占位值、或纯数字版本低于仓库现有版本 → 跳过，避免降级 PR；
 - 清单里的软件在 docker 目标仓没有镜像目录（包括配置了缺失的 `docker` 目录、只有 `conda` 目标且按清单名/别名/conda 包名在 docker 仓查不到同名镜像）→ 统一进入新建矩阵触发场景一创建镜像；只有 conda 目标的条目会按清单名生成新镜像目录（领域先由 AI 分类、成功后补写清单 `docker` 目标）；目标分支已有同名升级分支的 open PR → 跳过；
 - Issue / 手动指定的软件**不在清单里**且 docker 仓没有目录 → 同样由 AI 分类业务领域（缺凭证/失败回退 `Others`），调用场景一的 `create_new_images.yml`（`scenario_one`）新建镜像；等待本次派发的场景一运行成功（生成 PR）后，才由 [`upgrade_new_image.py`](scripts/harness/upgrade_new_image.py) 把 `{name, docker: {app, domain}}`（找到同名 conda 包时附带 `conda`，有上游地址时附带 `source_url`）写入本仓 `config/upgrade-apps.yml` 并直推 `main`；场景一失败或等待超时则整轮失败，清单不落盘；
-- 清单项带 `create: {app, domain}`（两库都没有、需先用场景一新建镜像，也用于 conda 渠道缺产物时的回退）时产出新建矩阵；该 `{app, version, os_version}` 的交付分支 `auto/new-image/<app>/<version>-<os>` 已有 open PR 时跳过，避免镜像 PR 在途期间每轮重复派发场景一。conda 渠道缺产物（anaconda.org 无目标架构产物）时，回退逻辑在本仓清单补 `create` 后**直接推到 `main`**，不再开 PR；推送前必须先重放到最新 `main`，被拒就重放重试，最后以 `ls-remote` 确认 base 已包含该提交，确认不了就判本轮失败；
+- 清单项带 `create: {app, domain}`（两库都没有、需先用场景一新建镜像，也用于 conda 渠道缺产物时的回退）时产出新建矩阵；目标仓已有该应用任意版本的 open PR（按 `auto/new-image/<app>/` 分支前缀匹配，覆盖回放分支与 `-e2e-<run>-a<attempt>` 交付分支，分页查询全部 open PR）时跳过，避免同一应用在途期间重复派发场景一。conda 渠道缺产物（anaconda.org 无目标架构产物）时，回退逻辑在本仓清单补 `create` 后**直接推到 `main`**，不再开 PR；推送前必须先重放到最新 `main`，被拒就重放重试，最后以 `ls-remote` 确认 base 已包含该提交，确认不了就判本轮失败；
 - 目标版本目录已存在 → **不跳过**，产出 `audits` 条目交给 AI 审计；否则产出 `{app, domain, version, os_version, source_url, evidence}` 升级矩阵，`os_version` 优先用 Issue / 手动指定的目标版本，缺省时沿用该应用最新的 os 目录；Issue 驱动时 `evidence.source` 为 `gitcode-issue`，手动路径为 `manual`。
 
 ### 4.2 单应用升级链路

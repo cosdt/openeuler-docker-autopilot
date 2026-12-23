@@ -651,6 +651,11 @@ def _issue_evidence_for(
     return None
 
 
+def _new_image_branch_prefix(app: str) -> str:
+    """场景一所有交付分支的公共前缀（含回放分支与 e2e 分支）。"""
+    return f"auto/new-image/{str(app or '').strip().lower()}/"
+
+
 def _new_image_branch(app: str, version: str, os_version: str) -> str:
     """场景一交付分支；与 :class:`TaskSpec` 的 new-image 命名保持一致。"""
     return f"auto/new-image/{app}/{version}-{_os_tag(os_version)}"
@@ -668,6 +673,7 @@ def find_updates(
     apps: list[dict] | None = None,
     apps_file: str | Path | None = None,
     pr_exists: Callable[[str, str, str], dict | None] | None = None,
+    new_image_pr_exists: Callable[[str, str, str], dict | None] | None = None,
     target_repo: str = DEFAULT_TARGET_REPO,
     token: str = "",
     conda_repo: Path | None = None,
@@ -1006,19 +1012,35 @@ def find_updates(
                 }
             )
             continue
-        # 镜像 PR 从交付到合入要经过目标仓 CI，期间目录还不存在；同一
-        # <app, version, os> 的交付分支已有 open PR 时不再重复触发场景一。
-        branch = _new_image_branch(target["app"], version, os_version)
-        if pr_exists is not None and token:
-            if pr_exists(target_repo, branch, token):
-                skipped.append(
-                    {
-                        "app": entry["name"],
-                        "target": "new-image",
-                        "reason": f"已有 open PR（{branch}）",
-                    }
-                )
-                continue
+        # 场景一 PR 的交付分支带 run id / e2e 后缀，且同应用的其它版本或
+        # OS 也在途时同样不应再触发新建；按 auto/new-image/<app>/ 前缀
+        # 查询任意 open PR。
+        app_name = str(target["app"]).strip().lower()
+        existing_pr = None
+        if new_image_pr_exists is not None and token:
+            existing_pr = new_image_pr_exists(target_repo, app_name, token)
+        elif pr_exists is not None and token:
+            existing_pr = pr_exists(
+                target_repo, _new_image_branch_prefix(app_name), token
+            )
+        if existing_pr:
+            pr_number = (
+                existing_pr.get("number")
+                if isinstance(existing_pr, dict)
+                else None
+            )
+            label = f"#{pr_number} " if pr_number else ""
+            skipped.append(
+                {
+                    "app": entry["name"],
+                    "target": "new-image",
+                    "reason": (
+                        f"已有 open PR（{label}应用 {app_name} 在途，"
+                        "跳过同应用其它版本的新建）"
+                    ),
+                }
+            )
+            continue
         entry_source = source_url or str(entry.get("source_url") or "").strip()
         if not entry_source:
             skipped.append(
@@ -1130,7 +1152,10 @@ def main() -> int:
     if conda_repo is not None and not conda_repo.is_dir():
         raise SystemExit(f"conda repo clone not found: {conda_repo}")
 
-    from scripts.lib.ci_gitcode_api import find_any_pr_by_head_branch
+    from scripts.lib.ci_gitcode_api import (
+        find_any_pr_by_head_branch,
+        find_open_pr_by_branch_prefix,
+    )
 
     issue_evidence = None
     if args.evidence.strip():
@@ -1176,6 +1201,11 @@ def main() -> int:
         audit_limit=args.audit_limit,
         apps_file=args.apps_file or None,
         pr_exists=find_any_pr_by_head_branch,
+        new_image_pr_exists=lambda repo, app, token: (
+            find_open_pr_by_branch_prefix(
+                repo, _new_image_branch_prefix(app), token
+            )
+        ),
         target_repo=os.environ.get("TARGET_REPO", DEFAULT_TARGET_REPO),
         token=os.environ.get("GITCODE_TOKEN", "").strip(),
         conda_repo=conda_repo,
