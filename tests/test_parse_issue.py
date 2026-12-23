@@ -738,3 +738,60 @@ def test_parse_upgrade_issue_rejects_a_non_matching_title():
             "【自动升级需求】add grpc 1.85.4 docker image on openEuler 24.03-lts",
             "",
         )
+
+
+def test_parse_new_image_issue_with_body_open_euler_versions():
+    title = "【新增镜像需求】add cpython on openEuler"
+    body = (
+        "| 字段 | 值 |\n"
+        "| :--- | :--- |\n"
+        "| **软件名** | cpython |\n"
+        "| **源码仓库** | https://github.com/python/cpython |\n"
+        "| **软件版本** | 3.15.3 |\n"
+        "|**openEuler 版本**|24.03-LTS-SP4、24.03-LTS-SP3、22.03-LTS-SP4|\n"
+    )
+
+    fields = parse_issue_request(title, body)
+
+    assert fields["package_name"] == "cpython"
+    assert fields["app_version"] == "3.15.3"
+    assert fields["domain"] == "Others"
+    assert fields["os_version"] == "24.03-LTS-SP4"
+    assert fields["os_versions"] == [
+        "24.03-LTS-SP4",
+        "24.03-LTS-SP3",
+        "22.03-LTS-SP4",
+    ]
+
+
+def test_parse_upgrade_issue_reads_open_euler_versions_from_body():
+    body = (
+        FLAT_EVIDENCE
+        + "openEuler 版本: 24.03-LTS-SP4、24.03-LTS-SP3、22.03-LTS-SP4\n"
+    )
+    fields = parse_upgrade_issue_request(
+        "【自动升级需求】upgrade grpc to 1.85.4 on openEuler",
+        body,
+    )
+
+    assert fields["os_version"] == "24.03-LTS-SP4"
+    assert fields["os_versions"] == [
+        "24.03-LTS-SP4",
+        "24.03-LTS-SP3",
+        "22.03-LTS-SP4",
+    ]
+
+
+def test_parse_upgrade_issue_can_read_version_and_os_from_body_only():
+    body = (
+        FLAT_EVIDENCE
+        + "openEuler 版本: 24.03-LTS-SP4、22.03-LTS-SP4\n"
+    )
+    fields = parse_upgrade_issue_request(
+        "【自动升级需求】upgrade grpc on openEuler",
+        body,
+    )
+
+    assert fields["version"] == "1.85.4"
+    assert fields["os_version"] == "24.03-LTS-SP4"
+    assert fields["os_versions"] == ["24.03-LTS-SP4", "22.03-LTS-SP4"]

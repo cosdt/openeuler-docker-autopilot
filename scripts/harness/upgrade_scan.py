@@ -672,6 +672,7 @@ def find_updates(
     token: str = "",
     conda_repo: Path | None = None,
     forced_os: str = "",
+    os_versions: list[str] | None = None,
     issue_evidence: dict | None = None,
 ) -> dict:
     app_filter = app_filter.strip()
@@ -916,6 +917,11 @@ def find_updates(
                     if entry.get("build_notes")
                     else {}
                 ),
+                **(
+                    {"os_versions": list(os_versions)}
+                    if os_versions
+                    else {}
+                ),
                 **_timeout_fields(app),
             }
         )
@@ -1094,6 +1100,11 @@ def main() -> int:
             "留空则用该包最新的已有版本段"
         ),
     )
+    parser.add_argument(
+        "--os-versions",
+        default=os.environ.get("UPGRADE_OS_VERSIONS", ""),
+        help="Issue 正文给出的 openEuler 版本列表（JSON 数组或逗号/顿号分隔）",
+    )
     parser.add_argument("--limit", type=int, default=0, help="最多产出几个升级（0=不限）")
     parser.add_argument(
         "--audit-limit",
@@ -1130,6 +1141,31 @@ def main() -> int:
         if not isinstance(issue_evidence, dict):
             raise SystemExit("--evidence must be a JSON object")
 
+    os_versions: list[str] | None = None
+    if args.os_versions.strip():
+        raw_versions = args.os_versions.strip()
+        if raw_versions.startswith("["):
+            try:
+                parsed_versions = json.loads(raw_versions)
+            except json.JSONDecodeError as error:
+                raise SystemExit(f"--os-versions is not valid JSON: {error}") from error
+            if not isinstance(parsed_versions, list):
+                raise SystemExit("--os-versions JSON must be an array")
+            values = [str(item).strip() for item in parsed_versions]
+        else:
+            values = [
+                part.strip()
+                for part in re.split(r"[,，、;；\s]+", raw_versions)
+                if part.strip()
+            ]
+        os_versions = []
+        seen_versions: set[str] = set()
+        for value in values:
+            key = value.casefold()
+            if key not in seen_versions:
+                seen_versions.add(key)
+                os_versions.append(value)
+
     result = find_updates(
         repo_dir=repo_dir,
         app_filter=args.app,
@@ -1144,6 +1180,7 @@ def main() -> int:
         token=os.environ.get("GITCODE_TOKEN", "").strip(),
         conda_repo=conda_repo,
         forced_os=args.os_version,
+        os_versions=os_versions,
         issue_evidence=issue_evidence,
     )
     log_stage(

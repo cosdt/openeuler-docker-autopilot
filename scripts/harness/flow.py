@@ -727,6 +727,7 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
                 os_version=fields["os_version"],
                 source_url=fields["source_url"],
                 evidence=upstream_evidence.from_issue_payload(fields["evidence"]),
+                os_versions=tuple(fields.get("os_versions") or ()),
             )
         number = int(issue.get("number", issue.get("iid", 0)))
         return scenario, parse_upgrade_issue(number, title, body, mode="plan")

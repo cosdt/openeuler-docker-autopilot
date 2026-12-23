@@ -55,6 +55,10 @@ on:
         description: '目标 openEuler 版本（Issue 触发时用于 conda 登记；留空则用各包最新段）'
         required: false
         type: string
+      os_versions:
+        description: 'Issue 正文给出的 openEuler 版本列表（JSON 数组；留空回退 supported-os.yml）'
+        required: false
+        type: string
       apps_file:
         description: '本轮使用的软件清单路径（留空 = config/upgrade-apps.yml）'
         required: false
@@ -169,6 +173,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           SOURCE_URL: ${{ inputs.source_url }}
           OS_VERSION: ${{ inputs.os_version }}
+          OS_VERSIONS: ${{ inputs.os_versions }}
           EVIDENCE: ${{ inputs.evidence }}
           APPS_FILE: ${{ inputs.apps_file }}
           LIMIT: ${{ inputs.limit || '0' }}
@@ -191,6 +196,9 @@ jobs:
           fi
           if [ -n "$OS_VERSION" ]; then
             ARGS+=(--os-version "$OS_VERSION")
+          fi
+          if [ -n "$OS_VERSIONS" ]; then
+            ARGS+=(--os-versions "$OS_VERSIONS")
           fi
           if [ -n "$EVIDENCE" ]; then
             ARGS+=(--evidence "$EVIDENCE")

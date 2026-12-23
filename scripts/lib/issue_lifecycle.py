@@ -52,6 +52,7 @@ class UpgradeRequest:
     os_version: str
     source_url: str
     evidence: Mapping[str, Any] | None = None
+    os_versions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -577,6 +578,12 @@ def upgrade_workflow_inputs(
     if request.evidence:
         inputs["evidence"] = json.dumps(
             request.evidence,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    if request.os_versions:
+        inputs["os_versions"] = json.dumps(
+            list(request.os_versions),
             ensure_ascii=False,
             separators=(",", ":"),
         )

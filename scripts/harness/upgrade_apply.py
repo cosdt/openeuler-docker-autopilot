@@ -909,6 +909,8 @@ def run(
     payload = json.loads(task.to_json())
     payload["evidence"] = item.get("evidence") or {}
     payload["install_mode"] = install_mode
+    if item.get("os_versions"):
+        payload["os_versions"] = list(item["os_versions"])
     task_spec_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     changed_files = _branch_changes(repo_dir, base_branch)

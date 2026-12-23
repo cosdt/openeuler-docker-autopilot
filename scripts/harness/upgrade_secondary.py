@@ -335,7 +335,24 @@ def run(
     results_dir = output_dir / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    secondary_os = other_supported_os(primary_os, supported_os_file)
+    configured_os = raw.get("os_versions")
+    if isinstance(configured_os, list) and configured_os:
+        normalized_os = [
+            version_upgrade.normalize_os_name(
+                repo_dir / domain / app, str(value)
+            )
+            for value in configured_os
+        ]
+        secondary_os = []
+        seen_os: set[str] = set()
+        for value in normalized_os:
+            key = value.casefold()
+            if key == primary_os.casefold() or key in seen_os:
+                continue
+            seen_os.add(key)
+            secondary_os.append(value)
+    else:
+        secondary_os = other_supported_os(primary_os, supported_os_file)
     summary_lines = [f"### {app} {version} openEuler 版本生成", ""]
     matrix: list[dict[str, str]] = []
     skipped: list[dict[str, str]] = []

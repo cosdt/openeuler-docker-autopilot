@@ -32,6 +32,7 @@ _FIELD_PATTERNS = {
     "os_version": (
         r"openEuler\s*版本\s*[（(]\s*openEuler Version\s*[）)]",
         r"openEuler Version",
+        r"openEuler\s*版本",
     ),
     "app_version": (
         r"应用版本\s*[（(]\s*App Version\s*[）)]",
@@ -71,28 +72,38 @@ _LABEL_LEGACY_RE = re.compile(
 
 _TITLE_RE = re.compile(
     r"^\s*【自动升级需求】\s*add\s+(?P<request>.+?)\s+docker\s+image\s+"
-    r"on\s+openEuler\s+(?P<os_version>\d{2}\.\d{2}"
-    r"(?:-lts)?(?:-sp\d+)?)\s*$",
+    r"on\s+openEuler"
+    r"(?:\s+(?P<os_version>\d{2}\.\d{2}"
+    r"(?:-lts)?(?:-sp\d+)?))?\s*$",
     re.IGNORECASE,
 )
 _NEW_IMAGE_ADD_TITLE_RE = re.compile(
-    r"^\s*【(?:新建|新增)镜像需求】\s*add\s+(?P<app>.+?)\s+to\s+(?P<version>\S+)\s+"
-    r"on\s+openEuler\s+(?P<os_version>\d{2}\.\d{2}"
-    r"(?:-lts)?(?:-sp\d+)?)\s*$",
+    r"^\s*【(?:新建|新增)镜像需求】\s*add\s+(?P<app>.+?)"
+    r"(?:\s+to\s+(?P<version>\S+))?"
+    r"\s+on\s+openEuler"
+    r"(?:\s+(?P<os_version>\d{2}\.\d{2}"
+    r"(?:-lts)?(?:-sp\d+)?))?\s*$",
     re.IGNORECASE,
 )
 # 新格式场景一正文沿用场景二的两列表格/平铺字段，但只取软件名、源码仓库、
-# 软件版本三个字段；其余上游证据字段即使出现也忽略。
+# 软件版本、openEuler 版本；其余上游证据字段即使出现也忽略。
 _NEW_IMAGE_TABLE_FIELDS = {
     "software.name": "package_name",
     "software.repo_url": "source_repo_url",
     "software.version": "app_version",
 }
+_OS_VERSION_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9.-])\d{2}\.\d{2}"
+    r"(?:-lts)?(?:-sp\d+)?(?![A-Za-z0-9.-])",
+    re.IGNORECASE,
+)
 _UPGRADE_TITLE_RE = re.compile(
     r"^\s*【自动升级需求】\s*upgrade\s+"
-    r"(?P<app>.+?)\s+to\s+(?P<version>\S+)\s+"
-    r"on\s+openEuler\s+(?P<os_version>\d{2}\.\d{2}"
-    r"(?:-lts)?(?:-sp\d+)?)\s*$",
+    r"(?P<app>.+?)"
+    r"(?:\s+to\s+(?P<version>\S+))?\s+"
+    r"on\s+openEuler"
+    r"(?:\s+(?P<os_version>\d{2}\.\d{2}"
+    r"(?:-lts)?(?:-sp\d+)?))?\s*$",
     re.IGNORECASE,
 )
 _FENCED_JSON_RE = re.compile(
@@ -350,13 +361,57 @@ def _latest_github_release_or_tag(source_url: str) -> tuple[str, str]:
     return version, pinned_url
 
 
+def _parse_os_versions(value: str) -> list[str]:
+    """从正文 ``openEuler 版本`` 字段提取一个或多个 OS 版本，保持顺序去重。"""
+
+    versions: list[str] = []
+    seen: set[str] = set()
+    for match in _OS_VERSION_TOKEN_RE.finditer(str(value or "")):
+        token = match.group(0).strip()
+        key = token.casefold()
+        if key not in seen:
+            seen.add(key)
+            versions.append(token)
+    return versions
+
+
+def _is_os_version_label(label: str) -> bool:
+    text = label.strip().strip("*").strip()
+    compact = re.sub(r"\s+", " ", text).casefold()
+    return bool(
+        re.fullmatch(
+            r"open\s*euler\s*版本(?:\s*[（(]\s*open\s*euler\s*version\s*[）)])?"
+            r"|open\s*euler\s*version",
+            compact,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _body_os_versions(body: str) -> list[str]:
+    values: list[str] = []
+    for label, raw_value in _evidence_pairs(body):
+        if _is_os_version_label(label):
+            values.extend(_parse_os_versions(raw_value))
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        key = value.casefold()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(value)
+    return deduped
+
+
 def _new_image_table_fields(body: str) -> dict[str, str]:
-    """Parse only software name/repo/version from the scenario-two table."""
+    """Parse software name/repo/version/openEuler versions from the table."""
 
     fields: dict[str, str] = {}
     for label, raw_value in _evidence_pairs(body):
         canonical = _flat_evidence_label(label)
         key = _NEW_IMAGE_TABLE_FIELDS.get(canonical or "")
+        if key is None and _is_os_version_label(label):
+            key = "os_version"
         if key is None:
             continue
         value = _flat_evidence_value(raw_value)
@@ -365,9 +420,34 @@ def _new_image_table_fields(body: str) -> dict[str, str]:
     return fields
 
 
+def _merge_os_versions(
+    title_os: str | None, body_versions: list[str], *, context: str
+) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+    candidates = ([title_os.strip()] if title_os else []) + list(body_versions)
+    for value in candidates:
+        key = value.casefold()
+        if key not in seen:
+            seen.add(key)
+            ordered.append(value)
+    if not ordered:
+        raise IssueParseError(
+            f"{context}: openEuler version is required in title or body"
+        )
+    return ordered
+
+
+def _parse_upgrade_os_versions(body: str) -> list[str]:
+    versions = _body_os_versions(body)
+    if versions:
+        return versions
+    return []
+
+
 def _parse_new_image_add_request(
     title: str, body: str
-) -> dict[str, str] | None:
+) -> dict[str, object] | None:
     match = _NEW_IMAGE_ADD_TITLE_RE.fullmatch(title)
     if match is None:
         return None
@@ -387,22 +467,37 @@ def _parse_new_image_add_request(
             "package in title and body must match "
             "(software.name must match the app in the title)"
         )
-    version = match.group("version").strip()
-    if _normalize_version(fields["app_version"]) != _normalize_version(version):
-        raise IssueParseError(
-            "software.version must match the version in the title"
-        )
+    title_version = match.group("version")
+    if title_version is not None:
+        version = title_version.strip()
+        if _normalize_version(fields["app_version"]) != _normalize_version(version):
+            raise IssueParseError(
+                "software.version must match the version in the title"
+            )
+    else:
+        version = fields["app_version"].strip().lstrip("vV")
+    if not _VERSION_RE.fullmatch(version):
+        raise IssueParseError(f"invalid version in title: {version!r}")
     if urlparse(fields["source_repo_url"]).scheme != "https":
         raise IssueParseError("software.repo_url must be an HTTPS URL")
+    body_versions = _parse_os_versions(fields.get("os_version", ""))
+    os_versions = _merge_os_versions(
+        match.group("os_version"),
+        body_versions,
+        context="new image issue",
+    )
     # 新格式只提供软件名/源码仓库/软件版本，不提供所属领域；默认放入 Others，
     # 后续如需自动分类可在任务创建阶段接入现有领域分类器。
-    return {
+    result: dict[str, object] = {
         "package_name": fields["package_name"].strip(),
         "source_repo_url": fields["source_repo_url"].strip(),
         "domain": "Others",
-        "os_version": match.group("os_version"),
+        "os_version": os_versions[0],
         "app_version": version,
     }
+    if len(os_versions) > 1 or body_versions:
+        result["os_versions"] = os_versions
+    return result
 
 
 def parse_issue_request(title: str, body: str) -> dict[str, str]:
@@ -441,13 +536,24 @@ def parse_issue_request(title: str, body: str) -> dict[str, str]:
             app_version, fields["source_repo_url"] = _latest_github_release_or_tag(
                 fields["source_repo_url"]
             )
-    return {
+    body_versions = _parse_os_versions(fields.get("os_version", ""))
+    if not body_versions:
+        body_versions = _body_os_versions(body)
+    os_versions = _merge_os_versions(
+        match.group("os_version"),
+        body_versions,
+        context="new image issue",
+    )
+    result: dict[str, object] = {
         "package_name": fields["package_name"],
         "source_repo_url": fields["source_repo_url"],
         "domain": fields["domain"],
-        "os_version": match.group("os_version"),
+        "os_version": os_versions[0],
         "app_version": app_version,
     }
+    if len(os_versions) > 1 or body_versions:
+        result["os_versions"] = os_versions
+    return result
 
 
 def _upgrade_payload(body: str) -> Mapping[str, object] | None:
@@ -686,26 +792,26 @@ def parse_upgrade_issue_request(title: str, body: str) -> dict[str, object]:
     """Parse one scenario-two Issue.
 
     Title format:
-        【自动升级需求】upgrade <app> to <version> on openEuler <os_version>
+        【自动升级需求】upgrade <app> to <version> on openEuler [<os_version>]
 
     正文用两列 Markdown 表格或平铺字段给出上游证据（``软件名`` / ``源码仓库`` /
     ``软件版本`` 必填，可选字段留空写 ``（空）``），JSON 证据块仍可识别；
-    ``software.name`` / ``software.version`` 必须与标题一致。
+    ``software.name`` / ``software.version`` 必须与标题一致，标题省略版本时
+    使用正文 ``软件版本``。openEuler 版本可写在标题或正文 ``openEuler 版本``
+    字段（支持列出多个版本）。
     """
 
     match = _UPGRADE_TITLE_RE.fullmatch(title)
     if match is None:
         raise IssueParseError(
             "title must match 【自动升级需求】upgrade <app> to <version> "
-            "on openEuler <version>"
+            "on openEuler [<version>]"
         )
     app = match.group("app").strip()
-    version = match.group("version").strip()
-    os_version = match.group("os_version").strip()
+    title_version = match.group("version")
+    title_os = match.group("os_version")
     if not _APP_NAME_RE.fullmatch(app):
         raise IssueParseError(f"invalid app name in title: {app!r}")
-    if not _VERSION_RE.fullmatch(version):
-        raise IssueParseError(f"invalid version in title: {version!r}")
 
     payload = _upgrade_payload(body)
     if payload is None:
@@ -719,20 +825,33 @@ def parse_upgrade_issue_request(title: str, body: str) -> dict[str, object]:
         raise IssueParseError(
             "software.name must match the app in the title"
         )
-    if _normalize_version(str(software["version"])) != _normalize_version(
-        version
-    ):
-        raise IssueParseError(
-            "software.version must match the version in the title"
-        )
-
-    return {
+    software_version = str(software["version"]).strip()
+    if title_version is not None:
+        version = title_version.strip()
+        if _normalize_version(software_version) != _normalize_version(version):
+            raise IssueParseError(
+                "software.version must match the version in the title"
+            )
+    else:
+        version = software_version
+    if not _VERSION_RE.fullmatch(version):
+        raise IssueParseError(f"invalid version in title: {version!r}")
+    body_versions = _parse_upgrade_os_versions(body)
+    os_versions = _merge_os_versions(
+        title_os,
+        body_versions,
+        context="upgrade issue",
+    )
+    result: dict[str, object] = {
         "app": app,
         "version": version,
-        "os_version": os_version,
+        "os_version": os_versions[0],
         "source_url": str(software["repo_url"]).strip(),
         "evidence": payload,
     }
+    if len(os_versions) > 1 or body_versions:
+        result["os_versions"] = os_versions
+    return result
 
 
 def main() -> None:

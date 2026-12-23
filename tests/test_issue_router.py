@@ -76,6 +76,9 @@ def _oe_body():
         (NEW_IMAGE_TITLE, SCENARIO_NEW_IMAGE),
         (NEW_IMAGE_ADD_TITLE, SCENARIO_NEW_IMAGE),
         (NEW_IMAGE_ALT_ADD_TITLE, SCENARIO_NEW_IMAGE),
+        ("【新增镜像需求】add cpython on openEuler", SCENARIO_NEW_IMAGE),
+        ("【自动升级需求】upgrade cpython to 3.15.3 on openEuler", SCENARIO_UPGRADE),
+        ("【自动升级需求】upgrade cpython on openEuler", SCENARIO_UPGRADE),
         (OE_UPGRADE_TITLE, SCENARIO_OE_UPGRADE),
     ],
 )

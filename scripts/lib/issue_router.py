@@ -36,18 +36,18 @@ _OE_UPGRADE_TITLE_RE = re.compile(
 )
 # app 可能是清单里的展示名（如 ``.NET Core`` / ``Spring Boot``），允许空格。
 _UPGRADE_TITLE_RE = re.compile(
-    r"^\s*【自动升级需求】\s*upgrade\s+.+?\s+to\s+\S+\s+"
-    r"on\s+openEuler\s+\S+\s*$",
+    r"^\s*【自动升级需求】\s*upgrade\s+.+?(?:\s+to\s+\S+)?\s+"
+    r"on\s+openEuler(?:\s+\S+)?\s*$",
     re.IGNORECASE,
 )
 _NEW_IMAGE_TITLE_RE = re.compile(
     r"^\s*【自动升级需求】\s*add\s+.+?\s+docker\s+image\s+"
-    r"on\s+openEuler\s+\S+\s*$",
+    r"on\s+openEuler(?:\s+\S+)?\s*$",
     re.IGNORECASE,
 )
 _NEW_IMAGE_ADD_TITLE_RE = re.compile(
-    r"^\s*【(?:新建|新增)镜像需求】\s*add\s+.+?\s+to\s+\S+\s+"
-    r"on\s+openEuler\s+\S+\s*$",
+    r"^\s*【(?:新建|新增)镜像需求】\s*add\s+.+?(?:\s+to\s+\S+)?\s+"
+    r"on\s+openEuler(?:\s+\S+)?\s*$",
     re.IGNORECASE,
 )
 
