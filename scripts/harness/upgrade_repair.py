@@ -720,7 +720,10 @@ def run(
         test_path.write_text(repaired_test.rstrip() + "\n", encoding="utf-8")
         test_path.chmod(0o755)
 
+    attrs = version_upgrade.ensure_union_merge_attributes(repo_dir)
     _git(repo_dir, "add", "-A", app_rel)
+    if attrs is not None:
+        _git(repo_dir, "add", attrs.relative_to(repo_dir).as_posix())
     changed = bool(
         _git(
             repo_dir, "status", "--porcelain", "--", app_rel, check=False

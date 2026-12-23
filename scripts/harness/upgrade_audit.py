@@ -1092,7 +1092,12 @@ def push_fix(
         )
         return branch, push_repo, []
 
+    attrs = version_upgrade.ensure_union_merge_attributes(repo_dir)
     relative = [path.relative_to(repo_dir).as_posix() for path in changed]
+    if attrs is not None:
+        attrs_rel = attrs.relative_to(repo_dir).as_posix()
+        if attrs_rel not in relative:
+            relative.append(attrs_rel)
     _git(repo_dir, "add", *relative, check=True)
     commit_name = (os.environ.get("GIT_COMMIT_NAME") or "github-actions[bot]").strip()
     commit_email = (

@@ -878,7 +878,12 @@ def run(
         match_version=new_version,
     )
 
+    attrs = version_upgrade.ensure_union_merge_attributes(repo_dir)
     _git(repo_dir, "add", "-A", str(app_dir.relative_to(repo_dir)))
+    if attrs is not None:
+        _git(repo_dir, "add", attrs.relative_to(repo_dir).as_posix())
+        if attrs not in changed:
+            changed.append(attrs)
     commit_name = _env("GIT_COMMIT_NAME", "github-actions[bot]")
     commit_email = _env("GIT_COMMIT_EMAIL", "github-actions[bot]@users.noreply.github.com")
     _git(

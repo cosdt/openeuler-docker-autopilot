@@ -40,6 +40,36 @@ class UpgradePlan:
 # 两者都含版本表，升级时按「追加新行、保留旧行」处理。
 _ROOT_VERSION_FILES = ("README.md", "doc/image-info.yml")
 
+# 共享的应用级元数据文件只追加新版本行/条目；在目标仓 .gitattributes 中登记
+# union 合并驱动后，多个 OS PR 分别合入时 Git 会自动保留双方的追加行，不会
+# 因为同一插入位置产生冲突。目标仓已有 **/image-list.yml merge=union 的先例。
+UNION_MERGE_RULES = (
+    "**/README.md merge=union",
+    "**/doc/image-info.yml merge=union",
+    "**/meta.yml merge=union",
+)
+
+
+def ensure_union_merge_attributes(repo_dir: Path) -> Path | None:
+    """确保目标仓根 .gitattributes 登记共享文件的 union 合并规则。
+
+    返回被修改的 .gitattributes 路径；已经存在全部规则时返回 None。
+    """
+
+    path = repo_dir / ".gitattributes"
+    existing_text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    existing = {line.strip() for line in existing_text.splitlines()}
+    missing = [rule for rule in UNION_MERGE_RULES if rule not in existing]
+    if not missing:
+        return None
+    text = existing_text
+    if text and not text.endswith("\n"):
+        text += "\n"
+    text += "\n".join(missing) + "\n"
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    return path
+
 
 def _version_key(name: str) -> tuple:
     key: list[tuple[int, int, str]] = []
@@ -247,6 +277,21 @@ def _version_tokens(old_version: str, new_version: str) -> list[tuple[str, str]]
     return sorted(pairs, key=lambda pair: len(pair[0]), reverse=True)
 
 
+def _row_matches_os(line: str, os_version: str = "") -> bool:
+    """判断版本表里的一行是否属于指定 openEuler 版本。"""
+
+    wanted = str(os_version or "").strip().casefold()
+    if not wanted:
+        return True
+    lowered = line.casefold()
+    if f"/{wanted}/dockerfile" in lowered:
+        return True
+    return (
+        re.search(rf"(?<![\w.-]){re.escape(wanted)}(?![\w-])", lowered)
+        is not None
+    )
+
+
 def _append_version_row(
     text: str,
     old_version: str,
@@ -263,7 +308,9 @@ def _append_version_row(
     lines = text.splitlines(keepends=True)
     new_pattern = _version_pattern(new_version)
     if any(
-        line.lstrip().startswith("|") and new_pattern.search(line)
+        line.lstrip().startswith("|")
+        and new_pattern.search(line)
+        and _row_matches_os(line, new_os)
         for line in lines
     ):
         return text, False
@@ -271,6 +318,8 @@ def _append_version_row(
     old_pattern = _version_pattern(old_version)
     for index, line in enumerate(lines):
         if not line.lstrip().startswith("|") or not old_pattern.search(line):
+            continue
+        if old_os and not _row_matches_os(line, old_os):
             continue
         updated = line
         for old_token, new_token in _version_tokens(old_version, new_version):
@@ -540,12 +589,14 @@ def apply_upgrade(
         # 漏掉会出现「PR 正文声称已登记、实际没有」的静默缺陷。找不到可复制的
         # 模板行时 fail closed，让分支不推送而不是产出缺登记的 PR。
         info_path = app_dir / "doc" / "image-info.yml"
-        if info_path.is_file() and not _has_version_row(
-            info_path.read_text(encoding="utf-8"), new_version
+        if info_path.is_file() and not _has_os_version_row(
+            info_path.read_text(encoding="utf-8"),
+            new_version,
+            plan.os_version,
         ):
             raise UpgradeError(
                 f"{app_dir.name}: doc/image-info.yml 存在但版本表里没有 "
-                f"{new_version} 这一行，找不到可复制的模板行"
+                f"{new_version}（{plan.os_version}）这一行，找不到可复制的模板行"
             )
 
         entry = _meta_entry_text(
@@ -576,6 +627,16 @@ def _has_version_row(text: str, version: str) -> bool:
     pattern = _version_pattern(version)
     return any(
         line.lstrip().startswith("|") and pattern.search(line)
+        for line in text.splitlines()
+    )
+
+
+def _has_os_version_row(text: str, version: str, os_version: str) -> bool:
+    pattern = _version_pattern(version)
+    return any(
+        line.lstrip().startswith("|")
+        and pattern.search(line)
+        and _row_matches_os(line, os_version)
         for line in text.splitlines()
     )
 
@@ -655,4 +716,85 @@ def ensure_version_registered(
                 path.write_text(updated, encoding="utf-8")
                 changed.append(path)
                 break
+    return changed
+
+
+def _version_os_anchors(
+    app_dir: Path, *, exclude_version: str = "", exclude_os: str = ""
+) -> list[tuple[str, str]]:
+    """返回版本表可用的 (version, os) 模板锚点，优先同版本其他 OS 行。"""
+
+    anchors: list[tuple[str, str]] = []
+    for name in existing_version_dirs(app_dir):
+        for dockerfile in sorted((app_dir / name).glob("*/Dockerfile")):
+            os_name = dockerfile.parent.name
+            if (
+                name.casefold() == exclude_version.casefold()
+                and os_name.casefold() == exclude_os.casefold()
+            ):
+                continue
+            anchors.append((name, os_name))
+    anchors.sort(
+        key=lambda item: (
+            item[0].casefold() == exclude_version.casefold(),
+            _version_key(item[0]),
+            _version_key(item[1]),
+        ),
+        reverse=True,
+    )
+    return anchors
+
+
+def register_version_for_os(
+    app_dir: Path, version: str, os_version: str
+) -> list[Path]:
+    """在已有目标版本目录的前提下，补齐指定 (version, os) 的元数据登记。
+
+    用于把 PR 分支重放到最新 master 后重建版本行：同版本的其他 OS 行可以
+    复用为模板，但不会把 ``version`` 在另一 OS 下的已有行误判为已登记。
+    """
+
+    changed: list[Path] = []
+    meta = app_dir / "meta.yml"
+    if not meta.is_file():
+        raise UpgradeError(f"{app_dir.name}: 缺少 meta.yml，无法登记版本")
+    updated = _meta_entry_text(
+        meta.read_text(encoding="utf-8"), version, os_version
+    )
+    if updated is not None:
+        meta.write_text(updated, encoding="utf-8")
+        changed.append(meta)
+
+    anchors = _version_os_anchors(
+        app_dir, exclude_version=version, exclude_os=os_version
+    )
+    for rel in _ROOT_VERSION_FILES:
+        path = app_dir / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if _has_os_version_row(text, version, os_version):
+            continue
+        appended_any = False
+        for anchor_version, anchor_os in anchors:
+            updated_text, appended = _append_version_row(
+                text,
+                anchor_version,
+                version,
+                old_os=anchor_os,
+                new_os=os_version,
+            )
+            if appended:
+                path.write_text(updated_text, encoding="utf-8")
+                changed.append(path)
+                appended_any = True
+                break
+        if rel == "doc/image-info.yml" and not appended_any:
+            if not _has_os_version_row(
+                path.read_text(encoding="utf-8"), version, os_version
+            ):
+                raise UpgradeError(
+                    f"{app_dir.name}: doc/image-info.yml 存在但版本表里没有 "
+                    f"{version}（{os_version}）这一行，找不到可复制的模板行"
+                )
     return changed
