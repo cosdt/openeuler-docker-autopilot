@@ -17,6 +17,10 @@ apps:
 - name: 3d-dna
   conda:
     package: 3d-dna
+  docker:
+    app: 3d-dna
+    domain: Others
+  source_url: https://github.com/aidenlab/3d-dna
 - name: Abyss
   conda:
     package: abyss
