@@ -1,0 +1,57 @@
+name: One-off Issue Style Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply updates (false = dry run)"
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      only:
+        description: "Optional comma-separated Issue numbers to restrict scope"
+        required: false
+        default: ""
+        type: string
+      runner_labels:
+        description: "Runner labels JSON array (empty = Variable/default)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: >-
+      ${{ fromJSON(inputs.runner_labels || vars.UPGRADE_NEUTRAL_RUNNER_LABELS ||
+          '["self-hosted","Linux","oe-any"]') }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Normalize auto-upgrade Issues
+        env:
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
+          APPLY: ${{ inputs.apply }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          args=()
+          if [ "${APPLY}" = "true" ]; then
+            args+=(--apply)
+          fi
+          if [ -n "${ONLY}" ]; then
+            IFS=',' read -ra nums <<< "${ONLY}"
+            for num in "${nums[@]}"; do
+              num="${num// /}"
+              if [ -n "${num}" ]; then
+                args+=(--only "${num}")
+              fi
+            done
+          fi
+          python3 scripts/utils/update_issue_style.py "${args[@]}"
