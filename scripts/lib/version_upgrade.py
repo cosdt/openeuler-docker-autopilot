@@ -40,36 +40,6 @@ class UpgradePlan:
 # 两者都含版本表，升级时按「追加新行、保留旧行」处理。
 _ROOT_VERSION_FILES = ("README.md", "doc/image-info.yml")
 
-# 共享的应用级元数据文件只追加新版本行/条目；在目标仓 .gitattributes 中登记
-# union 合并驱动后，多个 OS PR 分别合入时 Git 会自动保留双方的追加行，不会
-# 因为同一插入位置产生冲突。目标仓已有 **/image-list.yml merge=union 的先例。
-UNION_MERGE_RULES = (
-    "**/README.md merge=union",
-    "**/doc/image-info.yml merge=union",
-    "**/meta.yml merge=union",
-)
-
-
-def ensure_union_merge_attributes(repo_dir: Path) -> Path | None:
-    """确保目标仓根 .gitattributes 登记共享文件的 union 合并规则。
-
-    返回被修改的 .gitattributes 路径；已经存在全部规则时返回 None。
-    """
-
-    path = repo_dir / ".gitattributes"
-    existing_text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    existing = {line.strip() for line in existing_text.splitlines()}
-    missing = [rule for rule in UNION_MERGE_RULES if rule not in existing]
-    if not missing:
-        return None
-    text = existing_text
-    if text and not text.endswith("\n"):
-        text += "\n"
-    text += "\n".join(missing) + "\n"
-    with path.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    return path
-
 
 def _version_key(name: str) -> tuple:
     key: list[tuple[int, int, str]] = []

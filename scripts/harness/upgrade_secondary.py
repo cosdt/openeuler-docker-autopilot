@@ -466,10 +466,7 @@ def run(
             )
 
             app_rel = app_dir.relative_to(repo_dir).as_posix()
-            attrs = version_upgrade.ensure_union_merge_attributes(repo_dir)
             _git(repo_dir, "add", "-A", app_rel)
-            if attrs is not None:
-                _git(repo_dir, "add", attrs.relative_to(repo_dir).as_posix())
             status = _git(repo_dir, "status", "--porcelain", "--", app_rel)
             if not status.stdout.strip():
                 raise version_upgrade.UpgradeError(

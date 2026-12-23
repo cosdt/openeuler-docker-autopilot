@@ -529,7 +529,7 @@ plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支
 - **双架构原生验证**：x86_64 / aarch64 各自真实构建并跑功能测试，不使用 QEMU；任一架构失败则不开 PR，证据留在 artifact，分支保留供自动/人工修复继续处理。
 - **App note 自动沉淀**：升级、修复、审计 Agent 都会在 JSON 里返回 `app_note`；流水线把本次经验写入 [`app-notes/<app>.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/tree/main/app-notes) 的「自动沉淀」章节。同一 `version/os_version` 原地替换，人工正文与 YAML front matter（构建预算等）保持不变；note 推到 `auto/app-note/<app>` 分支并开独立 notes PR，不阻塞升级 PR。仓库需允许 GitHub Actions 创建 PR（`Settings → Actions → General`），发布步骤失败只记日志、不影响升级结果。
 - **分支**：`auto/version-update/<app>/<version>-<oe_tag>`，推送到 `GITCODE_FORK_REPO`（留空则直推目标仓），再从 fork 向目标仓提跨仓 PR。
-- **多 openEuler 版本升级**：标题里的 openEuler 版本是必须完成的目标；该分支通过双架构验证后（首轮或自动 repair 轮均可），流水线会按 [`config/supported-os.yml`](config/supported-os.yml) 中的其他长期支持版本批量调用升级 Agent 生成对应 Dockerfile，各自推送独立分支并做一轮双架构验证，通过后按 `{app, version, openEuler}` 各开一个 PR。其他版本生成或验证失败只记录结果，不开 PR、不进入自动修复，也不阻塞标题版本；Issue 与运行摘要按 openEuler 版本中性列出结果。共享的 `README.md` / `doc/image-info.yml` / `meta.yml` 只做追加式修改，流水线同时在目标仓 `.gitattributes` 中登记 `merge=union`，让同一应用/版本的多个 PR 分别合入时由 Git 自动合并追加行。
+- **多 openEuler 版本升级**：标题里的 openEuler 版本是必须完成的目标；该分支通过双架构验证后（首轮或自动 repair 轮均可），流水线会按 [`config/supported-os.yml`](config/supported-os.yml) 中的其他长期支持版本批量调用升级 Agent 生成对应 Dockerfile，各自推送独立分支并做一轮双架构验证，通过后按 `{app, version, openEuler}` 各开一个 PR。其他版本生成或验证失败只记录结果，不开 PR、不进入自动修复，也不阻塞标题版本；Issue 与运行摘要按 openEuler 版本中性列出结果。
 
 ### 4.3 验证失败后的自动修复
 

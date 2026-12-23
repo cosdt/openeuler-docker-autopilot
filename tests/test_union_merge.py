@@ -29,25 +29,6 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return completed
 
 
-class UnionAttributesTest(unittest.TestCase):
-    def test_appends_missing_rules_and_is_idempotent(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            attrs = root / ".gitattributes"
-            attrs.write_text(
-                "**/image-list.yml merge=union\n", encoding="utf-8"
-            )
-            changed = version_upgrade.ensure_union_merge_attributes(root)
-            self.assertEqual(changed, attrs)
-            text = attrs.read_text(encoding="utf-8")
-            self.assertIn("**/image-list.yml merge=union", text)
-            for rule in version_upgrade.UNION_MERGE_RULES:
-                self.assertIn(rule, text)
-            self.assertEqual(
-                version_upgrade.ensure_union_merge_attributes(root), None
-            )
-
-
 class UnionMergeBehaviorTest(unittest.TestCase):
     def test_two_os_branches_append_shared_files_and_auto_merge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,7 +38,11 @@ class UnionMergeBehaviorTest(unittest.TestCase):
             _git(repo, "config", "user.name", "Test")
             attrs = repo / ".gitattributes"
             attrs.write_text(
-                "**/image-list.yml merge=union\n", encoding="utf-8"
+                "**/image-list.yml merge=union\n"
+                "**/README.md merge=union\n"
+                "**/doc/image-info.yml merge=union\n"
+                "**/meta.yml merge=union\n",
+                encoding="utf-8",
             )
             app = repo / "AI" / "demo"
             doc = app / "doc"
@@ -85,7 +70,6 @@ class UnionMergeBehaviorTest(unittest.TestCase):
                 ("os-b", "24.03-lts-sp3"),
             ):
                 _git(repo, "checkout", branch)
-                version_upgrade.ensure_union_merge_attributes(repo)
                 with (app / "README.md").open("a", encoding="utf-8") as handle:
                     handle.write(
                         f"|[2.0-{os_version}](url) | new {os_version} |\n"
