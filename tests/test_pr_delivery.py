@@ -502,8 +502,8 @@ def test_pr_content_does_not_require_image_qa_evidence(tmp_path):
     assert "## 概览" in content.body
 
 
-def test_pr_content_rejects_missing_testcase_qa_evidence(tmp_path):
-    from scripts.harness.compose_pr import PRDeliveryError, compose_pull_request
+def test_pr_content_does_not_require_testcase_qa_evidence(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
 
     bundle = _candidate(tmp_path)
     for path in (bundle.root / "reports" / "agents").glob(
@@ -511,18 +511,75 @@ def test_pr_content_rejects_missing_testcase_qa_evidence(tmp_path):
     ):
         path.unlink()
 
-    with pytest.raises(PRDeliveryError, match="QA evidence is required"):
-        compose_pull_request(bundle)
+    content = compose_pull_request(bundle)
+
+    assert "## 概览" in content.body
 
 
-def test_pr_content_rejects_an_incomplete_qa_round_chain(tmp_path):
-    from scripts.harness.compose_pr import PRDeliveryError, compose_pull_request
+def test_pr_content_tolerates_an_incomplete_qa_round_chain(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
 
     bundle = _candidate(tmp_path, testcase_qa_status="needs_fix")
     (bundle.root / "reports" / "agents" / "testcase-qa-round2.json").unlink()
 
-    with pytest.raises(PRDeliveryError, match="QA round sequence"):
-        compose_pull_request(bundle)
+    content = compose_pull_request(bundle)
+
+    assert "## 概览" in content.body
+
+
+def test_pr_content_tolerates_unavailable_testcase_qa_evidence(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    bundle = _candidate(tmp_path, testcase_qa_status="unavailable")
+
+    content = compose_pull_request(bundle)
+
+    assert "## 概览" in content.body
+
+
+def test_pr_content_tolerates_unavailable_second_qa_round(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    bundle = _candidate(tmp_path, testcase_qa_status="needs_fix")
+    round2 = bundle.root / "reports" / "agents" / "testcase-qa-round2.json"
+    round2.write_text(
+        json.dumps(
+            {
+                "status": "unavailable",
+                "issues": [],
+                "coverage_score": None,
+                "summary": "QA contract unavailable.",
+            }
+        )
+    )
+
+    content = compose_pull_request(bundle)
+
+    assert "## 概览" in content.body
+
+
+def test_qa_review_lines_treats_missing_and_unavailable_as_advisory(tmp_path):
+    from scripts.lib.pr_delivery import _qa_review_lines
+
+    agents = tmp_path / "reports" / "agents"
+    agents.mkdir(parents=True)
+
+    missing = "\n".join(_qa_review_lines(tmp_path, "testcase-qa", "测试用例"))
+    assert "未记录 QA 审查结果" in missing
+
+    (agents / "testcase-qa-round1.json").write_text(
+        json.dumps(
+            {
+                "status": "unavailable",
+                "issues": [],
+                "coverage_score": None,
+                "summary": "QA contract unavailable.",
+            }
+        )
+    )
+    unavailable = "\n".join(_qa_review_lines(tmp_path, "testcase-qa", "测试用例"))
+    assert "不可用" in unavailable
+    assert "确定性门禁与双架构验证裁决" in unavailable
 
 
 def test_pr_content_accepts_normalized_non_actionable_qa_warning(tmp_path):

@@ -362,6 +362,13 @@ def _hadolint_violation_count(root: Path) -> int:
 
 
 def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
+    """Summarize QA evidence without letting QA veto delivery.
+
+    QA is advisory in the generation pipeline (timeout / contract failure is
+    recorded as ``unavailable`` and deterministic gates plus native validation
+    decide). Delivery keeps the same policy: missing or unavailable QA reports
+    are rendered as advisory notes instead of blocking PR creation.
+    """
     def round_number(path: Path) -> int:
         match = re.search(r"-round([0-9]+)\.json$", path.name)
         return int(match.group(1)) if match else 0
@@ -372,32 +379,41 @@ def _qa_review_lines(root: Path, prefix: str, label: str) -> tuple[str, ...]:
     )
     lines = [f"### {label}审查", ""]
     if not paths:
-        raise PRDeliveryError(f"{prefix} QA evidence is required")
+        lines.append("- 未记录 QA 审查结果；由确定性门禁与双架构验证裁决。")
+        lines.append("")
+        return tuple(lines)
 
     reports = []
     for path in paths:
-        report = _load_json(path, f"{prefix} round {round_number(path)}")
+        number = round_number(path)
+        try:
+            report = _load_json(path, f"{prefix} round {number}")
+        except PRDeliveryError:
+            lines.append(
+                f"- 第 {number} 轮：QA 证据不可读，已作为 advisory 忽略。"
+            )
+            continue
         status = str(report.get("status", "unknown"))
-        if status not in {"approved", "needs_fix"}:
-            raise PRDeliveryError(f"{prefix} evidence has an invalid status")
-        reports.append((round_number(path), status, report))
+        reports.append((number, status, report))
 
-    sequence = [(number, status) for number, status, _ in reports]
-    valid_sequence = sequence == [(1, "approved")] or (
-        len(sequence) == 2
-        and sequence[0] == (1, "needs_fix")
-        and sequence[1][0] == 2
-    )
-    if not valid_sequence:
-        raise PRDeliveryError(f"{prefix} QA round sequence is invalid")
+    if not reports:
+        lines.append("- 未记录有效 QA 审查结果；由确定性门禁与双架构验证裁决。")
+        lines.append("")
+        return tuple(lines)
 
     final_status = reports[-1][1]
     rounds = len(reports)
-    qa_status_cn = {"approved": "通过", "needs_fix": "需修复"}
+    qa_status_cn = {
+        "approved": "通过",
+        "needs_fix": "需修复",
+        "unavailable": "不可用",
+    }
     lines.append(
         f"- 最终结果：{qa_status_cn.get(final_status, final_status)}"
         f"（共 {rounds} 轮）。"
     )
+    if final_status not in {"approved", "needs_fix"}:
+        lines.append("- QA 未完成或不可用，结论交由确定性门禁与双架构验证裁决。")
     coverage = reports[-1][2].get("coverage_score")
     if coverage is not None:
         lines.append(f"- 覆盖率评分：`{coverage}`。")
@@ -656,7 +672,7 @@ def compose_pull_request(
         raise PRDeliveryError("deterministic target gates did not pass")
     if gates.get("delivery_allowed") is not True:
         raise PRDeliveryError("deterministic delivery contract did not pass")
-    # QA / 原生 Fixer / Hadolint 证据仍做完整性校验，但 PR 正文只给摘要，不再展开内部过程。
+    # QA 只作 advisory（缺失/不可用均不阻断交付）；原生 Fixer / Hadolint 仍做完整性校验。
     _qa_review_lines(bundle.root, "testcase-qa", "测试用例")
     _fixer_process_lines(bundle.root, architectures=architectures)
     _hadolint_violation_count(bundle.root)
