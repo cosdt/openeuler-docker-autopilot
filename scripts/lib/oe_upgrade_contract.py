@@ -33,9 +33,10 @@ _AUTO_TITLE_RE = re.compile(
 )
 _TARGET_LABEL = (
     r"(?:openEuler\s*目标版本\s*[（(]\s*Target openEuler Version\s*[）)]|"
+    r"openEuler\s*目标版本|"
     r"Target openEuler Version)"
 )
-_SCOPE_LABEL = r"Scope"
+_SCOPE_LABEL = r"(?:领域(?:\s*[（(]\s*Scope\s*[）)])?|Scope)"
 
 
 def normalize_oe_version(value: object) -> str:
@@ -172,11 +173,27 @@ def request_key(issue_number: int, oe_version: str) -> str:
 
 
 def _field_values(body: str, label: str) -> list[str]:
-    pattern = re.compile(
+    values: list[str] = []
+    label_re = re.compile(rf"^(?:{label})\s*[：:]?$", re.IGNORECASE)
+    line_pattern = re.compile(
         rf"^\s*\*\*(?:{label})\s*[：:]?\*\*\s*[：:]?\s*(.+?)\s*$",
         re.IGNORECASE | re.MULTILINE,
     )
-    return [match.group(1).strip() for match in pattern.finditer(body)]
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if len(cells) < 2:
+                continue
+            key = cells[0].strip().strip("*").strip()
+            value = cells[1].strip()
+            if value and label_re.fullmatch(key):
+                values.append(value)
+            continue
+        match = line_pattern.match(line)
+        if match is not None:
+            values.append(match.group(1).strip())
+    return values
 
 
 def _title_oe_version(title: str) -> str | None:

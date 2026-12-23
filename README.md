@@ -655,11 +655,13 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 标题：【自动升级需求】upgrade openEuler to 24.03-LTS-SP4
 
 正文：
-**openEuler 目标版本（Target openEuler Version）：** 24.03-lts-sp4
-**Scope：** HPC
+| 字段 | 值 |
+| :--- | :--- |
+| **openEuler 目标版本** | 24.03-lts-sp4 |
+| **领域** | HPC |
 ```
 
-`Scope` 只接受 `AI` / `Bigdata` / `Cloud` / `Database` / `Distroless` / `HPC` / `Others` / `Storage`，多个领域用逗号分隔，留空或 `all` 表示全部。标题与正文的版本必须一致，否则 Issue 被拒绝并回帖原因。
+正文也兼容旧的平铺写法（`openEuler 目标版本（Target openEuler Version）` 与 `Scope`）。`领域`（旧字段 `Scope`）只接受 `AI` / `Bigdata` / `Cloud` / `Database` / `Distroless` / `HPC` / `Others` / `Storage`，多个领域用逗号分隔，留空或 `all` 表示全部。标题与正文的版本必须一致，否则 Issue 被拒绝并回帖原因。
 
 | 工作流 | 触发 | 职责 |
 |--------|------|------|

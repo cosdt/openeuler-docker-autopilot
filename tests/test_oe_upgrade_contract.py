@@ -92,6 +92,51 @@ def test_issue_parser_accepts_the_unified_auto_upgrade_title():
     assert options.scope == ("HPC",)
 
 
+def test_issue_parser_reads_table_fields_with_domain_label():
+    from scripts.lib.oe_upgrade_contract import parse_upgrade_issue
+
+    body = (
+        "| 字段 | 值 |\n"
+        "| :--- | :--- |\n"
+        "| **openEuler 目标版本** | 24.03-lts-sp4 |\n"
+        "| **领域** | HPC |\n"
+    )
+    options = parse_upgrade_issue(
+        1926,
+        "【自动升级需求】upgrade openEuler to 24.03-LTS-SP4",
+        body,
+        mode="plan",
+    )
+
+    assert options.tracking_issue_number == 1926
+    assert options.oe_version == "24.03-lts-sp4"
+    assert options.scope == ("HPC",)
+
+
+def test_issue_parser_table_fields_support_multiple_domains_and_mismatch():
+    from scripts.lib.oe_upgrade_contract import (
+        UpgradeContractError,
+        parse_upgrade_issue,
+    )
+
+    title = "【自动升级需求】upgrade openEuler to 24.03-LTS-SP4"
+    body = (
+        "| **openEuler 目标版本** | 24.03-lts-sp4 |\n"
+        "| **领域** | HPC,Database |\n"
+    )
+    options = parse_upgrade_issue(1, title, body, mode="plan")
+    assert options.scope == ("Database", "HPC")
+
+    with pytest.raises(UpgradeContractError, match="title.*body"):
+        parse_upgrade_issue(
+            1,
+            title,
+            "| **openEuler 目标版本** | 22.03-lts-sp4 |\n"
+            "| **领域** | HPC |\n",
+            mode="plan",
+        )
+
+
 def test_issue_parser_rejects_duplicate_target_version_field():
     from scripts.lib.oe_upgrade_contract import UpgradeContractError, parse_upgrade_issue
 

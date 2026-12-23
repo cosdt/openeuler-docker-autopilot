@@ -212,12 +212,15 @@
 ### 5.2 正文（目标版本与作用域）
 
 ```markdown
-**openEuler 目标版本（Target openEuler Version）：** 24.03-lts-sp4
-**Scope：** HPC
+| 字段 | 值 |
+| :--- | :--- |
+| **openEuler 目标版本** | 24.03-lts-sp4 |
+| **领域** | HPC |
 ```
 
-- `Target openEuler Version` 与标题里的版本必须一致，否则 Issue 被拒绝并回帖原因；
-- `Scope` 只接受 `AI` / `Bigdata` / `Cloud` / `Database` / `Distroless` / `HPC` / `Others` / `Storage`，多个领域用逗号分隔，留空或 `all` 表示全部。
+- 正文也兼容旧的平铺写法：`openEuler 目标版本（Target openEuler Version）` 与 `Scope`；
+- 目标版本与标题里的版本必须一致，否则 Issue 被拒绝并回帖原因；
+- `领域`（旧字段 `Scope`）只接受 `AI` / `Bigdata` / `Cloud` / `Database` / `Distroless` / `HPC` / `Others` / `Storage`，多个领域用逗号分隔，留空或 `all` 表示全部。
 
 ### 5.3 提交后会发生什么
 
