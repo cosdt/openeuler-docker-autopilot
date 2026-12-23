@@ -15,11 +15,11 @@ apps:
     domain: Others
   source_url: https://github.com/grpc/grpc-java
 - name: 3d-dna
-  conda:
-    package: 3d-dna
   docker:
     app: 3d-dna
     domain: Others
+  conda:
+    package: 3d-dna
   source_url: https://github.com/aidenlab/3d-dna
 - name: Abyss
   conda:
@@ -472,6 +472,11 @@ apps:
 - name: phonopy
   conda:
     package: phonopy
+  create:
+    app: phonopy
+    domain: HPC
+  version: 4.15.0
+  source_url: https://github.com/phonopy/phonopy
 - name: phylophlan
   conda:
     package: phylophlan
