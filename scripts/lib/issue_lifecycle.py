@@ -926,13 +926,13 @@ def _finalize_issue(
             )
         comment = render_result_comment(
             scenario=scenario,
-            headline=f"需要人工处理：{pipeline_label}任务未完成，请查看失败摘要。",
+            headline=f"需要人工处理：{pipeline_label}任务失败，请查看失败摘要。",
             status="🧑‍💻 待人工处理",
             run_url=run_url,
             evidence=evidence_summary,
         )
     else:
-        headline = f"{pipeline_label}未完成，需要人工处理。"
+        headline = f"{pipeline_label}失败，需要人工处理。"
         display_failure = failure_summary
         if (
             failure_summary.strip()

@@ -1084,7 +1084,7 @@ def test_upgrade_issue_is_finalized_from_scenario_two_result(
             assert "结果已回写评论" not in comment
             assert "Pull request" not in comment
     else:
-        assert "自动升级流水线未完成" in comment
+        assert "自动升级流水线失败" in comment
         assert "discover failed" in comment
     # 不回写 Issue 状态：状态保持 Issue 原始值。
     assert client.issue["issue_state"] == "已接纳"
@@ -1112,7 +1112,7 @@ def test_upgrade_comment_uses_the_shared_result_layout():
     )
 
     body = client.calls[1][1]["body"]
-    assert body.startswith("## 自动升级流水线未完成")
+    assert body.startswith("## 自动升级流水线失败")
     assert "- **场景**：② 应用自动升级" in body
     assert "- **运行记录**：https://github.com/Meihan-chen/repo/actions/runs/456" in body
     assert "### 摘要" in body

@@ -48,7 +48,8 @@ _UPGRADE_RE = re.compile(
     r"^\s*【自动升级需求】\s*upgrade\s+(?P<app>.+?)\s+to\s+\S+\s+on\s+openEuler",
     re.IGNORECASE,
 )
-_PIPELINE_FAILURE_MARKER = "自动升级流水线未完成"
+_PIPELINE_FAILURE_MARKER = "自动升级流水线失败"
+_PIPELINE_FAILURE_MARKERS = (_PIPELINE_FAILURE_MARKER, "自动升级流水线未完成")
 _OUR_MARKER = "本评论由维护脚本自动回写"
 
 _COMMENT_TEMPLATE = """\
@@ -206,7 +207,7 @@ def run(
         if not is_missing(app, manifest=manifest, docker=docker, conda=conda):
             continue
         if not any(
-            _PIPELINE_FAILURE_MARKER in body
+            any(marker in body for marker in _PIPELINE_FAILURE_MARKERS)
             for body in comments_of(int(issue["number"]))
         ):
             continue
