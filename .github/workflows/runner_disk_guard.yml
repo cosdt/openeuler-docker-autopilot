@@ -2,8 +2,8 @@ name: Runner Disk Guard
 
 # 定时扫描自托管 Runner 的磁盘；剩余空间低于阈值时在**本机**就地清理。
 #
-# 每台 Runner 各跑一个 Job，不依赖 SSH。4 台构建机各有 2 个 runner 实例并共享
-# 同一块磁盘，因此只扫每台机器的主实例（oe-fix-* / oe-image-*）即可。
+# 每台 Runner 各跑一个 Job，不依赖 SSH。各构建机每台只保留一个 runner 实例，
+# 因此只扫每台机器的主实例（oe-fix-* / oe-image-*）即可。
 # 轮询机的标签跟随 Variable ISSUE_POLL_RUNNER_LABELS，与轮询 / 回写 Job 取同一台
 # 机器；轮询机从 hwyx86 迁到 hwy2 后这里不再硬编码架构。
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 hwy2 上注册两个专用单测 Runner（标签 oe-unit-test）。
+# 在 hwy2 上注册专用单测 Runner（标签 oe-unit-test）。
 #
 # 用法（root）：
 #   ./install.sh <github-token>
@@ -10,7 +10,7 @@
 # （root 600），可直接用 --token-file 复用，无需另外申请。
 #
 # 布局与本机已有的 hwy2-issue-poll Runner 保持一致：
-#   - 目录     /opt/oe-unit-test-runners/hwy2-unit-test-{1,2}
+#   - 目录     /opt/oe-unit-test-runners/hwy2-unit-test-{1..COUNT}
 #   - 运行账户 root（与现有 Runner 相同；本机没有普通用户）
 #   - 服务     actions.runner.<repo>.hwy2-unit-test-N.service，ExecStart=runsvc.sh
 #
@@ -18,13 +18,13 @@
 #   REPO        默认 cosdt/openeuler-docker-autopilot
 #   RUNNER_HOME 默认 /opt/oe-unit-test-runners
 #   VERSION     Runner 版本；留空则用 GitHub 提供的最新版本
-#   COUNT       注册几个实例，默认 2
+#   COUNT       注册几个实例，默认 1（每台机器只保留一个实例）
 #   RUNNER_USER Runner 运行账户，默认 root
 set -euo pipefail
 
 REPO="${REPO:-cosdt/openeuler-docker-autopilot}"
 RUNNER_HOME="${RUNNER_HOME:-/opt/oe-unit-test-runners}"
-COUNT="${COUNT:-2}"
+COUNT="${COUNT:-1}"
 LABELS="oe-unit-test"
 RUNNER_USER="${RUNNER_USER:-root}"
 
@@ -142,6 +142,25 @@ for index in $(seq 1 "${COUNT}"); do
     ./svc.sh start
   "
   echo "    ${NAME} 已启动"
+done
+
+# 缩容时清理超出 COUNT 的历史实例，避免旧 Runner 仍被调度。
+for existing in "${RUNNER_HOME}"/hwy2-unit-test-*; do
+  [ -d "${existing}" ] || continue
+  base="$(basename "${existing}")"
+  idx="${base#hwy2-unit-test-}"
+  case "${idx}" in ''|*[!0-9]*) continue ;; esac
+  if [ "${idx}" -le "${COUNT}" ]; then
+    continue
+  fi
+  echo "==> 卸载多余实例 ${base}（${existing}）"
+  if [ -f "${existing}/.runner" ]; then
+    (cd "${existing}" && AS_RUNNER ./config.sh remove --unattended --token "${REGISTRATION_TOKEN}") || true
+  fi
+  if [ -f "${existing}/svc.sh" ]; then
+    (cd "${existing}" && ./svc.sh stop && ./svc.sh uninstall) || true
+  fi
+  rm -rf -- "${existing}"
 done
 
 unset REGISTRATION_TOKEN

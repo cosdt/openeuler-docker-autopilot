@@ -395,7 +395,7 @@ CI 修复组件（**Fix PR CI failures**）只保留手动 / 显式调用：`wor
 ./deploy/unit-test-runners/install.sh <github-token>
 ```
 
-脚本向 GitHub 换取一次性注册令牌（只存在于进程内存，不落盘、不写日志），下载与本机架构匹配的 Runner，配置两个实例 `hwy2-unit-test-1` / `hwy2-unit-test-2` 并以 systemd 服务启动。`REPO` / `RUNNER_HOME` / `COUNT` / `VERSION` / `RUNNER_USER` 可用环境变量覆盖。
+脚本向 GitHub 换取一次性注册令牌（只存在于进程内存，不落盘、不写日志），下载与本机架构匹配的 Runner，默认配置单个实例 `hwy2-unit-test-1` 并以 systemd 服务启动，缩容时会清理多余的 `hwy2-unit-test-N`。`REPO` / `RUNNER_HOME` / `COUNT` / `VERSION` / `RUNNER_USER` 可用环境变量覆盖。
 
 本地跑同一套门禁：
 
@@ -488,7 +488,7 @@ create_new_images.yml  (operation = scenario_one)
 | `arm64_runner_labels` | aarch64 构建 / 验证 runner 标签（JSON 数组，留空 = 变量 `UPGRADE_ARM64_RUNNER_LABELS` / 默认 `oe-upgrade-arm64`） |
 | `max_parallel` | 单轮最多并发几个应用（留空 = 变量 `MAX_PARALLEL_UPGRADES` / 默认 `4`） |
 
-> 升级验证用统一标签 `oe-upgrade-x64` / `oe-upgrade-arm64` 圈定本仓的 4 台构建机（每台 2 个 runner 实例），避免误调度到其他仓库共用 `self-hosted,Linux,X64` 的临时 Runner；这 8 个实例额外带 `oe-any`，供架构无关 Job 跨架构抢空闲机器。一台 Runner 同时只跑一个 Job，`max_parallel` 与实例总数对齐即可吃满机器。
+> 升级验证用统一标签 `oe-upgrade-x64` / `oe-upgrade-arm64` 圈定本仓的构建机（**每台机器只保留一个 runner 实例**），避免误调度到其他仓库共用 `self-hosted,Linux,X64` 的临时 Runner；这些实例额外带 `oe-any`，供架构无关 Job 跨架构抢空闲机器。一台 Runner 同时只跑一个 Job，`max_parallel` 与实例总数对齐即可吃满机器。
 
 `discover` job 浅克隆目标仓后调用 [`upgrade_scan.py`](scripts/harness/upgrade_scan.py)，只做本地目录对比，不访问外部版本服务：
 
