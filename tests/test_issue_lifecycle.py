@@ -131,11 +131,11 @@ def test_terminal_failure_creates_structured_needs_human_review_issue():
         "search": _task().task_id,
     }
     create_call = client.calls[1][1]
-    assert create_call["labels"] == "needs-human-review"
+    assert create_call["labels"] == "failure"
     assert not create_call["title"].startswith("[E2E TEST]")
     body = create_call["body"]
     assert f"<!-- oe-autopilot-task:{_task().task_id} -->" in body
-    assert "## 自动处理已终止，需要人工处理" in body
+    assert "## 自动升级流水线失败，需要人工处理" in body
     assert "## 任务信息" in body
     assert "`Database/kvrocks`" in body
     assert "kvrocks" in body
@@ -191,7 +191,7 @@ def test_existing_issue_with_exact_marker_is_updated_not_duplicated():
     update_call = client.calls[1][1]
     assert update_call["number"] == 27
     assert update_call["state"] == "open"
-    assert update_call["labels"] == "needs-human-review"
+    assert update_call["labels"] == "failure"
 
 
 def test_controlled_probe_is_explicit_idempotent_commented_and_closed():

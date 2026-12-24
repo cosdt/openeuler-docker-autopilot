@@ -261,8 +261,9 @@ def test_prepare_failure_uses_generation_evidence_for_human_review():
 
     report = steps["Report scenario result to source Issue"]
     assert report["if"] == "${{ always() }}"
-    assert "needs.prepare.result == 'failure'" in report["env"]["OUTCOME"]
-    assert "needs-human-review" in report["env"]["OUTCOME"]
+    assert "needs.deliver-fork-pr.result == 'success'" in report["env"]["OUTCOME"]
+    assert "'failure'" in report["env"]["OUTCOME"]
+    assert "needs-human-review" not in report["env"]["OUTCOME"]
     assert "--failure-evidence-dir" in report["run"]
     collect = steps["Collect failed job logs"]
     assert "collect_failed_logs.py" in collect["run"]

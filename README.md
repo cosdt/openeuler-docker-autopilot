@@ -88,7 +88,7 @@ openEuler 社区维护着一批应用容器镜像。系统覆盖三个场景，�
                           └──► 重新验证        ▼
                           （最多 4 轮）    分支推送 → 目标仓 PR
                                 │
-                        仍不收敛 → needs-human-review
+                        仍不收敛 → 失败
 ```
 
 **关键约束：双架构必须在同一个候选上同时通过。** 构建在 x86_64 与 aarch64 的原生 Runner 上分别执行，不使用 QEMU 等跨架构模拟——模拟会掩盖架构差异，使双架构验证失去意义。场景二同样守这条线：升级分支在 x86_64 / aarch64 上各自真实构建并跑功能测试，两个都通过才开 PR。
@@ -134,7 +134,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | **CI 失败知识库** | [`failure-patterns/ci-failure-patterns.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/blob/main/failure-patterns/ci-failure-patterns.md) 按失败模式归档，修复通过 CI 后追加案例，下次诊断参考（独立知识库仓） |
 | **生成类场景只增不改** | 场景一 / 三 / 四的存量镜像目录只读，`meta.yml` / README 仅允许末尾追加，由 `gate_diff.py` 差分强制；场景二升级新增版本目录，并在 `meta.yml`、README / `doc/image-info.yml` 的版本表里追加新版本行（旧行保留） |
 | **可复现工具链** | hadolint / jq / opencode 版本与 SHA256 锁定在 `.github/toolchain.lock.yml`，Python 依赖锁定在 `python-phase1.lock.txt` |
-| **失败可追踪** | 无法自动收敛时保留构建、测试与修复证据，Issue 转为 `needs-human-review` 交维护者判断 |
+| **失败可追踪** | 无法自动收敛时保留构建、测试与修复证据，标记为 `failure` 并回写失败摘要交维护者判断 |
 
 ### 当前状态
 
@@ -196,7 +196,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 1. 监控工作流每 5 分钟扫描一次待处理 Issue，认领后立即回写状态；
 2. 生成、门禁、双架构验证过程中持续更新 Issue；
 3. 验证通过 → 回复生成的 PR 链接；
-4. 无法自动收敛 → 附带诊断证据，打上 `needs-human-review` 标签交维护者判断。
+4. 无法自动收敛 → 附带诊断证据，标记为 `failure` 并回写失败摘要交维护者判断。
 
 ---
 
@@ -431,7 +431,7 @@ create_new_images.yml  (operation = scenario_one)
 - 生成后先在 x86_64 容器里逐条重放，再在 arm64 容器里 AI 重放；两次重放共用同一套容器执行逻辑；
 - 一轮同时验证两个架构，因此**通过的那一轮本身就是双架构证明**；
 - 验证失败**不会让 Job 失败**——decide 阶段需要读到两份报告才能裁决，失败的构建也必须交出证据；
-- 4 轮仍未收敛 → 终止状态 `needs-human-review`，保留全部证据。
+- 4 轮仍未收敛 → 终止状态 `失败`，保留全部证据。
 
 ### 3.2 四种 operation
 
@@ -782,7 +782,7 @@ Git 与平台写操作集中在验证完成后的交付阶段，由确定性代�
 
 ### Q: 4 轮修复仍然失败会怎样？
 
-流水线停止，Issue 转为 `needs-human-review` 并保留全部构建、测试与修复证据。系统不会为了让流水线变绿而弱化测试。
+流水线停止，标记为 `failure` 并保留全部构建、测试与修复证据。系统不会为了让流水线变绿而弱化测试。
 
 ### Q: Agent 会不会直接改到目标仓？
 
@@ -952,7 +952,7 @@ openeuler-docker-images-workflow/
 |------|------|
 | [`scripts/lib/gitcode_client.py`](scripts/lib/gitcode_client.py) | GitCode API 封装与 `DeliveryConfig`（环境 / 交付模式 / 推送去向） |
 | [`scripts/lib/pr_delivery.py`](scripts/lib/pr_delivery.py) | 已验证候选的交付：分支推送、PR 创建、去重守卫 |
-| [`scripts/lib/issue_lifecycle.py`](scripts/lib/issue_lifecycle.py) | Issue 认领、状态回写、`needs-human-review` 终止处理 |
+| [`scripts/lib/issue_lifecycle.py`](scripts/lib/issue_lifecycle.py) | Issue 认领、结果回写、失败终止处理 |
 | [`scripts/lib/issue_router.py`](scripts/lib/issue_router.py) | Issue 标题 → 场景路由（`【自动升级需求】` + `add` / `upgrade` / `upgrade openEuler` 后缀；旧 `【new-image】` / `【new-version】` / `【oe-upgrade】` 已下线） |
 | [`scripts/lib/git_workspace.py`](scripts/lib/git_workspace.py) | 目标仓克隆与工作区隔离 |
 | [`scripts/lib/toolchain.py`](scripts/lib/toolchain.py) | 锁文件驱动的工具链解析与校验 |

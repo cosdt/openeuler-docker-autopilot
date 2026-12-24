@@ -1399,7 +1399,7 @@ def _add_delivery_commands(commands: argparse._SubParsersAction) -> None:
     issue_finalize.add_argument(
         "--outcome",
         required=True,
-        choices=("success", "failure", "needs-human-review"),
+        choices=("success", "failure"),
     )
     issue_finalize.add_argument("--run-url", required=True)
     issue_finalize.add_argument("--pr-url", default="")

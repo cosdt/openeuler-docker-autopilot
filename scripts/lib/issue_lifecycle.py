@@ -862,10 +862,11 @@ def _finalize_issue(
 ) -> Any | None:
     """Write one terminal pipeline result back to its source Issue."""
 
-    if outcome not in {"success", "failure", "needs-human-review"}:
-        raise ValueError(
-            "outcome must be success, failure or needs-human-review"
-        )
+    # 兼容旧调用方：needs-human-review 统一并回 failure，不再单独区分失败类型。
+    if outcome == "needs-human-review":
+        outcome = "failure"
+    if outcome not in {"success", "failure"}:
+        raise ValueError("outcome must be success or failure")
     if not run_url.startswith("https://"):
         raise ValueError("run_url must be an HTTPS URL")
     if (
@@ -909,45 +910,41 @@ def _finalize_issue(
             pr_url=pending_pr_url,
             summary_lines=_summary_lines(summary),
         )
-    elif outcome == "needs-human-review":
+    else:
         evidence_summary = ""
+        display_failure = failure_summary
         if failure_evidence_dir is not None:
             try:
                 evidence_summary = render_needs_human_summary(failure_evidence_dir)
             except IssueLifecycleError:
-                if not failure_summary.strip():
+                if not display_failure.strip():
                     raise
-        if not evidence_summary.strip():
-            readable = _pipeline_status_fallback(failure_summary)
-            evidence_summary = readable if readable is not None else failure_summary
-        if not evidence_summary.strip():
+        readable = _pipeline_status_fallback(display_failure)
+        if readable is not None:
+            if failure_evidence_dir is not None:
+                if not evidence_summary.strip():
+                    evidence_summary = readable
+                display_failure = ""
+            else:
+                # 不把 prepare=success/round-1=failure 之类的内部状态串展示给 Issue 读者；
+                # 正常情况下 workflow 已收集最后一轮失败日志，这里是兜底。
+                display_failure = "流水线执行失败，请打开工作流运行日志查看失败原因。"
+        if (
+            failure_evidence_dir is not None
+            and not evidence_summary.strip()
+            and not display_failure.strip()
+        ):
             raise IssueLifecycleError(
-                "needs-human-review requires terminal failure evidence"
+                "failure requires failure evidence or failure summary"
             )
         comment = render_result_comment(
             scenario=scenario,
-            headline=f"需要人工处理：{pipeline_label}任务失败，请查看失败摘要。",
-            status="🧑‍💻 待人工处理",
-            run_url=run_url,
-            evidence=evidence_summary,
-        )
-    else:
-        headline = f"{pipeline_label}失败，需要人工处理。"
-        display_failure = failure_summary
-        if (
-            failure_summary.strip()
-            and _pipeline_status_fallback(failure_summary) is not None
-        ):
-            # 不把 prepare=success/round-1=failure 之类的内部状态串展示给 Issue 读者；
-            # 正常情况下 workflow 已收集最后一轮失败日志，这里是兜底。
-            display_failure = "流水线执行失败，请打开工作流运行日志查看失败原因。"
-        comment = render_result_comment(
-            scenario=scenario,
-            headline=headline,
-            status="⚠️ 需要人工处理",
+            headline=f"{pipeline_label}失败，需要人工处理。",
+            status="❌ 失败",
             run_url=run_url,
             summary_lines=_summary_lines(summary),
             failure_summary=display_failure,
+            evidence=evidence_summary,
         )
     client.create_issue_comment(
         target_repo=target_repo,
@@ -1115,7 +1112,7 @@ def _render_body(report: FailureIssueReport, idempotency_key: str) -> str:
         (
             _marker(idempotency_key),
             "",
-            "## 自动处理已终止，需要人工处理",
+            "## 自动升级流水线失败，需要人工处理",
             "",
             f"- 失败阶段：{stage_text}",
             f"- 自动修复尝试次数：{report.attempt_count}/3",
@@ -1204,7 +1201,7 @@ def report_terminal_failure(
             target_repo=target_repo,
             title=issue_title,
             body=body,
-            labels="needs-human-review",
+            labels="failure",
         )
 
     raw_number = existing.get("number")
@@ -1220,7 +1217,7 @@ def report_terminal_failure(
         title=issue_title,
         body=body,
         state="open",
-        labels="needs-human-review",
+        labels="failure",
     )
 
 
@@ -1310,5 +1307,5 @@ def run_controlled_issue_probe(
         title=title,
         body=closed_body,
         state="closed",
-        labels="needs-human-review",
+        labels="failure",
     )

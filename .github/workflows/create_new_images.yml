@@ -1199,22 +1199,7 @@ jobs:
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
           SOURCE_ISSUE: ${{ inputs.source_run_id }}
           OUTCOME: >-
-            ${{ needs.deliver-fork-pr.result == 'success' &&
-                'success' ||
-                (needs.prepare.result == 'failure' ||
-                 needs.replay-aarch64.result == 'failure' ||
-                 (needs.round-1.result == 'success' &&
-                  needs.round-1.outputs.terminal_status ==
-                  'needs-human-review') ||
-                 (needs.round-2.result == 'success' &&
-                  needs.round-2.outputs.terminal_status ==
-                  'needs-human-review') ||
-                 (needs.round-3.result == 'success' &&
-                  needs.round-3.outputs.terminal_status ==
-                  'needs-human-review') ||
-                 (needs.round-4.result == 'success' &&
-                  needs.round-4.outputs.terminal_status ==
-                  'needs-human-review')) && 'needs-human-review' || 'failure' }}
+            ${{ needs.deliver-fork-pr.result == 'success' && 'success' || 'failure' }}
           RUN_URL: >-
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
                 github.run_id }}
