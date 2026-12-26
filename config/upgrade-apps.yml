@@ -273,6 +273,11 @@ apps:
 - name: GEMMA
   conda:
     package: gemma
+  create:
+    app: gemma
+    domain: Others
+  version: 1.0.0
+  source_url: https://github.com/genetics-statistics/GEMMA
 - name: Geos
   conda:
     package: geos
