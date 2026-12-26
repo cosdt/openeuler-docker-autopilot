@@ -273,11 +273,11 @@ apps:
 - name: GEMMA
   conda:
     package: gemma
-  create:
-    app: gemma
-    domain: Others
   version: 1.0.0
   source_url: https://github.com/genetics-statistics/GEMMA
+  docker:
+    app: gemma
+    domain: Others
 - name: Geos
   conda:
     package: geos
@@ -434,13 +434,13 @@ apps:
   conda:
     package: muscle
 - name: nanopack
+  docker:
+    app: nanopack
+    domain: Others
   conda:
     package: nanopack
   version: 4059a0a
   source_url: https://github.com/wdecoster/nanopack
-  docker:
-    app: nanopack
-    domain: Others
 - name: Numpy
   conda:
     package: numpy
