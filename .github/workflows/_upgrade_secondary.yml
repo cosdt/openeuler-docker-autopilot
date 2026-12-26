@@ -334,7 +334,6 @@ jobs:
             --push-repo "${{ inputs.push_repo }}" \
             --test-status "${{ inputs.test_status }}" \
             --issue-number "${{ inputs.issue_number || 0 }}" \
-            --no-close-related-issue \
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
       - name: Record openEuler result

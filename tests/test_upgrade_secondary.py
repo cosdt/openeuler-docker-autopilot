@@ -216,3 +216,40 @@ class NoCloseIssueFlagTest(unittest.TestCase):
                 self.assertEqual(upgrade_open_pr.main(), 0)
         self.assertIs(captured["close_related_issue"], False)
         self.assertNotIn("fixes #123", captured["body"])
+
+    def test_default_pr_closes_issue_on_merge(self) -> None:
+        captured = {}
+
+        def fake_create(*args, **kwargs):
+            captured.update(kwargs)
+            captured["body"] = args[4]
+            return {"web_url": "https://gitcode.com/pr/10"}
+
+        item = {
+            "app": "redis",
+            "domain": "Database",
+            "version": "2.2.0",
+            "os_version": "22.03-lts-sp4",
+            "source_url": "https://example.com/redis",
+            "evidence": {},
+            "install_mode": "source",
+        }
+        with mock.patch.object(upgrade_open_pr, "create_pull_request", fake_create):
+            with mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "upgrade_open_pr.py",
+                    "--item",
+                    json.dumps(item),
+                    "--branch",
+                    "auto/version-update/redis/2.2.0-oe2203sp4",
+                    "--push-repo",
+                    "bot/openeuler-docker-images",
+                    "--issue-number",
+                    "123",
+                ],
+            ), mock.patch.dict(os.environ, {"GITCODE_TOKEN": "token"}):
+                self.assertEqual(upgrade_open_pr.main(), 0)
+        self.assertIs(captured["close_related_issue"], True)
+        self.assertIn("fixes #123", captured["body"])

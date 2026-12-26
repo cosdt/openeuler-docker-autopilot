@@ -311,9 +311,9 @@ def test_each_app_runs_prepare_dual_arch_validation_then_pr():
         'release-x86_64-builder', 'release-aarch64-builder', 'record-result',
     ]
     assert 'upgrade_open_pr.py' in _squash(secondary_jobs['record-result']['steps'])
-    assert '--no-close-related-issue' in _squash(
-        secondary_jobs['record-result']['steps']
-    )
+    secondary_pr_steps = _squash(secondary_jobs['record-result']['steps'])
+    assert '--no-close-related-issue' not in secondary_pr_steps
+    assert '--issue-number' in secondary_pr_steps
     assert 'Assert native validation passed' not in _squash(
         secondary_jobs['validate-x86_64']['steps']
     )
