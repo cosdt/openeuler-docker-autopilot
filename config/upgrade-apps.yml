@@ -431,6 +431,11 @@ apps:
 - name: nanopack
   conda:
     package: nanopack
+  create:
+    app: nanopack
+    domain: Others
+  version: 4059a0a
+  source_url: https://github.com/wdecoster/nanopack
 - name: Numpy
   conda:
     package: numpy
