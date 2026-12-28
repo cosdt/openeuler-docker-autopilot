@@ -231,6 +231,28 @@ def test_issue_trigger_commands_exist_on_the_shared_flow_cli():
     assert finalize.handler is flow._issue_finalize
 
 
+def test_new_image_issue_resolves_manifest_display_name_to_docker_app():
+    from scripts.harness import flow
+
+    body = (
+        "| 字段 | 值 |\n"
+        "| :--- | :--- |\n"
+        "| **软件名** | Apache HTTP Server |\n"
+        "| **源码仓库** | https://github.com/apache/httpd |\n"
+        "| **软件版本** | 2.4.72 |\n"
+        "| **openEuler 版本** | 24.03-LTS-SP4 |\n"
+    )
+    task = flow._new_image_task_from_issue(
+        "【新增镜像需求】add Apache HTTP Server on openEuler",
+        body,
+    )
+
+    assert task.app == "httpd"
+    assert task.version == "2.4.72"
+    assert task.os_version == "24.03-lts-sp4"
+    assert task.domain == "Others"
+
+
 def test_issue_dispatch_number_filter_is_optional_for_production_selection():
     from scripts.harness import flow
 

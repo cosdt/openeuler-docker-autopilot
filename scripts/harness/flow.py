@@ -679,6 +679,34 @@ def _issue_finalize(args: argparse.Namespace) -> None:
     )
 
 
+def _new_image_task_from_issue(
+    title: str,
+    body: str,
+    registry: RegistrySnapshot | None = None,
+) -> TaskSpec:
+    fields = parse_issue_request(title, body)
+    snapshot = registry if registry is not None else RegistrySnapshot.load()
+    raw_app = str(fields["package_name"]).strip()
+    entry = snapshot.resolve_app(raw_app)
+    app = (
+        entry.docker_app
+        if entry is not None and entry.docker_app
+        else raw_app
+    )
+    domain = str(fields["domain"]).strip()
+    if entry is not None and entry.domain:
+        domain = entry.domain
+    return TaskSpec.from_workflow_dispatch(
+        {
+            "app": app,
+            "version": fields["app_version"],
+            "os_version": fields["os_version"],
+            "domain": domain,
+            "source_url": fields["source_repo_url"],
+        }
+    )
+
+
 def _issue_dispatch(args: argparse.Namespace) -> None:
     """Claim one 【自动升级需求】 Issue and dispatch its scenario."""
 
@@ -709,15 +737,8 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
         body = str(issue.get("body", "") or "")
         scenario = route_issue(title)
         if scenario == SCENARIO_NEW_IMAGE:
-            fields = parse_issue_request(title, body)
-            return scenario, TaskSpec.from_workflow_dispatch(
-                {
-                    "app": fields["package_name"],
-                    "version": fields["app_version"],
-                    "os_version": fields["os_version"],
-                    "domain": fields["domain"],
-                    "source_url": fields["source_repo_url"],
-                }
+            return scenario, _new_image_task_from_issue(
+                title, body, registry=RegistrySnapshot.load()
             )
         if scenario == SCENARIO_UPGRADE:
             fields = parse_upgrade_issue_request(title, body)

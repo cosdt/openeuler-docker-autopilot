@@ -77,6 +77,28 @@ def test_registry_normalizes_aliases_and_os_versions():
         assert python_entry.name.lower() == "python"
 
 
+def test_fast_path_resolves_display_name_to_canonical_docker_app():
+    new_image = try_fast_parse(
+        _envelope(
+            4,
+            "【新增镜像需求】add Apache HTTP Server on openEuler",
+            "| 字段 | 值 |\n"
+            "| :--- | :--- |\n"
+            "| **软件名** | Apache HTTP Server |\n"
+            "| **源码仓库** | https://github.com/apache/httpd |\n"
+            "| **软件版本** | 2.4.72 |\n"
+            "| **openEuler 版本** | 24.03-LTS-SP4 |\n",
+        ),
+        registry=RegistrySnapshot.load(),
+    )
+    assert new_image is not None
+    assert new_image.intent == "create_image"
+    assert new_image.target.app == "httpd"
+    assert new_image.target.app_display_name == "Apache HTTP Server"
+    assert new_image.target.version == "2.4.72"
+    assert new_image.target.domain == "Others"
+
+
 def test_fast_path_parses_all_three_legacy_scenarios():
     new_image = try_fast_parse(
         _envelope(

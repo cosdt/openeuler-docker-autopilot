@@ -68,10 +68,15 @@ def try_fast_parse(
             )
             if not domain:
                 domain = entry.domain if entry else ""
+            canonical_app = (
+                entry.docker_app
+                if entry is not None and entry.docker_app
+                else app.lower()
+            )
             return RecognizedRequest(
                 intent="create_image",
                 target=RequestTarget(
-                    app=app.lower(),
+                    app=canonical_app,
                     app_display_name=entry.name if entry else app,
                     version=str(fields["app_version"]).strip(),
                     os_version=str(fields["os_version"]).strip().lower(),
