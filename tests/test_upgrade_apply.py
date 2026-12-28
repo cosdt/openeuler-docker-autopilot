@@ -768,6 +768,92 @@ class UpgradePrBodyTest(unittest.TestCase):
         change_section = body.split("## 变更", 1)[1].split("## 验证", 1)[0]
         self.assertEqual(change_section.count("| `rpc/grpc/"), 5)
 
+    def test_open_pr_recomputes_changes_from_final_branch(self) -> None:
+        import json
+        import os
+        import subprocess
+        from scripts.harness import upgrade_open_pr
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+
+            def run(*args: str) -> None:
+                subprocess.run(
+                    ["git", "-C", str(repo), *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            run("init", "-b", "master")
+            run("config", "user.email", "test@example.com")
+            run("config", "user.name", "Test")
+            app = repo / "AI" / "graphiti"
+            (app / "tests").mkdir(parents=True)
+            (app / "tests" / "test.sh").write_text("old\n", encoding="utf-8")
+            (app / "meta.yml").write_text("old\n", encoding="utf-8")
+            run("add", ".")
+            run("commit", "-m", "base")
+            run("update-ref", "refs/remotes/origin/master", "HEAD")
+            (app / "tests" / "test.sh").write_text("new\n", encoding="utf-8")
+            (app / "meta.yml").write_text("new\n", encoding="utf-8")
+            (app / "2.0.0").mkdir()
+            (app / "2.0.0" / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+            run("add", ".")
+            run("commit", "-m", "upgrade")
+
+            captured = {}
+
+            def fake_create(*args, **kwargs):
+                captured["body"] = args[4]
+                return {"web_url": "https://gitcode.com/pr/1"}
+
+            item = self._item()
+            item.update(
+                {
+                    "app": "graphiti",
+                    "domain": "AI",
+                    "version": "2.0.0",
+                    "os_version": "24.03-lts-sp4",
+                    "test_status": "existing",
+                    "changed_files": [
+                        {
+                            "status": "A",
+                            "path": "AI/graphiti/2.0.0/24.03-lts-sp4/Dockerfile",
+                        },
+                        {"status": "M", "path": "AI/graphiti/meta.yml"},
+                    ],
+                }
+            )
+            with mock.patch.object(
+                upgrade_open_pr, "create_pull_request", fake_create
+            ), mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "upgrade_open_pr.py",
+                    "--item",
+                    json.dumps(item),
+                    "--branch",
+                    "auto/version-update/graphiti/2.0.0-oe2403sp4",
+                    "--repo-dir",
+                    str(repo),
+                    "--test-status",
+                    "existing",
+                ],
+            ), mock.patch.dict(os.environ, {"GITCODE_TOKEN": "token"}):
+                self.assertEqual(upgrade_open_pr.main(), 0)
+
+        body = captured["body"]
+        change_section = body.split("## 变更", 1)[1].split("## 验证", 1)[0]
+        self.assertIn("`AI/graphiti/tests/test.sh`", change_section)
+        self.assertIn("`AI/graphiti/2.0.0/Dockerfile`", change_section)
+        self.assertIn("`AI/graphiti/meta.yml`", change_section)
+        self.assertEqual(change_section.count("| `AI/graphiti/"), 3)
+        self.assertNotIn("本次未改动", body)
+        self.assertIn("本次修复该脚本后复用原有测试", body)
+
 
 def test_branch_changes_reads_real_diff() -> None:
     import subprocess

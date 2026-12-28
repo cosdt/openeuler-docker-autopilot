@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -109,6 +110,77 @@ def _change_description(path: str, status: str, item: dict, test_status: str) ->
     if path.endswith("/aarch64.patch"):
         return "新增 aarch64 架构适配补丁"
     return _CHANGE_STATUS_LABELS.get(status, "修改")
+
+
+def changed_files_from_branch(
+    repo_dir: Path, base_branch: str = DEFAULT_TARGET_BRANCH
+) -> list[dict[str, str]]:
+    """按最终分支相对目标基线的真实 diff 生成变更列表。"""
+    base = (base_branch or DEFAULT_TARGET_BRANCH).strip()
+    errors: list[str] = []
+    for ref in (f"origin/{base}", base):
+        result = subprocess.run(
+            ["git", "-C", str(repo_dir), "diff", "--name-status", f"{ref}...HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            errors.append((result.stderr or "").strip())
+            continue
+        entries: list[dict[str, str]] = []
+        for line in (result.stdout or "").splitlines():
+            if not line.strip():
+                continue
+            fields = line.split("\t")
+            status = fields[0].strip()
+            if len(fields) >= 3 and status[:1] in {"R", "C"}:
+                entries.append({"status": status[:1], "path": fields[2].strip()})
+            elif len(fields) >= 2:
+                entries.append(
+                    {"status": status[:1] or "M", "path": fields[1].strip()}
+                )
+        return entries
+    detail = "; ".join(error for error in errors if error) or "unknown git error"
+    raise RuntimeError(f"cannot compute final branch diff against {base}: {detail}")
+
+
+def _resolve_test_status(
+    item: dict,
+    changed_files: list[dict[str, str]],
+    test_status: str,
+    repo_dir: Path | None = None,
+) -> str:
+    """按最终分支 diff 修正 tests/test.sh 状态，避免沿用 prepare 旧值。"""
+    domain = str(item.get("domain", "") or "")
+    app = str(item["app"])
+    app_path = f"{domain}/{app}" if domain else app
+    test_path = f"{app_path}/tests/test.sh"
+    test_entry = next(
+        (
+            entry
+            for entry in changed_files
+            if entry.get("path") == test_path
+            or entry.get("path") == f"{app_path}/test.sh"
+        ),
+        None,
+    )
+    if test_entry is not None:
+        status = test_entry.get("status", "M")
+        if status == "A":
+            return "added"
+        if status == "M":
+            if test_status in {"existing-fixed", "existing-repaired"}:
+                return test_status
+            return "existing-repaired"
+        if status == "D":
+            return "pending"
+    if repo_dir is not None:
+        exists = (repo_dir / test_path).is_file() or (
+            repo_dir / app_path / "test.sh"
+        ).is_file()
+        return "existing" if exists else "pending"
+    return test_status
 
 
 def _change_rows(item: dict, test_status: str) -> list[tuple[str, str]]:
@@ -222,6 +294,14 @@ def main() -> int:
         action="store_true",
         help="关联 Issue 但不让 PR 合入时自动关闭它（多 OS 升级 PR 场景使用）",
     )
+    parser.add_argument(
+        "--repo-dir",
+        default="",
+        help=(
+            "已检出的最终升级分支目录；提供后按该分支相对 --base 的真实 diff "
+            "重新计算变更文件与测试状态，覆盖 item 中的旧快照"
+        ),
+    )
     args = parser.parse_args()
 
     import json
@@ -230,6 +310,25 @@ def main() -> int:
     token = (os.environ.get("GITCODE_TOKEN") or "").strip()
     if not token:
         raise SystemExit("GITCODE_TOKEN is required to open the upgrade PR")
+
+    repo_dir = Path(args.repo_dir).resolve() if args.repo_dir else None
+    if repo_dir is not None:
+        if not (repo_dir / ".git").exists():
+            raise SystemExit(f"repo dir is not a git checkout: {repo_dir}")
+        try:
+            actual_changes = changed_files_from_branch(repo_dir, args.base)
+        except RuntimeError as error:
+            raise SystemExit(str(error)) from error
+        if not actual_changes:
+            raise SystemExit(
+                f"final branch has no diff against {args.base}; refusing to open PR"
+            )
+        item = {**item, "changed_files": actual_changes}
+        test_status = _resolve_test_status(
+            item, actual_changes, args.test_status, repo_dir=repo_dir
+        )
+    else:
+        test_status = args.test_status
 
     target_repo = normalize_repo(args.target_repo) or DEFAULT_TARGET_REPO
     push_repo = normalize_repo(args.push_repo) or target_repo
@@ -246,7 +345,7 @@ def main() -> int:
         build_title(item),
         build_body(
             item,
-            args.test_status,
+            test_status,
             args.run_url,
             issue_number=0 if args.no_close_related_issue else args.issue_number,
         ),

@@ -309,6 +309,13 @@ jobs:
           "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
             -r requirements.txt
 
+      - name: Clone final upgrade branch
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/${{ inputs.push_repo }}.git"
+          destination: pr-source-repo
+          branch: ${{ inputs.branch }}
+
       - name: Download task item
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -327,11 +334,15 @@ jobs:
             echo "validation did not pass on both architectures; skip PR"
             exit 0
           fi
+          git -C pr-source-repo fetch \
+            "https://oauth2:${GITCODE_TOKEN}@gitcode.com/${TARGET_REPO}.git" \
+            "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
           item="$(cat "${RUNNER_TEMP}/os-task/${{ inputs.os_version }}/item.json")"
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_open_pr.py \
             --item "${item}" \
             --branch "${{ inputs.branch }}" \
             --push-repo "${{ inputs.push_repo }}" \
+            --repo-dir pr-source-repo \
             --test-status "${{ inputs.test_status }}" \
             --issue-number "${{ inputs.issue_number || 0 }}" \
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

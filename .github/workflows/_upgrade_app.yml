@@ -592,16 +592,27 @@ jobs:
           "${RUNNER_TEMP}/phase1-venv/bin/python" -m pip install \
             -r requirements.txt
 
+      - name: Clone final upgrade branch
+        uses: ./.github/actions/clone-retry
+        with:
+          url: "https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/${{ needs.prepare.outputs.push_repo }}.git"
+          destination: pr-source-repo
+          branch: ${{ needs.prepare.outputs.branch }}
+
       - name: Create cross-repo PR
         id: pr
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           ITEM: ${{ needs.prepare.outputs.item_json || inputs.item }}
         run: |
+          git -C pr-source-repo fetch \
+            "https://oauth2:${GITCODE_TOKEN}@gitcode.com/${TARGET_REPO}.git" \
+            "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/upgrade_open_pr.py \
             --item "$ITEM" \
             --branch "${{ needs.prepare.outputs.branch }}" \
             --push-repo "${{ needs.prepare.outputs.push_repo }}" \
+            --repo-dir pr-source-repo \
             --test-status "${{ needs.prepare.outputs.test_status }}" \
             --issue-number "${{ inputs.issue_number || 0 }}" \
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
