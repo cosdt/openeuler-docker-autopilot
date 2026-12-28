@@ -33,7 +33,6 @@
 | ① 新增应用镜像 | GitCode Issue（`【自动升级需求】add <app> <version> docker image on openEuler <version>`） | PR：完整镜像目录 + 文档 + 测试 |
 | ② 应用上游版本升级 | GitCode Issue（`【自动升级需求】upgrade <app> to <version> on openEuler <version>`，正文带上游证据字段）/ 手动 | PR：新版本镜像目录（或审计修复）+ conda 版本登记 |
 | ③ openEuler 大版本升级 | GitCode Issue（`【自动升级需求】upgrade openEuler to <version>`） | 一任务一 PR：应用新增 oe 版本子目录 |
-| ④ 存量补功能测试 | 手动指定软件名 | PR：`tests/test.sh` + Dockerfile 空行 |
 
 > PR CI 失败修复抽成可复用的手动组件（`_ci_repair.yml`），不再自动轮询，不作为独立场景。
 
@@ -104,13 +103,10 @@ easysoftware 的 SMTP 邮件通知改为 GitHub Actions workflow 通知 + PR/Iss
 | 一 | 场景一：新增应用镜像 | 创建标题为 `【自动升级需求】add ...` 的 Issue 后，无人工介入即产出通过全部门禁、双架构构建与测试均有证据的 PR |
 | 二 | 场景二：应用上游版本自动升级 | GitCode `【自动升级需求】upgrade ...` Issue 驱动：缺新版本即补测试 + AI 依证据生成 Dockerfile + 双架构验证；已是最新则审计并修复，一应用一 PR |
 | 三 | 场景三：openEuler 大版本升级 | GitCode `【自动升级需求】upgrade openEuler to <version>` Issue 驱动：控制器按领域串行推进，每个任务完成 prepare → 4 轮双架构校验 → 封存 → PR，并回写 Issue 汇总 |
-| 四 | 场景四：功能测试脚本补齐 | 手动指定软件后，为最新镜像目录产出通过 KunpengTest 静态校验的一软件一 PR（附 Dockerfile 空行触发目标仓构建 + 功能测试 CI） |
 
 **场景二的来源与边界：** 取代社区 anitya + easysoftware-autoupgrade 的升级链路。版本与上游证据由 GitCode `【自动升级需求】upgrade ...` Issue 提供（旧标题已下线），扫描阶段只对比目标仓已有目录；Dockerfile 由 AI 结合证据包与固定上游源码重新生成，目录复制与元数据登记由确定性代码承担。目标版本已存在时不跳过，审计后由修复 Agent 更新 Dockerfile 与 `doc/image-info.yml` 并开 PR。
 
 **CI 修复组件的来源与边界：** 完整移植自 [docker-images-workflow](https://github.com/FdeCad/docker-images-workflow)，保留其独立子系统（`scripts/stages/`、`scripts/watch/`、`config/watchlist.json` 与 `ci_*` 库），仅适配本仓的 Runner 标签、锁定工具链与凭据约定。它与其它场景不共享 TaskSpec / 候选包 / 门禁体系——它操作的是目标仓已有的 PR，不生成新的镜像目录，且只保留手动 / 显式 dispatch 入口。
-
-**场景四的来源与边界：** 目标仓把功能测试与 CI 构建绑定（Dockerfile 变更即构建，成功后按 `{app}/tests/test.sh` 执行功能测试），但存量应用大多缺测试脚本。场景四手动指定软件名后，定位目标仓该软件的最新镜像目录，Agent 按 [KunpengTest 规范](https://github.com/opensourceways/upstream-dashboard/blob/KunpengTest/README.md)生成脚本，静态校验通过后一软件一 PR，并给该软件最新 Dockerfile 追加一个空行以触发目标仓绑定的构建 + 测试 CI。它复用场景一的 Agent 运行时（`agent_runtime.run_agent`）与场景二的 fork / 跨仓 PR 交付，但脚本规范独立（KunpengTest：禁 `set -e`、脚本内自拉服务、五个注入环境变量、PASS/FAIL 输出约定），不做实跑验证（仅静态校验，失败重试 2 轮后写 `testgen-log` 分支的 exhausted 标记转人工）。不再定时轮询外部服务，也不再批量扫描。
 
 **写入目标的分级。** 阶段一的写入目标限定为测试仓，生产仓需显式配置开启。配置缺失、为空或错误时一律解析为测试仓，任何情况下都不得回退到生产仓——自动化对目标仓持有 push 权限，误写的代价由社区承担。
 
@@ -891,8 +887,6 @@ openeuler-docker-images-workflow/
 │   │   ├── _upgrade_app.yml           # 场景二：单应用升级组件
 │   │   ├── monitor_oe_upgrade_issues.yml # 场景三：控制器（按 Issue 编号派发任务）
 │   │   ├── oe_upgrade_worker.yml      # 场景三：单任务 worker（prepare → 4 轮 → 封存 → PR）
-│   │   ├── upgrade_openeuler_versions.yml # 场景三：旧批量入口（已禁用）
-│   │   ├── generate_test_scripts.yml  # 场景四：功能测试脚本补齐（手动单应用）
 │   │   └── test-e2e.yml              # 开发自测（不创建真实 PR）
 │   └── agents/
 │       ├── image-creator.md           # Image Creator（生成者）
@@ -903,7 +897,7 @@ openeuler-docker-images-workflow/
 │       ├── upgrade-fixer.md           # 场景二：审计后修复 Agent
 │       ├── ci-failure-analyst.md      # CI 修复组件：失败诊断师
 │       ├── dockerfile-builder.md      # CI 修复组件：容器构建修复工程师
-│       ├── testgen-creator.md         # 场景四：KunpengTest 测试脚本生成者
+│       ├── testgen-creator.md         # 场景二：KunpengTest 测试脚本生成者
 │       └── code-fixer.md              # Fixer（修复者，内置故障分析）
 ├── config/
 │   └── watchlist.json                 # CI 修复组件：仓库列表与扫描参数（仅手动）

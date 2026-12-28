@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Stage: 场景四单软件功能测试脚本生成（testgen_generate）
+Stage: 单软件功能测试脚本生成（testgen_generate）
 
 对一个缺 test.sh 的存量应用：AI Agent 按 KunpengTest 规范生成
 {domain}/{app}/tests/test.sh → 静态校验（失败带报告重试，最多 2 轮）→

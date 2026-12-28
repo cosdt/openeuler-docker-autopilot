@@ -13,7 +13,7 @@ Stage: 场景二「已是最新版本」的 AI 审计（upgrade_audit）
 测试脚本和上游证据一起交给 ``upgrade_auditor`` Agent 做语义审计。修复有两种交付方式：
 
 - ``--prepare``：调用 ``upgrade_fixer`` 修正 Dockerfile 与 ``doc/image-info.yml``；
-  若该应用没有功能测试脚本，复用场景四的 testgen Creator 链路生成
+  若该应用没有功能测试脚本，复用 testgen Creator 链路生成
   ``tests/test.sh`` 一并提交（生成失败不阻断修复）；过确定性校验后只推送修复
   分支，并写出 ``task-spec.json`` / ``delivery.json``，供双架构原生校验与后续
   开 PR 使用；
@@ -551,7 +551,7 @@ def _reset_workspace(repo_dir: Path) -> None:
 
 
 def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
-    """缺功能测试时按场景四的 testgen 链路补一个 ``tests/test.sh``。
+    """缺功能测试时按 testgen 链路补一个 ``tests/test.sh``。
 
     复用 ``testgen_generate.generate_test_script``：在单应用总超时预算内最多
     运行三轮 Creator，每轮都以 KunpengTest 静态契约收口。生成失败只记日志、

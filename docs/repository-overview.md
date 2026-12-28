@@ -10,7 +10,7 @@
 
 仓库本身不是镜像仓库，而是一套 **GitHub Actions 驱动的自动化流水线**：输入是 Issue / 事件 / PR 标签，输出是规范化的镜像目录或「最小 diff 的修复 PR」。
 
-系统只建设四个场景：**新增应用镜像（场景一）、应用上游版本自动升级（场景二）、openEuler 大版本升级（场景三）、存量镜像功能测试脚本补齐（场景四）**。另有可复用的 **PR CI 失败修复组件**（手动 / 显式调用，不再自动轮询）。
+系统只建设三个场景：**新增应用镜像（场景一）、应用上游版本自动升级（场景二）、openEuler 大版本升级（场景三）**。另有可复用的 **PR CI 失败修复组件**（手动 / 显式调用，不再自动轮询）。
 
 ---
 
@@ -21,22 +21,20 @@
 1. **社区希望新增一个应用镜像**（场景一）——需要研究上游构建方式，按仓库规范写 Dockerfile、`meta.yml`、README、`doc/image-info.yml`，还要补一套能证明镜像真的可用的功能测试；
 2. **应用上游发布了新版本**（场景二）——需要为存量应用补一个新版本镜像目录：复制目录骨架、按上游版本与证据重新生成 Dockerfile、补 `meta.yml` 与功能测试，机械但量大；版本号与上游证据由 GitCode `【自动升级需求】` Issue 提供；
 3. **openEuler 发布新版本**（场景三）——所有存量应用都要补齐新 openEuler 版本的镜像，批量且机械；
-4. **存量镜像缺功能测试脚本**（场景四）——目标仓已把功能测试与 CI 构建绑定（Dockerfile 变更即构建，成功后按 `{app}/tests/test.sh` 执行功能测试），但多数应用没有测试脚本，需要按 [KunpengTest 规范](https://github.com/opensourceways/upstream-dashboard/blob/KunpengTest/README.md)批量补齐；
 
-场景一、三共享同一批固定规范，但也都夹着不确定的部分：上游依赖怎么装、服务怎么起、构建失败怎么修。前者适合代码，后者适合 Agent。场景二处理版本升级——目标版本与上游证据由触发 Issue 提供，扫描阶段只负责定位目标仓目录，Dockerfile 由 AI 依证据与固定上游源码重新生成，目录复制与元数据登记由确定性代码承担。场景四与场景一共享「Agent 生成 + 静态校验」的质量机制，但脚本规范遵循目标仓 CI 的 KunpengTest 约定（禁 `set -e`、脚本内自拉服务、注入五个环境变量），走独立的「手动指定软件 → 定位镜像 → 生成 → 校验 → 提 PR」链路。PR CI 失败修复抽成独立手动组件 `_ci_repair.yml`，升级 PR 的 CI 失败时由人工决定是否触发。
+场景一、三共享同一批固定规范，但也都夹着不确定的部分：上游依赖怎么装、服务怎么起、构建失败怎么修。前者适合代码，后者适合 Agent。场景二处理版本升级——目标版本与上游证据由触发 Issue 提供，扫描阶段只负责定位目标仓目录，Dockerfile 由 AI 依证据与固定上游源码重新生成，目录复制与元数据登记由确定性代码承担。PR CI 失败修复抽成独立手动组件 `_ci_repair.yml`，升级 PR 的 CI 失败时由人工决定是否触发。
 
 ---
 
-## 3. 四个场景总览
+## 3. 三个场景总览
 
 | 场景 | 触发源 | 执行内容 | 输出 |
 |---|---|---|---|
 | **① 新增应用镜像** | GitCode Issue（`【自动升级需求】add <app> <version> docker image on openEuler <version>`） | 解析需求 → 生成镜像文件与测试 → 门禁 → 双架构构建测试 → 有界修复 | 单个应用的完整镜像目录 PR |
 | **② 应用自动升级** | GitCode Issue（`【自动升级需求】upgrade <app> to <version> on openEuler <version>`，正文带上游证据字段）/ 手动 | 解析 Issue 证据 → 对比已有目录 → 缺新版本：补功能测试 + AI 依证据包生成 Dockerfile + 确定性目录/元数据落盘 + 双架构原生验证；已是最新：AI 审计后修复 Dockerfile 与 doc/image-info.yml | 一应用一 PR |
 | **③ openEuler 版本升级** | GitCode Issue（`【自动升级需求】upgrade openEuler to <version>`，正文给 Scope）/ 手动 | 控制器按 Issue 固定请求 → 单领域串行规划 → 一次派发一个任务（prepare → 4 轮双架构校验 → 封存 → PR）→ 回写 Issue 汇总 | 一任务一 PR，Issue 持续更新进度 |
-| **④ 功能测试脚本补齐** | 手动触发（指定软件名） | 定位该软件最新镜像目录 → AI 按 KunpengTest 规范生成 `tests/test.sh` → 静态校验（失败重试 2 轮） | 一软件一 PR（含 Dockerfile 空行触发目标仓构建 + 功能测试） |
 
-场景 ①/③ 共享同一套「生成 → 门禁 → 双架构验证 → 交付」能力，差异只在触发输入与调度；场景 ③ 由 `【自动升级需求】upgrade openEuler to <version>` Issue 驱动，控制器固定请求与 `base_sha`，一次只推进一个任务，避免整批并发抢占构建机。场景 ② 由 GitCode Issue 提供版本与上游证据，扫描阶段只对比目标仓已有目录，Dockerfile 由 AI 结合证据包重新生成（不做版本串机械替换），补测试也调用 AI，目录复制与元数据登记由确定性代码承担；已是最新版本的应用不跳过，审计后由修复 Agent 更新 Dockerfile 与 `doc/image-info.yml` 并开 PR。场景 ④ 走独立的「手动指定软件 → 定位镜像 → 生成 → 静态校验 → 提 PR」链路，一次运行只处理一个应用。
+场景 ①/③ 共享同一套「生成 → 门禁 → 双架构验证 → 交付」能力，差异只在触发输入与调度；场景 ③ 由 `【自动升级需求】upgrade openEuler to <version>` Issue 驱动，控制器固定请求与 `base_sha`，一次只推进一个任务，避免整批并发抢占构建机。场景 ② 由 GitCode Issue 提供版本与上游证据，扫描阶段只对比目标仓已有目录，Dockerfile 由 AI 结合证据包重新生成（不做版本串机械替换），补测试也调用 AI，目录复制与元数据登记由确定性代码承担；已是最新版本的应用不跳过，审计后由修复 Agent 更新 Dockerfile 与 `doc/image-info.yml` 并开 PR。
 
 ---
 
@@ -45,14 +43,14 @@
 | 项 | 内容 |
 |---|---|
 | 主要操作对象 | `openeuler/openeuler-docker-images`（GitCode） |
-| 场景一/二/三/四交付方式 | **测试模式**：分支推送到配置的 fork 仓库，再向目标仓提跨仓 PR |
+| 场景一/二/三交付方式 | **测试模式**：分支推送到配置的 fork 仓库，再向目标仓提跨仓 PR |
 | 生产直推模式 | `direct_branch_pr` 已在 `DeliveryConfig` 中定义，但未接入任何 workflow，需显式开启 |
 | 场景二升级落点 | 分支 `auto/version-update/<app>/<version>-<oe_tag>`，推送到 `GITCODE_FORK_REPO`（留空则直推目标仓）后提跨仓 PR |
 | CI 修复组件落点 | 源仓库分支 `fix/<pr_number>` 与 `fix:` 前缀的 Fix PR；可用 `GITCODE_FORK_REPO` 改为推 fork |
 | 监控范围 | 仅 CI 修复组件的 `config/watchlist.json`（`openeuler/openeuler-docker-images`，标签 `ci_failed`），**手动扫描**；各场景的正式入口是 GitCode Issue，不轮询外部版本服务 |
 | 写权限边界 | Agent 在生成/升级/修复阶段无任何仓库写能力；git 与平台写操作集中在验证通过之后的确定性交付代码里 |
 
-**生成类场景只增不改**：场景一 / 三 / 四的存量镜像目录视为只读，由四层机制保证——`git diff` 差分检查、`meta.yml`/`README.md` 仅允许末尾追加、`<app-ver, oe-ver>` 幂等检查、提 PR 前按标题去重。场景二只新增版本目录并追加 `meta.yml`，不修改存量版本目录。
+**生成类场景只增不改**：场景一 / 三的存量镜像目录视为只读，由四层机制保证——`git diff` 差分检查、`meta.yml`/`README.md` 仅允许末尾追加、`<app-ver, oe-ver>` 幂等检查、提 PR 前按标题去重。场景二只新增版本目录并追加 `meta.yml`，不修改存量版本目录。
 
 ---
 

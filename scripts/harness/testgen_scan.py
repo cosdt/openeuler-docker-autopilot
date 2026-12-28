@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Stage: 场景四 —— 指定软件的目标镜像解析（testgen_resolve）
+Stage: 指定软件的目标镜像解析（testgen_resolve）
 
 手动触发场景：给定一个软件名，在目标仓克隆里定位它的最新镜像目录
 `{domain}/{app}/{version}/{os_version}/Dockerfile`，产出 testgen_generate

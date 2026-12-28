@@ -35,7 +35,7 @@ _TEST_STATUS_TEXT = {
     ),
     "pending": (
         "该应用缺 `tests/test.sh`，本次生成未通过"
-        "（不阻断本次升级，可手动触发「Generate Test Scripts（生成功能测试脚本）」工作流补全）"
+        "（不阻断本次升级，测试脚本待补）"
     ),
 }
 

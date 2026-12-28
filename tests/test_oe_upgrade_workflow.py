@@ -6,7 +6,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / ".github" / "workflows" / "monitor_oe_upgrade_issues.yml"
 WORKER = ROOT / ".github" / "workflows" / "oe_upgrade_worker.yml"
-LEGACY = ROOT / ".github" / "workflows" / "upgrade_openeuler_versions.yml"
 ROUND = ROOT / ".github" / "workflows" / "_create_new_image_rounds.yml"
 FINALIZE = ROOT / ".github" / "workflows" / "finalize_issue.yml"
 
@@ -99,16 +98,6 @@ def test_worker_reports_preparation_gate_failures_as_contract():
         "${{ steps.gate.outcome == 'failure' && 'contract' || 'generation' }}"
     )
     assert "needs.prepare.outputs.failure_reason" in result_step["env"]["REASON"]
-
-
-def test_legacy_batch_upgrade_workflow_is_disabled_not_parallelized():
-    data = _load(LEGACY)
-    trigger = _on(data)
-
-    assert set(trigger) == {"workflow_dispatch"}
-    assert set(data["jobs"]) == {"disabled"}
-    assert "_upgrade_versions.yml" not in LEGACY.read_text()
-    assert "matrix" not in LEGACY.read_text()
 
 
 def test_worker_passes_dynamic_architecture_and_task_namespace_to_rounds():

@@ -45,11 +45,11 @@ openEuler 社区维护着一批应用容器镜像。系统覆盖三个场景，�
 2. **应用上游发布了新版本**（场景二）——需要为存量应用补一个新版本镜像目录与测试，还要判断已有最新版本的 Dockerfile 是否可信，量大且需要理解上游构建方式。
 3. **openEuler 发布新版本**（场景三）——所有存量应用都要补齐新 openEuler 版本的镜像，批量且机械。
 
-场景一、三两类工作共享同一批固定规范，但也都夹着不确定的部分：上游依赖怎么装、服务怎么起、构建失败怎么修。前者适合代码，后者适合 Agent。场景二处理的是版本升级：目标版本与上游证据由 GitCode `【自动升级需求】upgrade ...` Issue 提供，扫描阶段只负责定位目标仓目录，目录复制与元数据登记是确定性的，但 Dockerfile 必须结合 Issue 证据与固定上游源码重新生成，目标版本目录已存在时还要审计现有镜像，因此 AI 同时承担生成与审计。场景四与场景一共享「Agent 生成测试 + 静态校验」的质量机制，但脚本规范遵循目标仓 CI 的 KunpengTest 约定（禁 `set -e`、脚本内自拉服务、注入五个环境变量），走独立的**手动指定软件 → 定位镜像 → 生成 → 校验 → 提 PR** 链路。
+场景一、三两类工作共享同一批固定规范，但也都夹着不确定的部分：上游依赖怎么装、服务怎么起、构建失败怎么修。前者适合代码，后者适合 Agent。场景二处理的是版本升级：目标版本与上游证据由 GitCode `【自动升级需求】upgrade ...` Issue 提供，扫描阶段只负责定位目标仓目录，目录复制与元数据登记是确定性的，但 Dockerfile 必须结合 Issue 证据与固定上游源码重新生成，目标版本目录已存在时还要审计现有镜像，因此 AI 同时承担生成与审计。
 
 ### 解决方案
 
-本项目用一套流水线覆盖四个场景。场景一 / 三**共享同一套生成、门禁、双架构验证与交付能力**，差异只在触发输入与调度方式；场景二由 GitCode `【自动升级需求】upgrade ...` Issue 提供版本与上游证据，对落后应用做**AI 依证据生成 Dockerfile + 双架构原生验证 + 一应用一 PR**，对目标版本目录已存在的应用做**AI 审计与修复**；场景四为存量应用补功能测试脚本，走独立的**手动指定软件 → 定位镜像 → 生成 → 校验 → 提 PR** 链路：
+本项目用一套流水线覆盖三个场景。场景一 / 三**共享同一套生成、门禁、双架构验证与交付能力**，差异只在触发输入与调度方式；场景二由 GitCode `【自动升级需求】upgrade ...` Issue 提供版本与上游证据，对落后应用做**AI 依证据生成 Dockerfile + 双架构原生验证 + 一应用一 PR**，对目标版本目录已存在的应用做**AI 审计与修复**：
 
 | 场景 | 触发源 | 执行内容 | 输出 |
 |------|--------|----------|------|
@@ -132,7 +132,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | **容器内逐条执行式修复** | 不在文本上盲改：在自托管 Runner 的容器里逐条执行 Dockerfile 指令、失败即修，跑通后反推 Dockerfile 并用 `docker build` 验证 |
 | **精准日志抓取** | 从 PR 评论表格逐行解析 FAILED 行，只取实际失败架构的构建 job 日志、排除 trigger/编排层；日志与 `ci_failed` 状态矛盾时主动标记「证据不足」而不是猜根因 |
 | **CI 失败知识库** | [`failure-patterns/ci-failure-patterns.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/blob/main/failure-patterns/ci-failure-patterns.md) 按失败模式归档，修复通过 CI 后追加案例，下次诊断参考（独立知识库仓） |
-| **生成类场景只增不改** | 场景一 / 三 / 四的存量镜像目录只读，`meta.yml` / README 仅允许末尾追加，由 `gate_diff.py` 差分强制；场景二升级新增版本目录，并在 `meta.yml`、README / `doc/image-info.yml` 的版本表里追加新版本行（旧行保留） |
+| **生成类场景只增不改** | 场景一 / 三的存量镜像目录只读，`meta.yml` / README 仅允许末尾追加，由 `gate_diff.py` 差分强制；场景二升级新增版本目录，并在 `meta.yml`、README / `doc/image-info.yml` 的版本表里追加新版本行（旧行保留） |
 | **可复现工具链** | hadolint / jq / opencode 版本与 SHA256 锁定在 `.github/toolchain.lock.yml`，Python 依赖锁定在 `python-phase1.lock.txt` |
 | **失败可追踪** | 无法自动收敛时保留构建、测试与修复证据，标记为 `failure` 并回写失败摘要交维护者判断 |
 
@@ -143,7 +143,6 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 | 一 | 场景一：新增应用镜像 | **已打通**。完整走通「Issue 认领 → 生成 → 门禁 → 4 轮双架构验证 → 候选封存 → fork 分支 → 跨仓 PR」 |
 | 二 | 场景二：应用自动升级 | **已打通**。GitCode Issue 提供版本与上游证据 → 对比目标仓已有目录 → 缺测试则补 → 确定性复制 + Dockerfile 由 AI 依证据生成 + `meta.yml` → 双架构原生验证 → 一应用一 PR（`monitor_auto_upgrade_issues.yml` → `upgrade_upstream_versions.yml`）。原 PR CI 修复链路保留为手动组件 `_ci_repair.yml` |
 | 三 | 场景三：openEuler 版本升级 | **已打通**。GitCode `【自动升级需求】upgrade openEuler to <version>` Issue 驱动：控制器按 Issue 生成固定请求 → 单领域串行规划 → 每个任务派生 worker 完成 Prepare / 双架构校验 / 封存 / PR → 回写活动汇总（`monitor_oe_upgrade_issues.yml` → `oe_upgrade_worker.yml`） |
-| 四 | 场景四：功能测试脚本补齐 | **已打通（手动触发）**。指定软件名 → 定位目标仓最新镜像目录 → Agent 按 KunpengTest 规范生成 `tests/test.sh` → 静态校验（失败重试 2 轮）→ 一软件一 PR（`generate_test_scripts.yml`）；需配置 `GITCODE_FORK_REPO` 与 `TESTGEN_RUNNER_LABELS` |
 
 > 升级版本与上游证据由 GitCode `【自动升级需求】` Issue 提供，手动触发时可由软件清单兜底；版本发现只读 Issue 与本地清单，不发起外部版本查询。PR CI 失败修复不再自动轮询，改为手动 / 显式调用（见 [4.6](#46-pr-ci-修复组件手动)）。
 
@@ -349,11 +348,8 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 | `CI_FIX_ARM64_RUNNER_LABELS` | CI 修复组件 arm64 首修 / 复验 Job 的 runner 标签（必须 arm64） | `["self-hosted","Linux","ARM64","oe-fix-arm64"]` |
 | `CI_FIX_BUILD_CACHE_DIR` | arm64 复验的持久 BuildKit 层缓存目录（自托管机器上的路径，跨 run 复用；留空则退化为不缓存的 `docker build`） | `<runner.workspace>/ci-fix-buildkit-cache` |
 | `CI_FIX_BUILDKIT_BUILDER` | 缓存用的 buildx builder 名（不存在则自动创建 docker-container builder） | `oe-ci-fix` |
-| `TESTGEN_RUNNER_LABELS` | 场景四 generate Job 的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-image-x86"]` |
 | `ISSUE_POLL_RUNNER_LABELS` | Issue 轮询 / 回写 / 磁盘巡检轮询机 Job 的 runner 标签，JSON 数组；未设置时回退到下述默认值，线上实际取值见 hwy2 轮询机（ARM64） | `["self-hosted","Linux","X64","oe-issue-poll"]` |
 | `RUNNER_DISK_MIN_FREE_GIB` | Runner 磁盘巡检的清理阈值（GiB） | `70` |
-
-场景四复用场景一的 Agent 栈（`gateway/deepseek-v4-pro` + 网关 provider 注入），跨仓 PR 与场景二共用 `GITCODE_FORK_REPO`。
 
 **所有场景共用一套服务商配置**，唯一事实来源是 [`scripts/lib/ai_provider.py`](scripts/lib/ai_provider.py)：模型、provider id、baseURL、API Key 与超时都从同一组环境变量解析。最少只需配置 `AI_API_KEY`（或兼容的 `DEEPSEEK_API_KEY`），其余参数都有默认值。
 
@@ -372,8 +368,6 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 场景二的正式入口是 GitCode **`【自动升级需求】upgrade <app> to <version> on openEuler <version>` Issue**：标题给出应用名、目标版本与 openEuler 版本，正文用平铺字段给出上游证据（旧的 JSON 证据块仍可识别）。运行 `monitor_auto_upgrade_issues.yml` 认领待处理 Issue 后，把 `app` / `version` / `os_version` / `evidence` / `source_issue` 派发给 **App Version Upgrade**，流程口径是：Issue 证据 → 对比两个目标仓已有目录 → 驱动镜像构建与测试生成，最终是否通过由双架构构建与功能测试决定。也可手动触发该工作流，用 `app` 指定单个应用并给 `version` / `source_url`；手动路径不带证据时回落到最小 manual 证据，不传 `app` 即按清单全量扫描。`limit` 控制单轮最多升级几个应用。并发组按 `app` 隔离（`app-version-upgrade-<app>`，app 为空时按 ref）：逐 app 派发时不同应用并行、同一应用串行，避免固定并发组下排队 run 互相顶掉丢请求。
 
 CI 修复组件（**Fix PR CI failures**）只保留手动 / 显式调用：`workflow_dispatch` 指定 `source_repo` / `pr_number` / `source_platform` 触发一次完整修复链（会真实写 fix 分支与 Fix PR），可用 `x64_runner_labels` / `amd64_runner_labels` / `arm64_runner_labels` 临时指定机器。**Watch CI failed PRs** 也只保留手动触发，不再有 cron。
-
-场景四的入口是 **Generate Test Scripts**：只支持 `workflow_dispatch` 手动触发，`app` 必填（目标仓目录名，如 `kvrocks`），同名应用跨域时用 `domain` 消歧，`source_url` 可选（仅作为生成提示）。应用不存在、已有 `tests/test.sh` 或缺 Dockerfile 会直接失败，不会静默跳过。
 
 ### 2.5 单测门禁
 
@@ -525,7 +519,7 @@ plan-repairs/repair 任一验证失败时自动挑出失败应用，在原分支
 - **确定性落盘**（[`version_upgrade.py`](scripts/lib/version_upgrade.py)）：把该应用最新的 `{old_version}/{os}/` 复制为 `{new_version}/{os}/`，写入 AI 生成的 Dockerfile，更新应用根目录 `README.md` / `doc/image-info.yml` 的版本号，并向 `meta.yml` 追加 `{new_version}-{oe_tag}` 条目。失败时清理半成品目录。
 
   `doc/image-info.yml` 遵循「**有则必写，无则跳过**」：文件存在时，新版本行必须先复制一条已有版本表行再替换版本串；如果该应用目录名不是版本表里的形态（例如 scann 的目录是提交短哈希、还混有一个纯数字目录），就改用版本表里真实存在且与目标最接近的行当模板。连模板都找不到时**直接失败并回滚**，绝不产出「PR 正文声称已登记、实际没写」的分支。文件不存在则跳过，不影响升级。
-- **补测试**（复用场景四）：应用没有 `tests/test.sh` 时调用 `testgen_generate.generate_test_script`，把上游证据作为额外上下文；生成失败**不阻断**升级，PR 正文标注「测试脚本待补」。
+- **补测试**：应用没有 `tests/test.sh` 时调用 `testgen_generate.generate_test_script`，把上游证据作为额外上下文；生成失败**不阻断**升级，PR 正文标注「测试脚本待补」。
 - **双架构原生验证**：x86_64 / aarch64 各自真实构建并跑功能测试，不使用 QEMU；任一架构失败则不开 PR，证据留在 artifact，分支保留供自动/人工修复继续处理。
 - **App note 自动沉淀**：升级、修复、审计 Agent 都会在 JSON 里返回 `app_note`；流水线把本次经验写入 [`app-notes/<app>.md`](https://github.com/cosdt/openeuler-docker-images-KonwledgeBase/tree/main/app-notes) 的「自动沉淀」章节。同一 `version/os_version` 原地替换，人工正文与 YAML front matter（构建预算等）保持不变；note 推到 `auto/app-note/<app>` 分支并开独立 notes PR，不阻塞升级 PR。仓库需允许 GitHub Actions 创建 PR（`Settings → Actions → General`），发布步骤失败只记日志、不影响升级结果。
 - **分支**：`auto/version-update/<app>/<version>-<oe_tag>`，推送到 `GITCODE_FORK_REPO`（留空则直推目标仓），再从 fork 向目标仓提跨仓 PR。
@@ -677,8 +671,6 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 **双架构与修复。** 每个 round 在 `oe-upgrade-x64` / `oe-upgrade-arm64` 上原生构建并运行共享测试，同一候选在两个架构都通过才算收敛；失败由 Fixer 有界修复，最多 4 轮后停止并保留证据。
 
 **失败与跳过。** 单个任务失败会写 Issue 评论并记录，活动继续推进后续任务；目标分支已有同名 PR 的任务跳过；规划阶段缺少可用源版本、版本号不可比较等计入 plan summary，不阻塞其他任务。全部任务结束后控制器写活动汇总：还有待合入 PR 时把 Issue 置为「已挂起」保持打开，没有待合入 PR 也没有失败时直接置「已完成」并关闭。场景三一个跟踪 Issue 关联多个 PR，所以 PR 上关闭关联 Issue 的能力被显式关掉（`--no-close-related-issue`），避免单个 PR 合入就关掉整批。
-
-> 旧的批量入口 [`upgrade_openeuler_versions.yml`](.github/workflows/upgrade_openeuler_versions.yml) 已禁用，只保留提示。
 
 ---
 
@@ -858,14 +850,12 @@ openeuler-docker-images-workflow/
 │   │   ├── _create_new_image_rounds.yml     # ① 单轮验证-修复-决策组件
 │   │   ├── upgrade_upstream_versions.yml    # ② 应用自动升级主编排（Issue 驱动 / 手动）
 │   │   ├── _upgrade_app.yml                 # ② 单应用升级组件（prepare → x64/arm64 容器重放 → 双架构验证 → PR）
-│   │   ├── generate_test_scripts.yml        # ④ 存量补功能测试（手动单应用）
 │   │   ├── monitor_ci_failed_prs.yml        # CI 修复组件：扫 ci_failed PR（仅手动）
 │   │   ├── ci_fix_pipeline.yml              # CI 修复组件入口薄壳（手动 / repository_dispatch）
 │   │   ├── _ci_repair.yml                   # CI 修复组件（prepare → 分析 → 3 轮修复 → 落回）
 │   │   ├── _ci_fix_round.yml                # CI 修复组件：单轮修复（arm64 首修 → amd64 → arm64 复验）
 │   │   ├── monitor_oe_upgrade_issues.yml    # ③ 场景三控制器（按 Issue 编号派发任务）
 │   │   ├── oe_upgrade_worker.yml            # ③ 单任务 worker（prepare → 4 轮 → 封存 → PR → 收口）
-│   │   ├── upgrade_openeuler_versions.yml   # ③ 旧批量入口（已禁用）
 │   │   ├── runner_disk_guard.yml            # Runner 磁盘巡检与清理（每台主 Runner 一个 Job）
 │   │   ├── issue_contract_test.yml          # GitCode Issue API 契约冒烟
 │   │   └── test-e2e.yml                     # 开发自测（不创建真实 PR）
@@ -889,8 +879,8 @@ openeuler-docker-images-workflow/
 │   │   ├── upgrade_scan.py                  # ② 版本发现（清单版本 vs 目标仓 → 升级矩阵）
 │   │   ├── upgrade_apply.py                 # ② 单应用升级（补测试 + AI 生成 Dockerfile + 推分支）
 │   │   ├── upgrade_open_pr.py               # ② 升级 PR 正文与跨仓 PR
-│   │   ├── testgen_scan.py                  # ④ 指定应用解析
-│   │   └── testgen_generate.py              # ④ 测试脚本生成与静态校验
+│   │   ├── testgen_scan.py                  # ② 指定应用解析
+│   │   └── testgen_generate.py              # ② 测试脚本生成与静态校验
 │   ├── stages/                              # CI 修复组件阶段脚本：ci-log-analysis / build-fix / code-fix
 │   ├── watch/                               # CI 修复组件：PR 轮询与入口解析
 │   ├── lib/                                 # 见下节模块说明
@@ -910,7 +900,7 @@ openeuler-docker-images-workflow/
 └── REQUIREMENTS.md                          # 项目目标与约束
 ```
 
-> ① = 场景一（新增镜像）　② = 场景二（应用自动升级）　③ = 场景三（openEuler 版本升级）　④ = 场景四（补功能测试）　其余为共享能力（CI 修复组件为手动入口）
+> ① = 场景一（新增镜像）　② = 场景二（应用自动升级）　③ = 场景三（openEuler 版本升级）　其余为共享能力（CI 修复组件为手动入口）
 
 ---
 
