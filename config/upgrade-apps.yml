@@ -417,11 +417,11 @@ apps:
 - name: MPB
   conda:
     package: mpb
-  create:
-    app: mpb
-    domain: HPC
   version: 1.12.1
   source_url: https://github.com/NanoComp/mpb
+  docker:
+    app: mpb
+    domain: HPC
 - name: libmpc
   conda:
     package: mpc
