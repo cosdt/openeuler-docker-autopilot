@@ -452,6 +452,11 @@ apps:
 - name: Numpy
   conda:
     package: numpy
+  create:
+    app: numpy
+    domain: AI
+  version: 2.6.0
+  source_url: https://github.com/numpy/numpy
 - name: Nwchem
   conda:
     package: nwchem
@@ -617,11 +622,11 @@ apps:
   conda:
     package: sniffles
 - name: SoftSV
-  conda:
-    package: softsv
   docker:
     app: softsv
     domain: Others
+  conda:
+    package: softsv
   source_url: https://sourceforge.net/projects/softsv/
 - name: Sphinx
   conda:
