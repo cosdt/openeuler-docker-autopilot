@@ -26,6 +26,26 @@ def test_stream_command_prints_output_and_keeps_it_for_evidence(
     assert capsys.readouterr().out == "first line\nsecond line\n"
 
 
+def test_progress_run_streaming_feeds_large_stdin_without_argv(tmp_path):
+    from scripts.lib.progress import run_streaming
+
+    prompt = "x" * 200_000
+    result = run_streaming(
+        [
+            sys.executable,
+            "-c",
+            "import sys; data = sys.stdin.read(); print(len(data))",
+        ],
+        cwd=tmp_path,
+        env={},
+        timeout=10,
+        stdin_text=prompt,
+    )
+
+    assert result.returncode == 0
+    assert result.stdout.strip() == str(len(prompt))
+
+
 def test_timeout_kills_the_process_group_after_the_leader_exits(
     tmp_path,
     monkeypatch,

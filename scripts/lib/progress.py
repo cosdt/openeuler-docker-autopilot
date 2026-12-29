@@ -26,6 +26,7 @@ def run_streaming(
     timeout: int,
     emit: Callable[[str], None] | None = None,
     watchdog: Callable[[], str | None] | None = None,
+    stdin_text: str | None = None,
 ) -> subprocess.CompletedProcess:
     """Run command capturing output; returns the process result.
 
@@ -38,6 +39,7 @@ def run_streaming(
         list(command),
         cwd=cwd,
         env=dict(env),
+        stdin=subprocess.PIPE if stdin_text is not None else None,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -100,6 +102,27 @@ def run_streaming(
     output: list[str] = []
     try:
         assert process.stdout is not None
+        stdin_writer: threading.Thread | None = None
+        if process.stdin is not None and stdin_text is not None:
+            def write_stdin() -> None:
+                assert process.stdin is not None
+                try:
+                    process.stdin.write(stdin_text)
+                    process.stdin.flush()
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    try:
+                        process.stdin.close()
+                    except OSError:
+                        pass
+
+            stdin_writer = threading.Thread(
+                target=write_stdin,
+                name="run-streaming-stdin",
+                daemon=True,
+            )
+            stdin_writer.start()
         for line in process.stdout:
             output.append(line)
             if emit is None:
@@ -107,6 +130,8 @@ def run_streaming(
             else:
                 emit(line)
         returncode = process.wait()
+        if stdin_writer is not None:
+            stdin_writer.join(timeout=1)
     finally:
         timer.cancel()
         finished.set()

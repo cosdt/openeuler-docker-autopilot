@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -54,6 +55,21 @@ class AgentTimeoutError(AgentRuntimeError):
         super().__init__(f"OpenCode {role} timed out after {elapsed:.1f}s")
         self.role = role
         self.elapsed = elapsed
+
+
+def _write_prompt_file(prompt: str) -> Path:
+    handle = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        prefix="oe-agent-prompt-",
+        suffix=".txt",
+        delete=False,
+    )
+    try:
+        handle.write(prompt)
+    finally:
+        handle.close()
+    return Path(handle.name)
 
 
 class AgentScratchOverLimitError(AgentRuntimeError):
@@ -154,6 +170,10 @@ def _default_runner(
     process_env.update(env)
     role = env.get("OE_AGENT_ROLE", "unknown")
     secret = env.get("OPENAI_API_KEY") or env.get("DEEPSEEK_API_KEY", "")
+    prompt_path = env.get("OE_AGENT_PROMPT_FILE", "")
+    stdin_text = (
+        Path(prompt_path).read_text(encoding="utf-8") if prompt_path else None
+    )
     scratch = Path(env.get("OE_AGENT_SCRATCH", cwd / SCRATCH_DIR))
     started = time.monotonic()
     last_output = [started]
@@ -323,6 +343,7 @@ def _default_runner(
             timeout=timeout,
             emit=emit,
             watchdog=scratch_watchdog,
+            stdin_text=stdin_text,
         )
     finally:
         completed.set()
@@ -748,6 +769,7 @@ def run_agent(
     command = [
         str(executable),
         "run",
+        "-",
         "--model",
         model_name,
         "--format",
@@ -755,15 +777,15 @@ def run_agent(
         "--auto",
         "--dir",
         str(workspace),
-        "--",
-        prompt,
     ]
+    prompt_file = _write_prompt_file(prompt)
     env = {
         "DEEPSEEK_API_KEY": api_key,
         # 网关 provider 的密钥引用 {env:OPENAI_API_KEY}，必须随子进程注入
         "OPENAI_API_KEY": api_key,
         "OE_AGENT_ROLE": role,
         "OE_AGENT_SCRATCH": str(prepare_scratch(workspace)),
+        "OE_AGENT_PROMPT_FILE": str(prompt_file),
         "OPENCODE_CONFIG_CONTENT": _agent_config(
             role,
             external_read_dirs=tuple(normalized_external_dirs),
@@ -775,23 +797,29 @@ def run_agent(
         f"START model={model_name} timeout={float(timeout):g}s "
         f"prompt_chars={len(prompt)} workspace={workspace}",
     )
-    result = runner(command, workspace, env, timeout)
-    if (
-        result.returncode == 124
-        and not _saw_any_activity(str(result.stdout or ""))
-        and getattr(result, "abort_reason", "timeout") != "scratch_over_limit"
-    ):
-        # Nothing was ever attempted, so the provider hung rather than the
-        # Agent overrunning its boundary. Failing here made the run repay the
-        # Creator calls that had already succeeded. An overfull scratch
-        # directory is never retried: the workspace is already at its cap and
-        # the retry would be aborted again.
-        log(
-            f"agent:{role}",
-            f"RETRY reason=no_output elapsed={time.monotonic() - started:.1f}s",
-        )
-        started = time.monotonic()
+    try:
         result = runner(command, workspace, env, timeout)
+        if (
+            result.returncode == 124
+            and not _saw_any_activity(str(result.stdout or ""))
+            and getattr(result, "abort_reason", "timeout") != "scratch_over_limit"
+        ):
+            # Nothing was ever attempted, so the provider hung rather than the
+            # Agent overrunning its boundary. Failing here made the run repay
+            # the Creator calls that had already succeeded. An overfull scratch
+            # directory is never retried: the workspace is already at its cap and
+            # the retry would be aborted again.
+            log(
+                f"agent:{role}",
+                f"RETRY reason=no_output elapsed={time.monotonic() - started:.1f}s",
+            )
+            started = time.monotonic()
+            result = runner(command, workspace, env, timeout)
+    finally:
+        try:
+            prompt_file.unlink()
+        except OSError:
+            pass
     elapsed = time.monotonic() - started
     if result.returncode != 0:
         if result.returncode == 124:
@@ -841,9 +869,11 @@ def run_agent(
             + ".\nReturn exactly one valid JSON object without Markdown, code "
             "fences, prose, or commentary."
         )
+        recovery_file = _write_prompt_file(recovery_prompt)
         recovery_command = [
             str(executable),
             "run",
+            "-",
             "--session",
             session_id,
             "--model",
@@ -852,10 +882,9 @@ def run_agent(
             "json",
             "--dir",
             str(workspace),
-            "--",
-            recovery_prompt,
         ]
         recovery_env = dict(env)
+        recovery_env["OE_AGENT_PROMPT_FILE"] = str(recovery_file)
         recovery_env["OPENCODE_CONFIG_CONTENT"] = _agent_config(
             role,
             deny_all=True,
@@ -864,7 +893,13 @@ def run_agent(
             f"agent:{role}",
             "CONTRACT_RECOVERY session=available",
         )
-        recovered = runner(recovery_command, workspace, recovery_env, timeout)
+        try:
+            recovered = runner(recovery_command, workspace, recovery_env, timeout)
+        finally:
+            try:
+                recovery_file.unlink()
+            except OSError:
+                pass
         if recovered.returncode != 0:
             raise initial_error
         try:

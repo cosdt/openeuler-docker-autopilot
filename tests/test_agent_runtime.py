@@ -12,12 +12,18 @@ class RecordingRunner:
         self.calls = []
 
     def __call__(self, command, cwd, env, timeout):
+        prompt_file = env.get("OE_AGENT_PROMPT_FILE", "")
         self.calls.append(
             {
                 "command": list(command),
                 "cwd": cwd,
                 "env": dict(env),
                 "timeout": timeout,
+                "prompt": (
+                    open(prompt_file, encoding="utf-8").read()
+                    if prompt_file
+                    else None
+                ),
             }
         )
         return self.result
@@ -340,24 +346,24 @@ def test_write_agent_uses_pinned_model_and_scoped_permissions(tmp_path):
 
     assert result.payload["success"] is True
     call = runner.calls[0]
-    assert call["command"][:7] == [
+    assert call["command"][:8] == [
         str(executable),
         "run",
+        "-",
         "--model",
         "gateway/deepseek-v4-pro",
         "--format",
         "json",
         "--auto",
     ]
-    assert call["command"][-4:] == [
+    assert call["command"][-2:] == [
         "--dir",
         str(workspace),
-        "--",
-        "Create the task-scoped image files.",
     ]
+    assert call["prompt"] == "Create the task-scoped image files."
     assert "--continue" not in call["command"]
     assert "--session" not in call["command"]
-    assert call["command"][-1] == "Create the task-scoped image files."
+    assert "Create the task-scoped image files." not in call["command"]
     assert call["cwd"] == workspace
     assert call["env"]["DEEPSEEK_API_KEY"] == "deepseek-secret"
     assert call["env"]["OPENAI_API_KEY"] == "deepseek-secret"
@@ -370,6 +376,47 @@ def test_write_agent_uses_pinned_model_and_scoped_permissions(tmp_path):
     assert config["permission"]["bash"] == "allow"
     assert config["permission"]["task"] == "deny"
     assert config["permission"]["external_directory"] == "deny"
+
+
+def test_run_agent_sends_large_prompt_via_file_and_stdin(tmp_path):
+    from scripts.lib.agent_runtime import run_agent
+
+    executable = _executable(tmp_path)
+    workspace = tmp_path / "target"
+    workspace.mkdir()
+    event = {
+        "type": "text",
+        "part": {"text": json.dumps({"success": True, "summary": "ok"})},
+    }
+    runner = RecordingRunner(_completed(stdout=json.dumps(event) + "\n"))
+    large_prompt = "P" * 200_000
+
+    result = run_agent(
+        executable=executable,
+        role="image_creator",
+        prompt=large_prompt,
+        workspace=workspace,
+        api_key="deepseek-secret",
+        required_keys=("success", "summary"),
+        runner=runner,
+    )
+
+    assert result.payload["success"] is True
+    call = runner.calls[0]
+    assert call["prompt"] == large_prompt
+    assert call["command"] == [
+        str(executable),
+        "run",
+        "-",
+        "--model",
+        "gateway/deepseek-v4-pro",
+        "--format",
+        "json",
+        "--auto",
+        "--dir",
+        str(workspace),
+    ]
+    assert "OE_AGENT_PROMPT_FILE" in call["env"]
 
 
 def test_fixer_can_read_only_declared_external_evidence_directories(tmp_path):
@@ -790,11 +837,17 @@ class SequenceRunner:
         self.calls = []
 
     def __call__(self, command, cwd, env, timeout):
+        prompt_file = env.get("OE_AGENT_PROMPT_FILE", "")
         self.calls.append(
             {
                 "command": list(command),
                 "env": dict(env),
                 "timeout": timeout,
+                "prompt": (
+                    open(prompt_file, encoding="utf-8").read()
+                    if prompt_file
+                    else None
+                ),
             }
         )
         return self.results.pop(0)
@@ -841,15 +894,17 @@ def test_contract_failure_uses_one_tool_free_same_session_recovery(tmp_path):
     assert result.payload == payload
     assert len(runner.calls) == 2
     recovery = runner.calls[1]
+    assert recovery["command"][:3] == [str(executable), "run", "-"]
     assert recovery["command"][recovery["command"].index("--session") + 1] == session_id
     assert "--auto" not in recovery["command"]
     assert "Review the testcases." not in recovery["command"]
-    recovery_prompt = recovery["command"][-1]
+    recovery_prompt = recovery["prompt"]
     assert "complete final JSON object" in recovery_prompt
     assert "do not return a partial object" in recovery_prompt.lower()
     assert "status, issues, coverage_score, summary" in recovery_prompt
     assert "JSON decoding failed" in recovery_prompt
     assert "line 1 column" in recovery_prompt
+    assert "Review the testcases." not in recovery_prompt
     permission = json.loads(recovery["env"]["OPENCODE_CONFIG_CONTENT"])[
         "permission"
     ]
