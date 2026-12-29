@@ -71,6 +71,10 @@ apps:
 - name: bioawk
   conda:
     package: bioawk
+  docker:
+    app: bioawk
+    domain: Others
+  source_url: https://github.com/lh3/bioawk
 - name: batchelor
   conda:
     package: bioconductor-batchelor
@@ -271,13 +275,13 @@ apps:
   conda:
     package: gdb
 - name: GEMMA
+  docker:
+    app: gemma
+    domain: Others
   conda:
     package: gemma
   version: 1.0.0
   source_url: https://github.com/genetics-statistics/GEMMA
-  docker:
-    app: gemma
-    domain: Others
 - name: Geos
   conda:
     package: geos
