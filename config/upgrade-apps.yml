@@ -333,11 +333,11 @@ apps:
   conda:
     package: hyphy
 - name: idba
-  conda:
-    package: idba
   docker:
     app: idba
     domain: Others
+  conda:
+    package: idba
   source_url: https://github.com/loneknightpy/idba
 - name: ISA-L
   conda:
@@ -619,6 +619,10 @@ apps:
 - name: SoftSV
   conda:
     package: softsv
+  docker:
+    app: softsv
+    domain: Others
+  source_url: https://sourceforge.net/projects/softsv/
 - name: Sphinx
   conda:
     package: sphinx
