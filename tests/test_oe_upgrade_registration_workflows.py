@@ -69,14 +69,21 @@ def test_worker_registration_keeps_the_final_manual_input_contract():
 
     assert set(trigger) == {"workflow_dispatch"}
     inputs = trigger["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {
+    required = {
         "task_spec_json",
         "tracking_issue_number",
         "request_key",
         "base_sha",
         "task_display",
     }
-    assert all(spec["required"] is True for spec in inputs.values())
+    optional = {
+        "x64_runner_labels",
+        "arm64_runner_labels",
+        "neutral_runner_labels",
+    }
+    assert set(inputs) == required | optional
+    assert all(inputs[name]["required"] is True for name in required)
+    assert all(inputs[name]["required"] is False for name in optional)
 
 
 def test_worker_registration_is_fail_closed_and_has_no_side_effects():

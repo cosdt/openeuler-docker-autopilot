@@ -11,7 +11,7 @@ FINALIZE = ROOT / ".github" / "workflows" / "finalize_issue.yml"
 
 
 def _load(path):
-    return yaml.safe_load(path.read_text())
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def _on(data):
@@ -55,7 +55,13 @@ def test_worker_is_one_task_per_run_with_stable_run_name_and_concurrency():
         "request_key",
         "base_sha",
         "task_display",
+        "x64_runner_labels",
+        "arm64_runner_labels",
+        "neutral_runner_labels",
     }
+    for name in ("x64_runner_labels", "arm64_runner_labels", "neutral_runner_labels"):
+        assert trigger[name]["required"] is False
+        assert trigger[name]["type"] == "string"
     assert "oe-upgrade / ${{ inputs.task_display }}" == data["run-name"]
     assert "inputs.request_key" in data["concurrency"]["group"]
     assert data["concurrency"]["cancel-in-progress"] is False
@@ -109,9 +115,42 @@ def test_worker_passes_dynamic_architecture_and_task_namespace_to_rounds():
             "${{ needs.prepare.outputs.architectures }}"
         )
         assert call["with"]["task_key"] == "${{ needs.prepare.outputs.task_key }}"
+        assert "SCENARIO_THREE_X64_RUNNER_LABELS" in call["with"]["x64_runner_labels"]
+        assert "SCENARIO_THREE_ARM64_RUNNER_LABELS" in call["with"]["arm64_runner_labels"]
+        assert "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS" in call["with"]["neutral_runner_labels"]
 
     round_data = _load(ROUND)
     assert "task_key" in _on(round_data)["workflow_call"]["inputs"]
+
+
+def test_worker_runner_labels_follow_scenario_one_style_pools():
+    data = _load(WORKER)
+    jobs = data["jobs"]
+
+    def _squash(value):
+        return " ".join(str(value).split())
+
+    expected = {
+        "prepare": "SCENARIO_THREE_X64_RUNNER_LABELS",
+        "package-candidate": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
+        "release-x86-builders": "SCENARIO_THREE_X64_RUNNER_LABELS",
+        "release-arm-builders": "SCENARIO_THREE_ARM64_RUNNER_LABELS",
+        "deliver": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
+        "finalize": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
+    }
+    for name, var in expected.items():
+        labels = _squash(jobs[name]["runs-on"])
+        assert var in labels, name
+        assert "oe-image-x86" not in labels, name
+        assert "oe-image-arm64" not in labels, name
+
+    assert "oe-upgrade-x64" in _squash(jobs["prepare"]["runs-on"])
+    assert "oe-upgrade-arm64" in _squash(jobs["release-arm-builders"]["runs-on"])
+    assert "oe-any" in _squash(jobs["package-candidate"]["runs-on"])
+    assert "runner.arch == 'ARM64'" in _squash(jobs["package-candidate"]["steps"])
+    # finalize 不再依赖 gh，保证 oe-any 落到 ARM runner 也能唤醒控制器
+    assert "gh workflow run" not in _squash(jobs["finalize"]["steps"])
+    assert "urllib.request" in _squash(jobs["finalize"]["steps"])
 
 
 def test_finalize_only_entry_rewrites_one_issue_without_rerunning_the_pipeline():

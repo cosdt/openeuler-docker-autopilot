@@ -211,16 +211,16 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 |------------|------|
 | `[self-hosted, Linux, X64, oe-upgrade-x64]` | x86_64 原生构建与测试（场景一 / 三的 round 校验，场景二的 prepare / validate-x86_64） |
 | `[self-hosted, Linux, ARM64, oe-upgrade-arm64]` | aarch64 原生构建与测试（场景一 / 三的 round 校验，场景二的 validate-aarch64） |
-| `[self-hosted, Linux, X64, oe-image-x86]` | 需要固定镜像构建机的收尾 Job：场景一 / 三的 decide、候选封存与交付，场景二的 create-image |
-| `[self-hosted, Linux, ARM64, oe-image-arm64]` | 需要固定镜像构建机的收尾 Job：场景三的 aarch64 环境清理 |
-| `[self-hosted, Linux, oe-any]` | 架构无关 Job（场景二的 discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记），X64 与 ARM64 都可承接 |
+| `[self-hosted, Linux, X64, oe-image-x86]` | 固定 x64 镜像构建机 Job：场景二的 create-image、CI 修复轻量阶段、E2E 等 |
+| `[self-hosted, Linux, ARM64, oe-image-arm64]` | 固定 ARM64 镜像构建机（保留用于需要固定机器的 Job） |
+| `[self-hosted, Linux, oe-any]` | 架构无关 Job（场景一/三的 package / 交付 / Issue 回写，场景二/三的 discover / open-pr / audit / summary / finalize / plan-repairs / conda 登记），X64 与 ARM64 都可承接 |
 | `[self-hosted, Linux, X64]` | 监控、查询等轻量 Job（场景三） |
 | `[self-hosted, Linux, ARM64, oe-issue-poll]` | 三个场景的 Issue 轮询 Job（hwy2 专用轮询机，与镜像构建机隔离） |
 | `[self-hosted, Linux, oe-unit-test]` | 单测门禁（hwy2 上的两个专用实例，见 [2.5 单测门禁](#25-单测门禁)） |
 
 Runner 需预装 **Docker 与 buildx**。能力由 Job 启动时的 `scripts/runner_preflight.py` 自检把关——**缺失即失败，不做临时安装**。同一 Runner 上会有并发 Job，镜像 tag 与容器名均携带唯一标识，避免互相覆盖。
 
-> 校验 Job 使用通用的 `oe-upgrade-x64` / `oe-upgrade-arm64`，四台构建机上的实例都能承接，避免被单台 `oe-image-*` 机器占用时长时间排队；只有 `decide`、候选封存与交付这类需要固定镜像构建机的步骤仍锁 `oe-image-*`。
+> 校验 Job 以及场景三 worker 的 prepare / package / 交付 / 回写默认都使用通用 `oe-upgrade-x64` / `oe-upgrade-arm64` / `oe-any` 标签池（与场景一一致），可由 `SCENARIO_THREE_*_RUNNER_LABELS` 变量或 `oe_upgrade_worker.yml` 的输入覆盖；只有依赖固定镜像构建机的 specialized Job 仍锁 `oe-image-*`。
 
 Issue 轮询的主调度在 hwy2 上，跑在专用 `oe-issue-poll` Runner 上（与镜像构建机隔离，不会被长任务卡住）：
 
@@ -330,6 +330,9 @@ classic PAT 勾 `repo` scope 即可读写本人已有权限的仓库，不需要
 | `SCENARIO_ONE_X64_RUNNER_LABELS` | 场景一 x86_64 阶段（prepare / x86 校验 / x86 清理）的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-upgrade-x64"]` |
 | `SCENARIO_ONE_ARM64_RUNNER_LABELS` | 场景一 aarch64 阶段（arm replay / arm 校验 / arm 清理）的 runner 标签，JSON 数组 | `["self-hosted","Linux","ARM64","oe-upgrade-arm64"]` |
 | `SCENARIO_ONE_NEUTRAL_RUNNER_LABELS` | 场景一架构无关阶段（decide / package / 交付 / Issue 回写 / 清单登记 / seed）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
+| `SCENARIO_THREE_X64_RUNNER_LABELS` | 场景三 x86_64 阶段（prepare / x86 round 校验 / x86 清理）的 runner 标签，JSON 数组 | `["self-hosted","Linux","X64","oe-upgrade-x64"]` |
+| `SCENARIO_THREE_ARM64_RUNNER_LABELS` | 场景三 aarch64 阶段（arm round 校验 / arm 清理）的 runner 标签，JSON 数组 | `["self-hosted","Linux","ARM64","oe-upgrade-arm64"]` |
+| `SCENARIO_THREE_NEUTRAL_RUNNER_LABELS` | 场景三架构无关阶段（候选封存 / 交付 / Issue 回写）的 runner 标签，JSON 数组 | `["self-hosted","Linux","oe-any"]` |
 | `GITCODE_BOT_USERNAME` | 统一 bot 账号名：docker 分支推送、conda fork（留空 `fork_repo` 时推导为 `<该账号>/conda-ecopkgs`）与 Issue trusted-author 共用 | _(无)_ |
 | `AI_RUNNER` | 所有场景的 AI 后端：`opencode` / `claude-code-account` | `opencode` |
 | `AI_MODEL` | 所有场景统一的模型名（`provider/model`） | `gateway/deepseek-v4-pro` |
