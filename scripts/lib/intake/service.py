@@ -534,43 +534,54 @@ class IntakeService:
             )
             return stored
 
-        try:
-            self.dispatch_workflow(
-                leased.record.executor_workflow,
-                dict(leased.record.dispatch_inputs),
-                leased.record.issue_number,
-            )
-        except Exception as error:
-            # Keep state approved so a later scan retries. No accepted comment
-            # is posted for a dispatch that did not succeed.
+        manual_only = record.scenario == "oe-upgrade"
+        if not manual_only:
             try:
-                rolled_back = self._update(
-                    leased,
-                    "approved",
-                    now=now,
-                    reason=f"dispatch failed: {error}",
-                    lease_owner="",
-                    lease_expires_at="",
+                self.dispatch_workflow(
+                    leased.record.executor_workflow,
+                    dict(leased.record.dispatch_inputs),
+                    leased.record.issue_number,
                 )
-            except ClaimStoreError:
-                rolled_back = leased
-            summary.errors.append(
-                {
-                    "issue_number": record.issue_number,
-                    "stage": "dispatch",
-                    "error": str(error),
-                }
-            )
-            return rolled_back
+            except Exception as error:
+                # Keep state approved so a later scan retries. No accepted comment
+                # is posted for a dispatch that did not succeed.
+                try:
+                    rolled_back = self._update(
+                        leased,
+                        "approved",
+                        now=now,
+                        reason=f"dispatch failed: {error}",
+                        lease_owner="",
+                        lease_expires_at="",
+                    )
+                except ClaimStoreError:
+                    rolled_back = leased
+                summary.errors.append(
+                    {
+                        "issue_number": record.issue_number,
+                        "stage": "dispatch",
+                        "error": str(error),
+                    }
+                )
+                return rolled_back
 
-        dispatched = self._update(
-            leased,
-            "dispatched",
-            now=now,
-            reason="workflow dispatched",
-            lease_owner="",
-            lease_expires_at="",
-        )
+            dispatched = self._update(
+                leased,
+                "dispatched",
+                now=now,
+                reason="workflow dispatched",
+                lease_owner="",
+                lease_expires_at="",
+            )
+        else:
+            dispatched = self._update(
+                leased,
+                "claimed",
+                now=now,
+                reason="claimed; manual dispatch required",
+                lease_owner="",
+                lease_expires_at="",
+            )
         try:
             self._create_comment(
                 record.issue_number,
@@ -589,7 +600,8 @@ class IntakeService:
                 "issue_number": record.issue_number,
                 "claim_id": record.claim_id,
                 "scenario": record.scenario,
-                "workflow": record.executor_workflow,
+                "workflow": "" if manual_only else record.executor_workflow,
+                "manual": manual_only,
             }
         )
         return dispatched

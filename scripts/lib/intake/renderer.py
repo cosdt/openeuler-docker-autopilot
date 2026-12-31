@@ -50,7 +50,7 @@ _FIELD_LABELS = {
 _ACCEPTED_COMMENTS = {
     "new-image": "该请求已接纳，自动镜像流水线已经触发。",
     "version-update": "该升级请求已接纳，自动升级流水线已经触发。",
-    "oe-upgrade": "该 openEuler 版本升级请求已接纳，控制器将开始规划。",
+    "oe-upgrade": "该 openEuler 版本升级请求已认领，后续任务请手动派发。",
 }
 
 

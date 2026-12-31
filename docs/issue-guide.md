@@ -224,7 +224,7 @@
 
 ### 5.3 提交后会发生什么
 
-控制器按 Issue 固化请求（固定 `base_sha` 与 `request_key`），按 Scope 扫描目标仓并生成任务清单；同一活动同一时刻只派发一个任务，每个任务完成 prepare → 4 轮双架构校验 → 封存 → PR，并持续回写 Issue 活动汇总。
+扫描器识别并认领场景三 Issue 后只回评「已认领」，不会自动派发控制器；需要维护者手动触发 `monitor_oe_upgrade_issues.yml`。控制器按 Issue 固化请求（固定 `base_sha` 与 `request_key`），按 Scope 扫描目标仓并生成任务清单；同一活动同一时刻只派发一个任务，每个任务完成 prepare → 4 轮双架构校验 → 封存 → PR，并持续回写 Issue 活动汇总。
 
 ---
 

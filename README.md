@@ -662,8 +662,10 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 
 | 工作流 | 触发 | 职责 |
 |--------|------|------|
-| [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（必填 `tracking_issue_number`） | 控制器：按 Issue 编号读取 `【自动升级需求】upgrade openEuler to ...` Issue（由 `monitor_auto_upgrade_issues.yml` 认领后传入）→ 生成固定请求（`request_key`）→ 在固定 `base_sha` 上全量扫描目标仓、按领域串行排任务 → 同一活动同一时刻只派发一个未完成任务 → worker 结束后回写 Issue 活动汇总 |
+| [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（必填 `tracking_issue_number`） | 控制器：按 Issue 编号读取 `【自动升级需求】upgrade openEuler to ...` Issue → 生成固定请求（`request_key`）→ 在固定 `base_sha` 上全量扫描目标仓、按领域串行排任务 → 同一活动同一时刻只派发一个未完成任务 → worker 结束后回写 Issue 活动汇总 |
 | [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由控制器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR → finalize 回写结果并唤醒控制器 |
+
+**认领与派发分离。** `monitor_auto_upgrade_issues.yml` 扫描到场景三 Issue 后只认领并回评「已认领」，不会自动触发 `monitor_oe_upgrade_issues.yml`；后续规划/交付需要手动触发控制器 `workflow_dispatch`（例如 `mode=plan` 或 `mode=deliver`）。
 
 **一次只推进一个任务。** 控制器按固定顺序找出第一个尚未完成的任务派发；worker 的并发组按 `request_key` 串行，任务结束后由 finalize 唤醒控制器继续下一个。这样避免整批并发抢占构建机，也避免同一应用重复开 PR。
 

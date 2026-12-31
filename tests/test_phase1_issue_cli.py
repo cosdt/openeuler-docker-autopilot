@@ -253,6 +253,73 @@ def test_new_image_issue_resolves_manifest_display_name_to_docker_app():
     assert task.domain == "Others"
 
 
+def test_issue_dispatch_oe_upgrade_only_claims_and_comments(monkeypatch, capsys):
+    from scripts.harness import flow
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.comments = []
+
+        def get_issue(self, **kwargs):
+            return {
+                "number": 88,
+                "html_url": "https://gitcode.com/example/issues/88",
+                "title": "【自动升级需求】upgrade openEuler to 24.03-LTS-SP5",
+                "body": (
+                    "| 字段 | 值 |\n"
+                    "| :--- | :--- |\n"
+                    "| **openEuler 目标版本** | 24.03-lts-sp5 |\n"
+                    "| **领域** | all |\n"
+                ),
+                "state": "open",
+                "issue_state": "新建",
+            }
+
+        def list_issue_comments(self, **kwargs):
+            return list(self.comments)
+
+        def create_issue_comment(self, **kwargs):
+            self.comments.append({"body": kwargs["body"]})
+            return {"id": len(self.comments)}
+
+    clients = []
+    monkeypatch.setenv("GITCODE_TOKEN", "secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "github-token")
+    monkeypatch.setattr(
+        flow,
+        "GitCodeClient",
+        lambda **kwargs: clients.append(Client(**kwargs)) or clients[-1],
+    )
+    monkeypatch.setattr(
+        flow,
+        "dispatch_github_workflow",
+        lambda **kwargs: (_ for _ in ()).throw(
+            AssertionError("scenario three must not auto-dispatch")
+        ),
+    )
+
+    flow._issue_dispatch(
+        argparse.Namespace(
+            target_repo="openeuler/openeuler-docker-images",
+            issue_number=88,
+            max_issues=1,
+            github_repository="cosdt/openeuler-docker-autopilot",
+            github_ref="main",
+            new_image_workflow="create_new_images.yml",
+            upgrade_workflow="upgrade_upstream_versions.yml",
+            oe_upgrade_workflow="monitor_oe_upgrade_issues.yml",
+        )
+    )
+
+    assert len(clients) == 1
+    assert len(clients[0].comments) == 1
+    body = clients[0].comments[0]["body"]
+    assert "已认领" in body
+    assert "oe-autopilot:accepted" in body
+    result = json.loads(capsys.readouterr().out)
+    assert result["issues"][0]["issue_number"] == 88
+
+
 def test_issue_dispatch_number_filter_is_optional_for_production_selection():
     from scripts.harness import flow
 

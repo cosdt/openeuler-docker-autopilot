@@ -140,11 +140,11 @@ def test_whitelisted_template_issue_auto_dispatches_once():
     assert second["skipped"]
 
 
-def test_whitelisted_new_image_issues_dispatch_all_three_scenarios():
+def test_whitelisted_new_image_and_oe_upgrade_claim_without_oe_dispatch():
     oe_title = "【自动升级需求】upgrade openEuler to 24.03-LTS-SP4"
     oe_body = (
         "**openEuler 目标版本（Target openEuler Version）：** 24.03-lts-sp4\n"
-        "**Scope：** HPC\n"
+        "**Scope：** all\n"
     )
     client = FakeGitCodeClient(
         [
@@ -152,16 +152,25 @@ def test_whitelisted_new_image_issues_dispatch_all_three_scenarios():
             _issue(103, oe_title, oe_body),
         ]
     )
-    service, dispatch_calls = _service(client)
+    store = InMemoryClaimStore()
+    service, dispatch_calls = _service(client, store=store)
 
     summary = service.run(max_issues=5)
-    assert len(dispatch_calls) == 2
-    workflows = {call[0] for call in dispatch_calls}
-    assert workflows == {
-        "create_new_images.yml",
-        "monitor_oe_upgrade_issues.yml",
-    }
+    assert len(dispatch_calls) == 1
+    assert dispatch_calls[0][0] == "create_new_images.yml"
     assert len(summary["dispatched"]) == 2
+    oe_entry = next(
+        item for item in summary["dispatched"] if item["issue_number"] == 103
+    )
+    assert oe_entry["manual"] is True
+    assert oe_entry["workflow"] == ""
+    oe_claim = store.get(oe_entry["claim_id"])
+    assert oe_claim.record.state == "claimed"
+    assert any(
+        "已认领" in comment["body"] and ACCEPTED_COMMENT_MARKER in comment["body"]
+        for comment in client.created_comments
+        if comment["number"] == 103
+    )
 
 
 def test_ordinary_user_requires_maintainer_approval():

@@ -723,7 +723,7 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
         SCENARIO_NEW_IMAGE: "该请求已接纳，自动镜像流水线已经触发。",
         SCENARIO_UPGRADE: "该升级请求已接纳，自动升级流水线已经触发。",
         SCENARIO_OE_UPGRADE: (
-            "该 openEuler 版本升级请求已接纳，控制器将开始规划。"
+            "该 openEuler 版本升级请求已认领，后续任务请手动派发。"
         ),
     }
 
@@ -749,16 +749,13 @@ def _issue_dispatch(args: argparse.Namespace) -> None:
         return scenario, parse_upgrade_issue(number, title, body, mode="plan")
 
     def dispatch(scenario: str, payload: object, issue_number: int) -> None:
+        if scenario == SCENARIO_OE_UPGRADE:
+            # 场景三只认领并回评，后续规划/交付必须由人工触发工作流。
+            return
         if scenario == SCENARIO_NEW_IMAGE:
             inputs = scenario_one_workflow_inputs(payload, issue_number)
-        elif scenario == SCENARIO_UPGRADE:
-            inputs = upgrade_workflow_inputs(payload, issue_number)
         else:
-            # 目标版本与 Scope 由控制器从 Issue 正文重新解析，这里只锁定编号。
-            inputs = {
-                "tracking_issue_number": str(issue_number),
-                "mode": "plan",
-            }
+            inputs = upgrade_workflow_inputs(payload, issue_number)
         dispatch_github_workflow(
             github_token=github_token,
             github_repository=args.github_repository,
