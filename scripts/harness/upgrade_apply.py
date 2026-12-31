@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -597,6 +598,7 @@ def build_dockerfile_prompt(
             output_dockerfile=Path(session["output_dockerfile"]),
             build_log=Path(session["build_log"]),
             arch=arch,
+            os_version=plan.os_version,
         )
     if findings:
         prompt += (
@@ -673,6 +675,7 @@ def container_verification_section(
     build_log: Path,
     arch: str = "x86_64",
     mode: str = "generate",
+    os_version: str = "",
 ) -> str:
     """生成/修复共用的「起容器逐条重放、失败当场修」规则。
 
@@ -680,6 +683,21 @@ def container_verification_section(
     容器里按顺序执行，成功的安装不会重跑，失败的那条就地修，最后反推出真实跑通
     的 Dockerfile。生成阶段先做这一步，验证阶段就只剩确定性构建，成功率显著更高。
     """
+    mirror_helper = Path(__file__).resolve().with_name(
+        "switch_container_mirror.py"
+    )
+    mirror_command = " ".join(
+        shlex.quote(part)
+        for part in (
+            "python3",
+            str(mirror_helper),
+            "--container",
+            container,
+            *(["--os-version", os_version] if os_version.strip() else []),
+            "--arch",
+            arch,
+        )
+    )
     if mode == "repair":
         lead = (
             "修复不能只改文本：必须把修复后的 Dockerfile 在容器里重放到通过，"
@@ -726,25 +744,31 @@ def container_verification_section(
 
 1. `docker pull <FROM 镜像>`，然后
    `docker run -d --name {container} <FROM 镜像> sleep infinity`。
-2. 按顺序逐条重放：
+2. **容器启动后、执行任何 RUN/dnf 前，先切换容器内 yum 源**（宿主机运行时探测候选镜像站速度并自动改写容器内 repo；只改运行中的容器，不要写入 Dockerfile，也不要把镜像站地址写进候选 Dockerfile）：
+   `{mirror_command}`
+   每新建一个 `FROM` 阶段容器（`{container}-stageN`）后都要重新执行一次；
+   该命令会先探测速度再选择最快可用源，并注释 metalink、清空 dnf 缓存。
+   命令失败或找不到可用源时保留默认源继续。
+3. 按顺序逐条重放：
    - `ENV K=V` → `docker exec {container} sh -c 'export K=V'`（记入环境变量清单）
    - `WORKDIR d` → `docker exec {container} mkdir -p d`
    - `RUN cmd` → `docker exec -w <workdir> {container} sh -c 'cmd'`
    - `COPY src dst` → `docker cp {staging}/src {container}:dst`
    - 多阶段构建：每个 `FROM` 起一个容器（`{container}-stageN`）；`COPY --from=<stage>`
      用 `docker cp` 从对应容器复制；`COPY --from=<外部镜像>` 可跳过并记录。
-3. 某条命令失败：读错误 → 定位根因 → 在容器里执行修复命令（装依赖、换 URL、
+4. 某条命令失败：读错误 → 定位根因 → 在容器里执行修复命令（装依赖、换 URL、
    调参数）→ 重跑原命令直到成功。把「原命令 + 修复命令 + 原因」记入构建日志。
-4. **每修好一处就立即覆盖写一次 `{output_dockerfile}`**，再继续往下重放；
+5. **每修好一处就立即覆盖写一次 `{output_dockerfile}`**，再继续往下重放；
    不要攒到最后——任何时刻中断都要留下可用产物。
-5. 尽力而为：`docker build -f {staging}/Dockerfile {staging}` 自检。预算不足时
+6. 尽力而为：`docker build -f {staging}/Dockerfile {staging}` 自检。预算不足时
    不要死磕，落盘最佳版本并在 `summary` 里写明「未完成从零自检」。
-6. 收尾时 `docker rm -f` 清理你起的容器。
-7. 最终 JSON 的 `dockerfile` 必须与 `{output_dockerfile}` 内容一致。
+7. 收尾时 `docker rm -f` 清理你起的容器。
+8. 最终 JSON 的 `dockerfile` 必须与 `{output_dockerfile}` 内容一致。
 
 环境说明：openEuler 的 `[update-source]` 仓库元数据 404 是已知环境问题，harness
 会在每个 `FROM` 后注入清缓存并写 `skip_if_unavailable=True` 的 RUN；
-不要为了 404 修改仓库配置或下载源。
+不要为了 404 在候选 Dockerfile 中修改仓库配置或下载源（第 2 步的运行时换源
+命令只改当前容器，不属于 Dockerfile 修改）。
 """
     )
 

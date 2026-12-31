@@ -339,6 +339,7 @@ def build_repair_prompt(
             build_log=Path(session["build_log"]),
             arch=arch,
             mode="replay" if mode == "replay" else "repair",
+            os_version=task.os_version,
         )
 
     if findings:
