@@ -356,6 +356,8 @@ def _oe_upgrade_advance(args: argparse.Namespace) -> None:
         artifact_name=args.artifact_name,
         runs=runs,
         dispatch=dispatch,
+        max_dispatch=args.dispatch_limit,
+        skip_single_arch=args.skip_single_arch,
     )
     _write_json(args.plan_output, result.plan.to_dict())
     _write_json(
@@ -367,6 +369,7 @@ def _oe_upgrade_advance(args: argparse.Namespace) -> None:
             "next_task": (
                 result.next_task.to_dict() if result.next_task else None
             ),
+            "next_tasks": [task.to_dict() for task in result.next_tasks],
         },
     )
     _print_json(
@@ -1244,6 +1247,8 @@ def _add_task_commands(commands: argparse._SubParsersAction) -> None:
     advance.add_argument("--github-repository", required=True)
     advance.add_argument("--github-ref", required=True)
     advance.add_argument("--worker-workflow", default="oe_upgrade_worker.yml")
+    advance.add_argument("--dispatch-limit", type=int, default=1)
+    advance.add_argument("--skip-single-arch", action="store_true")
     advance.add_argument("--plan-output", required=True, type=Path)
     advance.add_argument("--result-output", required=True, type=Path)
     advance.set_defaults(handler=_oe_upgrade_advance)

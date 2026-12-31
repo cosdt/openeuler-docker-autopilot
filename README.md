@@ -662,12 +662,13 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 
 | 工作流 | 触发 | 职责 |
 |--------|------|------|
-| [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（必填 `tracking_issue_number`） | 控制器：按 Issue 编号读取 `【自动升级需求】upgrade openEuler to ...` Issue → 生成固定请求（`request_key`）→ 在固定 `base_sha` 上全量扫描目标仓、按领域串行排任务 → 同一活动同一时刻只派发一个未完成任务 → worker 结束后回写 Issue 活动汇总 |
-| [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由控制器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR → finalize 回写结果并唤醒控制器 |
+| [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（必填 `tracking_issue_number`） | 控制器：按 Issue 编号读取 `【自动升级需求】upgrade openEuler to ...` Issue → 生成固定请求（`request_key`）→ 在固定 `base_sha` 上全量扫描目标仓、按领域排任务 → 本次按 `dispatch_limit` 批量派发待处理任务（`skip_single_arch=true` 时跳过仅单架构任务） |
+| [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由控制器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR → finalize 回写结果 |
+| [`schedule_oe_upgrade_tasks.yml`](.github/workflows/schedule_oe_upgrade_tasks.yml) | `schedule` 每 10 分钟（也可手动） | 按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 触发控制器 `dispatch_limit=1`，逐个补充新任务 |
 
 **认领与派发分离。** `monitor_auto_upgrade_issues.yml` 扫描到场景三 Issue 后只认领并回评「已认领」，不会自动触发 `monitor_oe_upgrade_issues.yml`；后续规划/交付需要手动触发控制器 `workflow_dispatch`（例如 `mode=plan` 或 `mode=deliver`）。
 
-**一次只推进一个任务。** 控制器按固定顺序找出第一个尚未完成的任务派发；worker 的并发组按 `request_key` 串行，任务结束后由 finalize 唤醒控制器继续下一个。这样避免整批并发抢占构建机，也避免同一应用重复开 PR。
+**并行与节流调度。** 首次手动触发控制器可用 `dispatch_limit=6` 同时启动 6 个任务，之后 `schedule_oe_upgrade_tasks.yml` 每 10 分钟补充派发 1 个新任务；每个任务对应一个独立 worker run（`task_display` 唯一并发组），同一任务不会被串行组阻塞。`skip_single_arch=true` 会仅调度同时支持 `x86_64` 与 `aarch64` 的任务。
 
 **双架构容器重放。** prepare 阶段在 x86_64 容器里对确定性候选执行 `phase1-replay`，replay-aarch64 在 arm64 容器里对同一份候选再次重放并只修架构差异；只有双架构重放通过后才进入原生 round 校验；仅支持 x86_64 的任务跳过 arm64 重放，直接由 prepare 产出 round-1 候选。
 

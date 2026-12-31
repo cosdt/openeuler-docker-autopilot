@@ -26,6 +26,16 @@ on:
         options:
           - plan
           - deliver
+      dispatch_limit:
+        description: "Maximum pending tasks to dispatch in this controller run"
+        required: false
+        type: string
+        default: "1"
+      skip_single_arch:
+        description: "Only dispatch tasks that support both x86_64 and aarch64"
+        required: false
+        type: string
+        default: "false"
 
 permissions:
   actions: write
@@ -52,10 +62,25 @@ jobs:
       - name: Validate manual inputs
         env:
           ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}
+          DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '1' }}
+          SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'false' }}
         run: |
           case "${ISSUE_NUMBER}" in
             ''|*[!0-9]*|0)
               echo "tracking_issue_number must be a positive integer" >&2
+              exit 2
+              ;;
+          esac
+          case "${DISPATCH_LIMIT}" in
+            ''|*[!0-9]*|0)
+              echo "dispatch_limit must be a positive integer" >&2
+              exit 2
+              ;;
+          esac
+          case "${SKIP_SINGLE_ARCH}" in
+            true|false) ;;
+            *)
+              echo "skip_single_arch must be true or false" >&2
               exit 2
               ;;
           esac
@@ -67,7 +92,7 @@ jobs:
             --destination "${RUNNER_TEMP}/target" \
             --branch master
 
-      - name: Recompute plan and advance at most one task
+      - name: Recompute plan and dispatch pending tasks
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
@@ -77,10 +102,16 @@ jobs:
           OE_VERSION: ${{ inputs.oe_version }}
           SCOPE: ${{ inputs.scope }}
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'deliver' }}
+          DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '1' }}
+          SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'false' }}
         run: |
           if [ -z "${GITCODE_USERNAME}" ]; then
             echo "GITCODE_BOT_USERNAME repository variable is required" >&2
             exit 2
+          fi
+          skip_args=()
+          if [ "${SKIP_SINGLE_ARCH}" = "true" ]; then
+            skip_args+=(--skip-single-arch)
           fi
           issue_args=(--issue-number "${ISSUE_NUMBER}")
           python3 scripts/harness/flow.py oe-upgrade-advance \
@@ -90,6 +121,8 @@ jobs:
             --mode "${MODE}" \
             --oe-version "${OE_VERSION}" \
             --scope "${SCOPE}" \
+            --dispatch-limit "${DISPATCH_LIMIT}" \
+            "${skip_args[@]}" \
             --trusted-author "${GITCODE_USERNAME}" \
             --run-url \
               "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \

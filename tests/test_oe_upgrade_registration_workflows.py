@@ -30,6 +30,8 @@ def test_monitor_registration_keeps_the_final_manual_input_contract():
         "oe_version",
         "scope",
         "mode",
+        "dispatch_limit",
+        "skip_single_arch",
     }
     assert inputs["tracking_issue_number"]["required"] is True
     assert inputs["mode"]["type"] == "choice"
@@ -62,6 +64,25 @@ def test_monitor_registration_is_fail_closed_and_has_no_side_effects():
         "gh workflow run",
     ):
         assert forbidden not in text
+
+
+def test_scheduled_oe_upgrade_dispatch_workflow_contract():
+    path = ROOT / ".github" / "workflows" / "schedule_oe_upgrade_tasks.yml"
+    data = _workflow(path)
+    trigger = _trigger(data)
+
+    assert "schedule" in trigger
+    assert trigger["schedule"][0]["cron"] == "*/10 * * * *"
+    inputs = trigger["workflow_dispatch"]["inputs"]
+    assert inputs["dispatch_limit"]["default"] == "1"
+    assert inputs["skip_single_arch"]["default"] == "true"
+    job = data["jobs"]["dispatch"]
+    text = yaml.safe_dump(job, width=10**6)
+    assert "monitor_oe_upgrade_issues.yml" in text
+    assert "mode" in text and "deliver" in text
+    assert "OE_UPGRADE_TRACKING_ISSUE_NUMBER" in text
+    assert "ISSUE_POLL_RUNNER_LABELS" in job["runs-on"]
+    assert "ubuntu-latest" not in text
 
 
 def test_worker_registration_keeps_the_final_manual_input_contract():

@@ -126,6 +126,70 @@ def test_deliver_establishes_request_and_dispatches_only_first_task(tmp_path):
     assert any("oe-upgrade-request:" in item["body"] for item in client.comments)
 
 
+def test_deliver_dispatches_up_to_parallel_batch_limit(tmp_path):
+    from scripts.lib.oe_upgrade_controller import run_activity
+
+    client = Client()
+    dispatched = []
+    result = run_activity(
+        client=client,
+        target_repo="openeuler/openeuler-docker-images",
+        issue=_issue(),
+        workspace=_repo(tmp_path),
+        mode="deliver",
+        expected_oe_version="26.03-lts",
+        expected_scope="Database",
+        trusted_author="oe-bot",
+        run_url="https://github.example/actions/runs/20",
+        artifact_name="oe-upgrade-advance-20",
+        runs=(),
+        dispatch=lambda **kwargs: dispatched.append(kwargs),
+        max_dispatch=2,
+    )
+
+    assert result.action == "dispatched"
+    assert len(result.next_tasks) == 2
+    assert [item["task"].mdu_path for item in dispatched] == [
+        "Database/a",
+        "Database/b",
+    ]
+
+
+def test_deliver_can_skip_single_arch_tasks(tmp_path):
+    from scripts.lib.oe_upgrade_controller import run_activity
+
+    repo = _repo(tmp_path)
+    meta = repo / "Database" / "b" / "meta.yml"
+    meta.write_text(
+        "1.0.0-oe2403sp4:\n"
+        "  path: 1.0.0/24.03-lts-sp4/Dockerfile\n"
+        "  arch: x86_64\n"
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "single arch task")
+    client = Client()
+    dispatched = []
+    result = run_activity(
+        client=client,
+        target_repo="openeuler/openeuler-docker-images",
+        issue=_issue(),
+        workspace=repo,
+        mode="deliver",
+        expected_oe_version="26.03-lts",
+        expected_scope="Database",
+        trusted_author="oe-bot",
+        run_url="https://github.example/actions/runs/21",
+        artifact_name="oe-upgrade-advance-21",
+        runs=(),
+        dispatch=lambda **kwargs: dispatched.append(kwargs),
+        skip_single_arch=True,
+    )
+
+    assert result.action == "dispatched"
+    assert [task.mdu_path for task in result.plan.tasks] == ["Database/a"]
+    assert [item["task"].mdu_path for item in dispatched] == ["Database/a"]
+
+
 def test_deliver_comments_initial_projection_before_planning_failures(tmp_path):
     from scripts.lib.oe_upgrade_controller import run_activity
 

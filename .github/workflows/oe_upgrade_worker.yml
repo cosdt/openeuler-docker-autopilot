@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: oe-upgrade-worker-${{ inputs.request_key }}
+  group: oe-upgrade-worker-${{ inputs.request_key }}-${{ inputs.task_display }}
   cancel-in-progress: false
 
 env:
@@ -800,44 +800,6 @@ jobs:
           path: ${{ runner.temp }}/worker-result.json
           if-no-files-found: warn
           retention-days: 30
-      - name: Wake the activity controller
-        if: ${{ always() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPOSITORY: ${{ github.repository }}
-          GH_REF_NAME: ${{ github.ref_name }}
-          TRACKING_ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import urllib.request
-          repo = os.environ["GH_REPOSITORY"]
-          payload = json.dumps({
-              "ref": os.environ["GH_REF_NAME"],
-              "inputs": {
-                  "tracking_issue_number": os.environ["TRACKING_ISSUE_NUMBER"],
-                  "oe_version": "",
-                  "scope": "",
-                  "mode": "deliver",
-              },
-          }).encode("utf-8")
-          request = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/actions/workflows/monitor_oe_upgrade_issues.yml/dispatches",
-              data=payload,
-              method="POST",
-              headers={
-                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "Content-Type": "application/json",
-              },
-          )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              if response.status not in (204, 201, 200):
-                  raise SystemExit(f"dispatch failed: HTTP {response.status}")
-          PY
-
       - name: Stop superseded worker without recording a failure
         if: ${{ needs.prepare.outputs.proceed != 'true' }}
         run: |

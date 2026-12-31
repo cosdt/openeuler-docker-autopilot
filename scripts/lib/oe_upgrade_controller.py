@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -56,6 +56,7 @@ class ActivityResult:
     plan: UpgradePlan
     states: tuple[ResolvedTaskState, ...]
     next_task: TaskSpec | None
+    next_tasks: tuple[TaskSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -225,8 +226,12 @@ def run_activity(
     artifact_name: str,
     runs: Sequence[RunView],
     dispatch: Dispatch,
+    max_dispatch: int = 1,
+    skip_single_arch: bool = False,
 ) -> ActivityResult:
-    """Plan, project state, and perform at most one serial scheduling write."""
+    """Plan, project state, and dispatch all pending tasks up to the batch limit."""
+    if max_dispatch < 1:
+        raise UpgradeControllerError("max_dispatch must be a positive integer")
     issue_number = int(issue.get("number", issue.get("iid", 0)))
     comments = client.list_issue_comments(
         target_repo=target_repo, number=issue_number,
@@ -297,6 +302,18 @@ def run_activity(
             base_sha=_git(workspace, "rev-parse", "HEAD"),
         )
     plan = plan_upgrade(workspace, request)
+    if skip_single_arch:
+        eligible = tuple(
+            task
+            for task in plan.tasks
+            if {"x86_64", "aarch64"}.issubset(set(task.architectures))
+        )
+        if len(eligible) != len(plan.tasks):
+            plan = replace(
+                plan,
+                tasks=eligible,
+                summary={**plan.summary, "task_count": len(eligible)},
+            )
 
     if mode == "plan":
         client.create_issue_comment(
@@ -338,6 +355,7 @@ def run_activity(
         pull_requests=pull_requests,
         failure_reasons=failure_reasons,
         runs=runs,
+        max_dispatch=max_dispatch,
     )
 
     marker = initial_summary_marker(request.request_key)
@@ -417,18 +435,25 @@ def run_activity(
                 trusted_author=trusted_author,
             ),
             runs=runs,
+            max_dispatch=max_dispatch,
         )
 
     if projection.action == "active-worker-exists":
         return ActivityResult("active", request, plan, projection.states, None)
-    if projection.next_task is not None:
-        dispatch(
-            task=projection.next_task,
-            request=request,
-            issue_number=request.tracking_issue_number,
-        )
+    if projection.next_tasks:
+        for task in projection.next_tasks:
+            dispatch(
+                task=task,
+                request=request,
+                issue_number=request.tracking_issue_number,
+            )
         return ActivityResult(
-            "dispatched", request, plan, projection.states, projection.next_task
+            "dispatched",
+            request,
+            plan,
+            projection.states,
+            projection.next_tasks[0],
+            projection.next_tasks,
         )
 
     digest = state_digest(projection.states, plan.planning_failures)

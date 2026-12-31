@@ -47,6 +47,7 @@ class AdvanceProjection:
     states: tuple[ResolvedTaskState, ...]
     next_task: TaskSpec | None
     fallback_failures: tuple[tuple[str, str], ...]
+    next_tasks: tuple[TaskSpec, ...] = ()
 
 
 _RUN_NAME_RE = re.compile(
@@ -323,7 +324,10 @@ def resolve_advance(
     pull_requests: Sequence[PullRequestView],
     failure_reasons: Mapping[str, str],
     runs: Sequence[RunView],
+    max_dispatch: int = 1,
 ) -> AdvanceProjection:
+    if max_dispatch < 1:
+        raise ValueError("max_dispatch must be a positive integer")
     states: list[ResolvedTaskState] = []
     fallbacks: list[tuple[str, str]] = []
     for task in tasks:
@@ -340,24 +344,32 @@ def resolve_advance(
         states.append(state)
         if fallback:
             fallbacks.append(fallback)
+    pending = tuple(
+        task
+        for task, state in zip(tasks, states)
+        if state.status == "pending"
+    )
+    selected = pending[:max_dispatch]
+    if selected:
+        return AdvanceProjection(
+            action="dispatch",
+            states=tuple(states),
+            next_task=selected[0],
+            fallback_failures=tuple(fallbacks),
+            next_tasks=selected,
+        )
     if any(state.status == "running" for state in states):
         return AdvanceProjection(
             action="active-worker-exists",
             states=tuple(states),
             next_task=None,
             fallback_failures=tuple(fallbacks),
+            next_tasks=(),
         )
-    next_task = next(
-        (
-            task
-            for task, state in zip(tasks, states)
-            if state.status == "pending"
-        ),
-        None,
-    )
     return AdvanceProjection(
-        action="dispatch" if next_task else "finalize",
+        action="finalize",
         states=tuple(states),
-        next_task=next_task,
+        next_task=None,
         fallback_failures=tuple(fallbacks),
+        next_tasks=(),
     )

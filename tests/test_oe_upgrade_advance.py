@@ -80,7 +80,7 @@ def test_resolver_follows_terminal_priority_and_selects_first_pending():
     assert result.fallback_failures == ((tasks[3].task_key, "infrastructure"),)
 
 
-def test_active_worker_blocks_dispatch_even_when_another_task_is_pending():
+def test_active_worker_does_not_block_dispatching_another_pending_task():
     from scripts.lib.oe_upgrade_advance import RunView, resolve_advance
 
     first, second = _task("a"), _task("b")
@@ -100,11 +100,33 @@ def test_active_worker_blocks_dispatch_even_when_another_task_is_pending():
                 url="https://github.example/actions/runs/22",
             ),
         ),
+        max_dispatch=1,
     )
 
-    assert result.action == "active-worker-exists"
-    assert result.next_task is None
+    assert result.action == "dispatch"
+    assert result.next_task == second
+    assert result.next_tasks == (second,)
     assert [state.status for state in result.states] == ["running", "pending"]
+
+
+def test_resolver_respects_parallel_dispatch_limit():
+    from scripts.lib.oe_upgrade_advance import resolve_advance
+
+    tasks = tuple(_task(name) for name in ("a", "b", "c", "d", "e"))
+    result = resolve_advance(
+        request=_request(),
+        tasks=tasks,
+        base_targets={},
+        head_targets={},
+        pull_requests=(),
+        failure_reasons={},
+        runs=(),
+        max_dispatch=3,
+    )
+
+    assert result.action == "dispatch"
+    assert result.next_task == tasks[0]
+    assert result.next_tasks == tasks[:3]
 
 
 def test_head_target_distinguishes_merged_from_unattributed_satisfaction():

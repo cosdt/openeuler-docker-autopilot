@@ -29,6 +29,8 @@ def test_watcher_has_plan_and_deliver_inputs_and_serial_concurrency():
         "oe_version",
         "scope",
         "mode",
+        "dispatch_limit",
+        "skip_single_arch",
     }
     assert inputs["tracking_issue_number"]["required"] is True
     assert inputs["mode"]["options"] == ["plan", "deliver"]
@@ -64,6 +66,7 @@ def test_worker_is_one_task_per_run_with_stable_run_name_and_concurrency():
         assert trigger[name]["type"] == "string"
     assert "oe-upgrade / ${{ inputs.task_display }}" == data["run-name"]
     assert "inputs.request_key" in data["concurrency"]["group"]
+    assert "inputs.task_display" in data["concurrency"]["group"]
     assert data["concurrency"]["cancel-in-progress"] is False
     assert data["env"]["GIT_COMMIT_NAME"] == "${{ vars.GIT_COMMIT_NAME }}"
     assert data["env"]["GIT_COMMIT_EMAIL"] == "${{ vars.GIT_COMMIT_EMAIL }}"
@@ -154,9 +157,10 @@ def test_worker_runner_labels_follow_scenario_one_style_pools():
     assert "oe-upgrade-arm64" in _squash(jobs["release-arm-builders"]["runs-on"])
     assert "oe-any" in _squash(jobs["package-candidate"]["runs-on"])
     assert "runner.arch == 'ARM64'" in _squash(jobs["package-candidate"]["steps"])
-    # finalize 不再依赖 gh，保证 oe-any 落到 ARM runner 也能唤醒控制器
+    # 并行调度由每 10 分钟的调度工作流触发，worker finalize 不再唤醒控制器
     assert "gh workflow run" not in _squash(jobs["finalize"]["steps"])
-    assert "urllib.request" in _squash(jobs["finalize"]["steps"])
+    assert "Wake the activity controller" not in _squash(jobs["finalize"]["steps"])
+    assert "urllib.request" not in _squash(jobs["finalize"]["steps"])
 
 
 def test_finalize_only_entry_rewrites_one_issue_without_rerunning_the_pipeline():
