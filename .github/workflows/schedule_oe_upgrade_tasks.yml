@@ -1,11 +1,9 @@
 name: Schedule openEuler Upgrade Tasks
 
-# 每 10 分钟补充 1 个场景三任务：直接触发独立手动派发器
-# dispatch_oe_upgrade_tasks.yml，不经过 monitor_oe_upgrade_issues.yml 控制器。
-# 首次 6 并发由人工手动触发 dispatch_oe_upgrade_tasks.yml 完成。
+# 手动备用入口：实际定时由 hwy2 上的 oe-upgrade-dispatch.timer 每 10 分钟直接
+# 派发 dispatch_oe_upgrade_tasks.yml（dispatch_limit=1）；GitHub Actions schedule
+# 延迟/漏触发问题较多，不再作为定时来源。
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       tracking_issue_number:

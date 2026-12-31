@@ -1,0 +1,8 @@
+[Unit]
+Description=Dispatch openEuler upgrade manual task dispatcher every 10 minutes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/oe-upgrade-dispatch.sh
