@@ -356,14 +356,18 @@ def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, ob
             "row_added": False,
             "reason": "readme-update-skipped: source tag table row is ambiguous",
         }
-    new_row = lines[matches[0]].replace(source_tag, target_tag).replace(
-        source_dockerfile, target_dockerfile
-    )
+    new_row = lines[matches[0]]
     # README display text frequently uses upper-case LTS/SP while paths use
-    # the normalized lower-case form.  Replace both representations without
-    # touching any historical row.
+    # the normalized lower-case form.  Replace the openEuler version before
+    # replacing the source path/tag: when the target version extends the
+    # source version (24.03-lts -> 24.03-lts-sp5), replacing the path first
+    # would let this substitution match the newly inserted target path again
+    # and produce a doubled suffix (24.03-lts-sp5-sp5).
     new_row = re.sub(
         re.escape(source_oe), task.os_version, new_row, flags=re.IGNORECASE
+    )
+    new_row = new_row.replace(source_tag, target_tag).replace(
+        source_dockerfile, target_dockerfile
     )
     existing_target = [line for line in lines if target_tag in line]
     if existing_target:

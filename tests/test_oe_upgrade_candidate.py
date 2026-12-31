@@ -185,6 +185,57 @@ def test_prepare_candidate_appends_readme_row_from_unique_source_row(tmp_path):
     assert report.readme["row_added"] is True
 
 
+def test_prepare_candidate_does_not_double_suffix_when_source_is_target_prefix(
+    tmp_path,
+):
+    from scripts.lib.oe_upgrade_candidate import prepare_upgrade_candidate
+
+    repo = tmp_path / "target"
+    source = repo / "Database" / "redis" / "8.2.1" / "24.03-lts"
+    source.mkdir(parents=True)
+    (repo / "Database" / "image-list.yml").write_text(
+        "images:\n  redis: redis\n"
+    )
+    (repo / "Database" / "redis" / "meta.yml").write_text(
+        "8.2.1-oe2403lts:\n"
+        "  path: 8.2.1/24.03-lts/Dockerfile\n"
+    )
+    (source / "Dockerfile").write_text(
+        "ARG BASE=openeuler/openeuler:24.03-lts\nFROM $BASE\n"
+    )
+    (repo / "Database" / "redis" / "README.md").write_text(
+        "| Tags | Currently | Architectures |\n"
+        "|---|---|---|\n"
+        "| [8.2.1-oe2403lts](https://example.test/redis/8.2.1/"
+        "24.03-lts/Dockerfile) | redis 8.2.1 on openEuler "
+        "24.03-LTS | amd64, arm64 |\n"
+    )
+    _git(repo, "init", "-b", "master")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "fixture")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    task = _task(
+        os_version="24.03-lts-sp5",
+        derive_from="8.2.1/24.03-lts",
+    )
+
+    prepare_upgrade_candidate(
+        workspace=repo,
+        task=task,
+        base_sha=base_sha,
+        report_dir=tmp_path / "reports",
+    )
+
+    content = (repo / "Database" / "redis" / "README.md").read_text()
+    added = content.splitlines()[3]
+    assert "8.2.1-oe2403sp5" in added
+    assert "8.2.1/24.03-lts-sp5/Dockerfile" in added
+    assert "sp5-sp5" not in content
+    assert "openEuler 24.03-lts-sp5" in added
+
+
 def test_prepare_candidate_rewrites_case_insensitive_oe_display_in_real_table(tmp_path):
     from scripts.lib.oe_upgrade_candidate import prepare_upgrade_candidate
 
