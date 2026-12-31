@@ -24,6 +24,10 @@ UPGRADE_DOMAINS = (
     "Others",
     "Storage",
 )
+# Distroless 只维护基础/运行时镜像，不参与场景三的存量应用 openEuler 版本升级。
+OE_UPGRADE_DOMAINS = tuple(
+    domain for domain in UPGRADE_DOMAINS if domain != "Distroless"
+)
 
 _DOMAIN_ALIASES = {
     "ai": "AI",

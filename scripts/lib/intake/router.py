@@ -13,7 +13,7 @@ from scripts.lib.intake.models import (
     RouteDecision,
 )
 from scripts.lib.intake.registry import (
-    UPGRADE_DOMAINS,
+    OE_UPGRADE_DOMAINS,
     RegistrySnapshot,
     normalize_domain,
     normalize_os_version,
@@ -150,7 +150,7 @@ def route_request(
             for item in request.target.scope
             if str(item).strip()
         )
-        if not scope_values or set(scope_values) == set(UPGRADE_DOMAINS):
+        if not scope_values or set(scope_values) == set(OE_UPGRADE_DOMAINS):
             scope_input = "all"
         else:
             scope_input = ",".join(scope_values)

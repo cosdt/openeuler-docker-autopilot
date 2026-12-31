@@ -344,7 +344,7 @@ def test_large_initial_summary_uses_domain_counts_instead_of_full_task_list():
 
     assert "按领域统计" in body
     assert (
-        "升级范围：全部领域（AI、Bigdata、Cloud、Database、Distroless、HPC、Others、Storage）"
+        "升级范围：全部领域（AI、Bigdata、Cloud、Database、HPC、Others、Storage）"
         in body
     )
     assert "| `Database` | `31` | `31` | `0` | `0` | `0` |" in body

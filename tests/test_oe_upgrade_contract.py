@@ -21,12 +21,18 @@ def test_invocation_options_expand_all_scope_in_stable_order():
         "Bigdata",
         "Cloud",
         "Database",
-        "Distroless",
         "HPC",
         "Others",
         "Storage",
     )
     assert options.mode == "plan"
+
+
+def test_scope_rejects_distroless_for_openeuler_upgrade():
+    from scripts.lib.oe_upgrade_contract import UpgradeContractError, normalize_scope
+
+    with pytest.raises(UpgradeContractError, match="unsupported domain"):
+        normalize_scope("Distroless")
 
 
 def test_upgrade_request_is_stable_and_validates_external_key():

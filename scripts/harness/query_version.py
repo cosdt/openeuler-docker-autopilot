@@ -145,7 +145,7 @@ def check_oe_version() -> dict:
 
     latest = result["data"][0]
     apps = []
-    domains = ["AI", "Bigdata", "Storage", "Database", "Cloud", "Distroless", "HPC", "Others"]
+    domains = ["AI", "Bigdata", "Storage", "Database", "Cloud", "HPC", "Others"]
 
     for domain in domains:
         domain_path = os.path.join(PROJECT_ROOT, domain)

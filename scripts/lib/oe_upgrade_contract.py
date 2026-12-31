@@ -18,7 +18,6 @@ UPGRADE_DOMAINS = (
     "Bigdata",
     "Cloud",
     "Database",
-    "Distroless",
     "HPC",
     "Others",
     "Storage",

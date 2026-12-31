@@ -15,6 +15,7 @@ from scripts.lib.intake.models import (
     RequestTarget,
 )
 from scripts.lib.intake.registry import (
+    OE_UPGRADE_DOMAINS,
     UPGRADE_DOMAINS,
     RegistrySnapshot,
     normalize_domain,
@@ -219,7 +220,7 @@ class RecognitionAgent:
                     normalized_scope = ["all"]
                     continue
                 mapped = normalize_domain(text)
-                if not mapped:
+                if mapped not in OE_UPGRADE_DOMAINS:
                     ambiguities.append(
                         {
                             "field": "scope",
@@ -232,7 +233,7 @@ class RecognitionAgent:
             if len(normalized_scope) > 1:
                 normalized_scope = [
                     domain_name
-                    for domain_name in UPGRADE_DOMAINS
+                    for domain_name in OE_UPGRADE_DOMAINS
                     if domain_name in normalized_scope
                 ]
             scope = tuple(normalized_scope)
