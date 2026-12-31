@@ -260,6 +260,9 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
     assert f"oe-upgrade-failure:{request.request_key}:{task.task_key}" in failure
     assert "- 失败原因：构建失败" in failure
     assert "<!-- oe-upgrade-reason:build -->" in failure
+    assert "- **状态**：失败" in failure
+    assert "运行失败，具体查看日志：https://github.example/actions/runs/123" in failure
+    assert "docker build failed" not in failure
     assert "Reason: `build`" not in failure
     assert len(failure) < 3000
 
@@ -271,8 +274,10 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
         summary="prepare=failure, package=skipped, delivery=skipped",
         artifact_name="oe-upgrade-worker-124",
     )
-    assert "准备阶段：失败；候选封存：未执行；交付：未执行" in worker_failure
+    assert "运行失败，具体查看日志：https://github.example/actions/runs/124" in worker_failure
     assert "prepare=failure" not in worker_failure
+    assert "准备阶段" not in worker_failure
+    assert "证据产物" not in worker_failure
 
     success = render_success_comment(
         request=request,

@@ -235,20 +235,18 @@ def render_failure_comment(
         raise ValueError("failure comment run URL must use HTTPS")
     assert task.task_key and task.mdu_path and task.derive_from
     source_oe = task.derive_from.split("/", 1)[1]
-    human_summary = _humanize_worker_summary(summary)
     return render_result_comment(
         scenario=SCENARIO_OE_UPGRADE,
         headline="openEuler 版本升级任务自动处理失败",
-        status="⚠️ 已挂起（本活动不会自动重试该应用）",
+        status="失败",
         run_url=run_url,
         summary_lines=[
             f"- 应用目录：`{task.mdu_path}`",
             f"- 应用版本：`{task.version}`",
             f"- openEuler：`{source_oe}` → `{task.os_version}`",
             f"- 失败原因：{_reason_label(reason)}",
-            f"- 证据产物：`{_brief(artifact_name, limit=200)}`",
         ],
-        failure_summary=_brief(human_summary or summary),
+        failure_summary=f"运行失败，具体查看日志：{run_url}",
         footer_lines=[
             failure_marker(request.request_key, task.task_key),
             f"<!-- oe-upgrade-reason:{reason} -->",
