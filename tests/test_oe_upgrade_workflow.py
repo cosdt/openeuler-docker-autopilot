@@ -65,6 +65,8 @@ def test_worker_is_one_task_per_run_with_stable_run_name_and_concurrency():
     assert "oe-upgrade / ${{ inputs.task_display }}" == data["run-name"]
     assert "inputs.request_key" in data["concurrency"]["group"]
     assert data["concurrency"]["cancel-in-progress"] is False
+    assert data["env"]["GIT_COMMIT_NAME"] == "${{ vars.GIT_COMMIT_NAME }}"
+    assert data["env"]["GIT_COMMIT_EMAIL"] == "${{ vars.GIT_COMMIT_EMAIL }}"
     text = WORKER.read_text()
     assert "oe-upgrade-prepare" in text
     assert "oe-upgrade-test-prepare" in text

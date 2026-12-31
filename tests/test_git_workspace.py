@@ -211,9 +211,11 @@ def test_workspace_rejects_empty_patch_creation(tmp_path):
         workspace.create_patch(tmp_path / "changes.patch")
 
 
-def test_workspace_configures_confirmed_bot_identity(tmp_path):
+def test_workspace_configures_confirmed_bot_identity(tmp_path, monkeypatch):
     from scripts.lib.git_workspace import BOT_EMAIL, BOT_NAME, TargetWorkspace
 
+    monkeypatch.delenv("GIT_COMMIT_NAME", raising=False)
+    monkeypatch.delenv("GIT_COMMIT_EMAIL", raising=False)
     upstream = _upstream(tmp_path)
     workspace = TargetWorkspace.clone(
         str(upstream),
@@ -222,8 +224,27 @@ def test_workspace_configures_confirmed_bot_identity(tmp_path):
     )
     workspace.configure_bot_identity()
 
+    assert BOT_NAME == "openeuler-upgrade-bot"
+    assert BOT_EMAIL == "liaozhengrong@h-partners.com"
     assert _git(workspace.path, "config", "user.name") == BOT_NAME
     assert _git(workspace.path, "config", "user.email") == BOT_EMAIL
+
+
+def test_workspace_prefers_configured_commit_identity(tmp_path, monkeypatch):
+    from scripts.lib.git_workspace import TargetWorkspace
+
+    monkeypatch.setenv("GIT_COMMIT_NAME", "custom-bot")
+    monkeypatch.setenv("GIT_COMMIT_EMAIL", "custom-bot@example.com")
+    upstream = _upstream(tmp_path)
+    workspace = TargetWorkspace.clone(
+        str(upstream),
+        tmp_path / "workspace",
+        branch="master",
+    )
+    workspace.configure_bot_identity()
+
+    assert _git(workspace.path, "config", "user.name") == "custom-bot"
+    assert _git(workspace.path, "config", "user.email") == "custom-bot@example.com"
 
 
 def test_workspace_refuses_nonempty_destination(tmp_path):

@@ -48,6 +48,8 @@ concurrency:
 env:
   PYTHONUNBUFFERED: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  GIT_COMMIT_NAME: ${{ vars.GIT_COMMIT_NAME }}
+  GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL }}
 
 jobs:
   prepare:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -21,8 +22,8 @@ class TransientGitWorkspaceError(GitWorkspaceError):
     """Raised after a retryable Git transport failure exhausts its attempts."""
 
 
-BOT_NAME = "openEuler Docker Autopilot Bot"
-BOT_EMAIL = "fdecad@outlook.com"
+BOT_NAME = "openeuler-upgrade-bot"
+BOT_EMAIL = "liaozhengrong@h-partners.com"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _CLONE_ATTEMPTS = 2
 _TRANSIENT_CLONE_MARKERS = (
@@ -171,8 +172,10 @@ class TargetWorkspace:
         return cls(path=path, branch=branch, base_sha=base_sha)
 
     def configure_bot_identity(self) -> None:
-        _run(self.path, "config", "user.name", BOT_NAME)
-        _run(self.path, "config", "user.email", BOT_EMAIL)
+        name = (os.environ.get("GIT_COMMIT_NAME") or BOT_NAME).strip()
+        email = (os.environ.get("GIT_COMMIT_EMAIL") or BOT_EMAIL).strip()
+        _run(self.path, "config", "user.name", name)
+        _run(self.path, "config", "user.email", email)
 
     def create_patch(self, destination: Path) -> None:
         _run(self.path, "add", "--intent-to-add", "--", ".")
