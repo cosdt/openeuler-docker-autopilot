@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from scripts.harness import switch_container_mirror as mirror
+from scripts.lib import container_mirror as mirror
 from scripts.harness import upgrade_apply
 
 
@@ -63,6 +63,62 @@ class MirrorProbeTest(unittest.TestCase):
         self.assertIsNotNone(best)
         assert best is not None
         self.assertEqual(best.root, "https://fast.example")
+
+    def test_select_best_handles_all_failures(self) -> None:
+        self.assertEqual(
+            mirror.select_best(
+                [mirror.MirrorProbe("https://bad.example", False, 404)]
+            ),
+            None,
+        )
+
+    def test_resolve_mirror_root_caches_successful_probe(self) -> None:
+        mirror.clear_probe_cache()
+        calls = []
+
+        def fake_probe(*args, **kwargs):
+            calls.append((args, kwargs))
+            return [
+                mirror.MirrorProbe(
+                    "https://fast.example",
+                    True,
+                    200,
+                    speed=1_000_000.0,
+                    bytes_read=100,
+                )
+            ]
+
+        with mock.patch.object(mirror, "probe_mirrors", side_effect=fake_probe):
+            first = mirror.resolve_mirror_root("24.03-lts-sp5", "aarch64")
+            second = mirror.resolve_mirror_root("24.03-lts-sp5", "aarch64")
+        self.assertEqual(first, "https://fast.example")
+        self.assertEqual(second, "https://fast.example")
+        self.assertEqual(len(calls), 1)
+        mirror.clear_probe_cache()
+
+    def test_inject_mirror_into_multistage_dockerfile_only_replaces_real_stages(
+        self,
+    ) -> None:
+        original = (
+            "FROM openeuler/openeuler:24.03-lts-sp5 AS builder\n"
+            "RUN dnf install -y curl\n"
+            "FROM scratch\n"
+            "COPY --from=builder /x /x\n"
+        )
+        injected = mirror.inject_mirror_into_dockerfile(
+            original, "https://fast.example/openeuler"
+        )
+        self.assertEqual(injected.count(mirror.DOCKERFILE_MIRROR_MARKER), 1)
+        self.assertIn(
+            "s#https?://repo\\.openeuler\\.org/#"
+            "https://fast.example/openeuler/#g",
+            injected,
+        )
+        self.assertIn("RUN dnf install -y curl", injected)
+        self.assertEqual(
+            mirror.inject_mirror_into_dockerfile(injected, "https://other.example"),
+            injected,
+        )
 
     def test_primary_href_is_read_from_namespaced_repomd(self) -> None:
         repomd = b"""<?xml version="1.0"?>

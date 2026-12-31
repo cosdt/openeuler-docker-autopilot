@@ -9,6 +9,7 @@ import platform as runtime_platform
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
@@ -18,6 +19,11 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from scripts.lib import app_notes
+from scripts.lib.container_mirror import (
+    dockerfile_needs_mirror_injection,
+    inject_mirror_into_dockerfile,
+    resolve_mirror_root,
+)
 from scripts.lib.progress import log, run_streaming
 from scripts.lib.task_spec import TaskSpec
 from scripts.lib.target_contract import (
@@ -1398,6 +1404,24 @@ def validate_native_image(
         raise NativeValidationError(
             f"native validation input is missing: {dockerfile}"
         )
+    build_dockerfile = dockerfile
+    mirror_temp_dir: tempfile.TemporaryDirectory[str] | None = None
+    dockerfile_text = dockerfile.read_text(encoding="utf-8")
+    if dockerfile_needs_mirror_injection(dockerfile_text):
+        mirror_root = resolve_mirror_root(task.os_version, architecture)
+        if mirror_root:
+            patched_dockerfile = inject_mirror_into_dockerfile(
+                dockerfile_text, mirror_root
+            )
+            if patched_dockerfile != dockerfile_text:
+                mirror_temp_dir = tempfile.TemporaryDirectory(
+                    prefix="autopilot-build-"
+                )
+                build_dockerfile = Path(mirror_temp_dir.name) / "Dockerfile"
+                build_dockerfile.write_text(
+                    patched_dockerfile, encoding="utf-8"
+                )
+                log(f"native:{architecture}", f"using runtime yum mirror {mirror_root}")
     tests_missing = (
         task.scenario == "oe-upgrade"
         and not has_scenario_three_tests(workspace, task)
@@ -1541,7 +1565,7 @@ def validate_native_image(
                     "--tag",
                     image,
                     "--file",
-                    str(dockerfile),
+                    str(build_dockerfile),
                     str(image_root),
                 ],
                 cwd=workspace,
@@ -1662,6 +1686,8 @@ def validate_native_image(
                 timeout=300,
                 check=False,
             )
+        if mirror_temp_dir is not None:
+            mirror_temp_dir.cleanup()
 
     format_failure = _format_failure(format_check)
     first_failure = failures[0] if failures else None

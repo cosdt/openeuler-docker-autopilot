@@ -1970,3 +1970,77 @@ def test_build_timeout_follows_app_notes():
     assert _build_timeout_seconds("openjdk") == 7200
     # 没有注意点文档的应用也回落默认值
     assert _build_timeout_seconds("no-such-app-xyz") == 7200
+
+
+def test_native_validation_builds_with_temporary_mirror_dockerfile(
+    tmp_path, monkeypatch
+):
+    from scripts.lib import native_validation
+
+    workspace = _workspace(tmp_path)
+    image_root = workspace / "Database" / "kvrocks" / "2.16.0" / "24.03-lts-sp4"
+    original = (
+        "FROM openeuler/openeuler:24.03-lts-sp4\n"
+        "RUN dnf install -y curl\n"
+    )
+    (image_root / "Dockerfile").write_text(original, encoding="utf-8")
+    monkeypatch.setattr(
+        native_validation,
+        "validate_test_contract",
+        lambda repo, task: {
+            "status": "passed",
+            "test_allowed": True,
+            "runtime_test_allowed": True,
+            "findings": [],
+            "errors": [],
+        },
+    )
+    monkeypatch.setattr(
+        native_validation,
+        "resolve_mirror_root",
+        lambda os_version, arch: "https://fast.example/openeuler",
+    )
+    captured: dict[str, object] = {}
+    base_runner = RuntimeStateRunner(
+        wait_status="RUNNING_NO_PROBE",
+        states=[
+            {
+                "Status": "running",
+                "ExitCode": 0,
+                "OOMKilled": False,
+                "Error": "",
+            },
+            {
+                "Status": "running",
+                "ExitCode": 0,
+                "OOMKilled": False,
+                "Error": "",
+            },
+        ],
+    )
+
+    def runner(command, cwd, env, timeout):
+        command = list(command)
+        if command[:3] == ["docker", "buildx", "build"]:
+            build_file = Path(command[command.index("--file") + 1])
+            captured["path"] = build_file
+            captured["text"] = build_file.read_text(encoding="utf-8")
+        return base_runner(command, cwd, env, timeout)
+
+    report = native_validation.validate_native_image(
+        workspace=workspace,
+        task=_task(),
+        architecture="x86_64",
+        run_id="123456",
+        report_path=tmp_path / "reports/x86_64.json",
+        junit_path=tmp_path / "reports/x86_64.junit.xml",
+        runner=runner,
+    )
+
+    assert report["status"] == "passed"
+    build_file = captured["path"]
+    assert build_file != image_root / "Dockerfile"
+    assert "https://fast.example/openeuler" in str(captured["text"])
+    assert "switch openEuler yum mirror" in str(captured["text"])
+    assert (image_root / "Dockerfile").read_text(encoding="utf-8") == original
+    assert not Path(build_file).exists()
