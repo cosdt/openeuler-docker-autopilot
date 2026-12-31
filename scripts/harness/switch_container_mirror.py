@@ -300,7 +300,9 @@ def list_matching_containers(
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
         raise RuntimeError(detail or "docker ps failed")
-    pattern = re.compile(rf"^{re.escape(container)}(?:-stage\d+)?$")
+    pattern = re.compile(
+        rf"^{re.escape(container)}(?:-stage\d+|-builder\d*)?$"
+    )
     names = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
     return [name for name in names if pattern.match(name)]
 

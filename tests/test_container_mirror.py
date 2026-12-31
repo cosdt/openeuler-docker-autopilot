@@ -108,7 +108,10 @@ class ContainerRewriteTest(unittest.TestCase):
     def test_list_matching_containers_limits_to_job_and_stages(self) -> None:
         fake = SimpleNamespace(
             returncode=0,
-            stdout="job\njob-stage0\njob-stage1\nother-job\njob-extra\n",
+            stdout=(
+                "job\njob-stage0\njob-stage1\njob-builder\n"
+                "other-job\njob-extra\n"
+            ),
             stderr="",
         )
 
@@ -116,7 +119,9 @@ class ContainerRewriteTest(unittest.TestCase):
             return fake
 
         names = mirror.list_matching_containers("job", runner=runner)
-        self.assertEqual(names, ["job", "job-stage0", "job-stage1"])
+        self.assertEqual(
+            names, ["job", "job-stage0", "job-stage1", "job-builder"]
+        )
 
     def test_rewrite_containers_executes_script_in_each_container(self) -> None:
         calls: list[list[str]] = []
