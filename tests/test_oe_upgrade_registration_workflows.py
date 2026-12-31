@@ -8,6 +8,9 @@ MONITOR_PATH = (
     ROOT / ".github" / "workflows" / "monitor_oe_upgrade_issues.yml"
 )
 WORKER_PATH = ROOT / ".github" / "workflows" / "oe_upgrade_worker.yml"
+DISPATCH_PATH = (
+    ROOT / ".github" / "workflows" / "dispatch_oe_upgrade_tasks.yml"
+)
 
 
 def _workflow(path: Path) -> dict:
@@ -78,8 +81,37 @@ def test_scheduled_oe_upgrade_dispatch_workflow_contract():
     assert inputs["skip_single_arch"]["default"] == "true"
     job = data["jobs"]["dispatch"]
     text = yaml.safe_dump(job, width=10**6)
-    assert "monitor_oe_upgrade_issues.yml" in text
-    assert "mode" in text and "deliver" in text
+    assert "dispatch_oe_upgrade_tasks.yml" in text
+    assert "monitor_oe_upgrade_issues.yml" not in text
+    assert "OE_UPGRADE_TRACKING_ISSUE_NUMBER" in text
+    assert "ISSUE_POLL_RUNNER_LABELS" in job["runs-on"]
+    assert "ubuntu-latest" not in text
+
+
+def test_manual_dispatcher_workflow_contract():
+    data = _workflow(DISPATCH_PATH)
+    trigger = _trigger(data)
+
+    assert set(trigger) == {"workflow_dispatch"}
+    inputs = trigger["workflow_dispatch"]["inputs"]
+    assert set(inputs) == {
+        "tracking_issue_number",
+        "oe_version",
+        "scope",
+        "base_sha",
+        "dispatch_limit",
+        "skip_single_arch",
+    }
+    assert inputs["dispatch_limit"]["default"] == "6"
+    assert inputs["skip_single_arch"]["default"] == "true"
+    assert data["permissions"] == {"actions": "write", "contents": "read"}
+    assert data["concurrency"]["cancel-in-progress"] is False
+    job = data["jobs"]["dispatch"]
+    text = yaml.safe_dump(job, width=10**6)
+    assert "oe-upgrade-dispatch" in text
+    assert "oe_upgrade_worker.yml" in text
+    assert "monitor_oe_upgrade_issues.yml" not in text
+    assert "GITCODE_TOKEN" in text
     assert "OE_UPGRADE_TRACKING_ISSUE_NUMBER" in text
     assert "ISSUE_POLL_RUNNER_LABELS" in job["runs-on"]
     assert "ubuntu-latest" not in text

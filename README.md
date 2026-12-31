@@ -142,7 +142,7 @@ PR CI 失败修复保留为**手动组件**：入口 `ci_fix_pipeline.yml` → `
 |------|------|------|
 | 一 | 场景一：新增应用镜像 | **已打通**。完整走通「Issue 认领 → 生成 → 门禁 → 4 轮双架构验证 → 候选封存 → fork 分支 → 跨仓 PR」 |
 | 二 | 场景二：应用自动升级 | **已打通**。GitCode Issue 提供版本与上游证据 → 对比目标仓已有目录 → 缺测试则补 → 确定性复制 + Dockerfile 由 AI 依证据生成 + `meta.yml` → 双架构原生验证 → 一应用一 PR（`monitor_auto_upgrade_issues.yml` → `upgrade_upstream_versions.yml`）。原 PR CI 修复链路保留为手动组件 `_ci_repair.yml` |
-| 三 | 场景三：openEuler 版本升级 | **已打通**。GitCode `【自动升级需求】upgrade openEuler to <version>` Issue 驱动：控制器按 Issue 生成固定请求 → 单领域串行规划 → 每个任务派生 worker 完成 Prepare / 双架构校验 / 封存 / PR → 回写活动汇总（`monitor_oe_upgrade_issues.yml` → `oe_upgrade_worker.yml`） |
+| 三 | 场景三：openEuler 版本升级 | **已打通**。GitCode `【自动升级需求】upgrade openEuler to <version>` Issue 驱动：独立手动派发器按固定任务列表直接派发 worker，每个软件一个独立 worker 完成 Prepare / 双架构校验 / 封存 / PR，成功或失败都回写 Issue（`dispatch_oe_upgrade_tasks.yml` → `oe_upgrade_worker.yml`） |
 
 > 升级版本与上游证据由 GitCode `【自动升级需求】` Issue 提供，手动触发时可由软件清单兜底；版本发现只读 Issue 与本地清单，不发起外部版本查询。PR CI 失败修复不再自动轮询，改为手动 / 显式调用（见 [4.6](#46-pr-ci-修复组件手动)）。
 
@@ -662,23 +662,24 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 
 | 工作流 | 触发 | 职责 |
 |--------|------|------|
-| [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（必填 `tracking_issue_number`） | 控制器：按 Issue 编号读取 `【自动升级需求】upgrade openEuler to ...` Issue → 生成固定请求（`request_key`）→ 在固定 `base_sha` 上全量扫描目标仓、按领域排任务 → 本次按 `dispatch_limit` 批量派发待处理任务（`skip_single_arch=true` 时跳过仅单架构任务） |
-| [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由控制器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR → finalize 回写结果 |
-| [`schedule_oe_upgrade_tasks.yml`](.github/workflows/schedule_oe_upgrade_tasks.yml) | `schedule` 每 10 分钟（也可手动） | 按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 触发控制器 `dispatch_limit=1`，逐个补充新任务 |
+| [`dispatch_oe_upgrade_tasks.yml`](.github/workflows/dispatch_oe_upgrade_tasks.yml) | 手动 `workflow_dispatch` | 独立手动派发器：读取跟踪 Issue 或输入的版本/领域，克隆目标仓生成固定 `base_sha` 的任务清单，按列表直接派发 `oe_upgrade_worker.yml`；不运行控制器、不写规划/汇总评论 |
+| [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由派发器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR（关联跟踪 Issue，不因单个 PR 合入关闭整批 Issue）→ finalize 成功/失败都回写 Issue 结果 |
+| [`schedule_oe_upgrade_tasks.yml`](.github/workflows/schedule_oe_upgrade_tasks.yml) | `schedule` 每 10 分钟（也可手动） | 按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 触发手动派发器 `dispatch_limit=1`，逐个补充新任务 |
+| [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（保留） | 旧版活动控制器（会写规划/汇总评论）；场景三日常调度已改走独立手动派发器，不再自动触发 |
 
-**认领与派发分离。** `monitor_auto_upgrade_issues.yml` 扫描到场景三 Issue 后只认领并回评「已认领」，不会自动触发 `monitor_oe_upgrade_issues.yml`；后续规划/交付需要手动触发控制器 `workflow_dispatch`（例如 `mode=plan` 或 `mode=deliver`）。
+**认领与派发分离。** `monitor_auto_upgrade_issues.yml` 扫描到场景三 Issue 后只认领并回评「已认领」，不会自动触发控制器或派发器；后续交付由维护者手动触发 `dispatch_oe_upgrade_tasks.yml`（全部输入留空时按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 与 Issue 标题/正文解析目标版本和领域）。
 
-**并行与节流调度。** 首次手动触发控制器可用 `dispatch_limit=6` 同时启动 6 个任务，之后 `schedule_oe_upgrade_tasks.yml` 每 10 分钟补充派发 1 个新任务；每个任务对应一个独立 worker run（`task_display` 唯一并发组），同一任务不会被串行组阻塞。`skip_single_arch=true` 会仅调度同时支持 `x86_64` 与 `aarch64` 的任务。
+**并行与节流调度。** 首次手动触发派发器可用默认 `dispatch_limit=6` 同时启动 6 个任务，之后 `schedule_oe_upgrade_tasks.yml` 每 10 分钟补充派发 1 个新任务；每个任务对应一个独立 worker run（`task_display` 唯一并发组）。`skip_single_arch=true` 会仅调度同时支持 `x86_64` 与 `aarch64` 的任务。派发器生成的任务清单写入 `oe-upgrade-dispatch-<run_id>` artifact，后续手动触发可按同一 `base_sha` 复用同一任务列表。
 
 **双架构容器重放。** prepare 阶段在 x86_64 容器里对确定性候选执行 `phase1-replay`，replay-aarch64 在 arm64 容器里对同一份候选再次重放并只修架构差异；只有双架构重放通过后才进入原生 round 校验；仅支持 x86_64 的任务跳过 arm64 重放，直接由 prepare 产出 round-1 候选。
 
-**请求在活动期间保持稳定。** 首次规划固定目标仓 `base_sha`，后续 worker 都克隆同一个 SHA；`request_key = sha256("oe-upgrade\0{issue}\0{oe_version}")[:16]`、`task_key = sha256("oe-upgrade\0{mdu_path}\0{version}\0{os_version}")[:16]`，共同构成 run 名称与任务命名空间。
+**请求在活动期间保持稳定。** 每批派发固定一个目标仓 `base_sha`，该批 worker 都克隆同一个 SHA（可用仓库变量 `OE_UPGRADE_BASE_SHA` 固定多批共用同一基线，留空则使用当次 master HEAD）；`request_key = sha256("oe-upgrade\0{issue}\0{oe_version}")[:16]`、`task_key = sha256("oe-upgrade\0{mdu_path}\0{version}\0{os_version}")[:16]`，共同构成 run 名称与任务命名空间。
 
 **测试脚本直接复用。** 场景三复用存量应用已有的 `<mdu>/tests/test.sh` 并校验运行时契约，不生成新测试；测试缺失时跳过测试继续执行，契约不通过时该任务失败。
 
 **双架构与修复。** 每个 round 在 `oe-upgrade-x64` / `oe-upgrade-arm64` 上原生构建并运行共享测试，同一候选在两个架构都通过才算收敛；失败由 Fixer 有界修复，最多 4 轮后停止并保留证据。
 
-**失败与跳过。** 单个任务失败会写 Issue 评论并记录，活动继续推进后续任务；目标分支已有同名 PR 的任务跳过；规划阶段缺少可用源版本、版本号不可比较等计入 plan summary，不阻塞其他任务。全部任务结束后控制器写活动汇总：还有待合入 PR 时把 Issue 置为「已挂起」保持打开，没有待合入 PR 也没有失败时直接置「已完成」并关闭。场景三一个跟踪 Issue 关联多个 PR，所以 PR 上关闭关联 Issue 的能力被显式关掉（`--no-close-related-issue`），避免单个 PR 合入就关掉整批。
+**失败与跳过。** 每个 worker 无论成功还是失败都会在跟踪 Issue 回写结果：成功评论包含 PR 链接并确认 PR 已关联 Issue，失败评论记录原因与运行证据；目标分支已有同名 PR 或已失败标记的任务不会重复派发。PR 创建时始终关联跟踪 Issue，但关闭关联 Issue 的能力显式关闭（`--no-close-related-issue`），避免单个 PR 合入就关掉整批 Issue。派发器不回写规划失败/活动汇总评论。
 
 ---
 
@@ -862,7 +863,9 @@ openeuler-docker-images-workflow/
 │   │   ├── ci_fix_pipeline.yml              # CI 修复组件入口薄壳（手动 / repository_dispatch）
 │   │   ├── _ci_repair.yml                   # CI 修复组件（prepare → 分析 → 3 轮修复 → 落回）
 │   │   ├── _ci_fix_round.yml                # CI 修复组件：单轮修复（arm64 首修 → amd64 → arm64 复验）
-│   │   ├── monitor_oe_upgrade_issues.yml    # ③ 场景三控制器（按 Issue 编号派发任务）
+│   │   ├── dispatch_oe_upgrade_tasks.yml    # ③ 独立手动派发器（按任务列表直接派发 worker）
+│   │   ├── schedule_oe_upgrade_tasks.yml    # ③ 每 10 分钟补充派发 1 个任务
+│   │   ├── monitor_oe_upgrade_issues.yml    # ③ 旧活动控制器（保留，不再自动调度）
 │   │   ├── oe_upgrade_worker.yml            # ③ 单任务 worker（prepare → 4 轮 → 封存 → PR → 收口）
 │   │   ├── runner_disk_guard.yml            # Runner 磁盘巡检与清理（每台主 Runner 一个 Job）
 │   │   ├── issue_contract_test.yml          # GitCode Issue API 契约冒烟
@@ -974,12 +977,13 @@ openeuler-docker-images-workflow/
 |------|------|
 | [`scripts/lib/oe_upgrade_contract.py`](scripts/lib/oe_upgrade_contract.py) | Issue 请求契约：解析标题与正文（目标版本必须与标题一致，`Scope` 取领域列表）、生成固定 `UpgradeRequest` 与 `request_key` |
 | [`scripts/lib/oe_upgrade_planner.py`](scripts/lib/oe_upgrade_planner.py) | 确定性规划：按 Scope 扫描目标仓 MDU，对比已有版本，产出任务清单、规划失败与告警 |
-| [`scripts/lib/oe_upgrade_controller.py`](scripts/lib/oe_upgrade_controller.py) | 一次性控制器：写入活动汇总评论、核对 worker 运行、按顺序派发下一个任务、收口时按是否还有待合入 PR 决定保持「已挂起」还是置「已完成」并关闭 |
+| [`scripts/lib/oe_upgrade_dispatcher.py`](scripts/lib/oe_upgrade_dispatcher.py) | 独立手动派发：根据固定任务列表、已有 PR、worker 运行与失败标记选择待处理任务，直接派发 worker，不写 Issue 评论 |
+| [`scripts/lib/oe_upgrade_controller.py`](scripts/lib/oe_upgrade_controller.py) | 旧版一次性控制器：写入活动汇总评论、核对 worker 运行、按顺序派发任务、收口活动（保留兼容） |
 | [`scripts/lib/oe_upgrade_advance.py`](scripts/lib/oe_upgrade_advance.py) | 纯状态投影：根据目标仓目录状态、已有 PR、worker 运行与失败标记判断下一步（等待 / 派发 / 完结） |
 | [`scripts/lib/oe_upgrade_candidate.py`](scripts/lib/oe_upgrade_candidate.py) | 确定性派生候选：复制既有版本目录、生成目标 oe 目录与 `meta.yml` 追加 |
 | [`scripts/lib/oe_upgrade_test_prep.py`](scripts/lib/oe_upgrade_test_prep.py) | 场景三测试准备：校验并复用存量 `tests/test.sh`，不生成测试；缺失时跳过测试，契约不通过时失败 |
 | [`scripts/lib/oe_upgrade_sanitizer.py`](scripts/lib/oe_upgrade_sanitizer.py) | Agent 改动的检查点与白名单清洗 |
-| [`scripts/lib/oe_upgrade_activity.py`](scripts/lib/oe_upgrade_activity.py) | 活动评论标记、请求评论解析、失败/汇总评论渲染 |
+| [`scripts/lib/oe_upgrade_activity.py`](scripts/lib/oe_upgrade_activity.py) | 活动评论标记、请求评论解析、成功/失败/汇总评论渲染 |
 
 ### 10.7 CI 修复组件（手动，独立子系统）
 

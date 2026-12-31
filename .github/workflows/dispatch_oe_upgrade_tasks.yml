@@ -1,0 +1,189 @@
+name: Dispatch openEuler Upgrade Tasks
+
+# 独立的手动派发器：按固定任务列表直接派发 oe_upgrade_worker.yml，
+# 不运行 monitor_oe_upgrade_issues.yml 控制器，也不写规划/汇总评论。
+# 每个软件一个独立 worker run；worker 关联 tracking_issue_number，
+# 成功/失败都由 worker finalize 回写 Issue，成功 PR 关联跟踪 Issue。
+on:
+  workflow_dispatch:
+    inputs:
+      tracking_issue_number:
+        description: "Tracking GitCode Issue number; empty uses repository variable"
+        required: false
+        type: string
+      oe_version:
+        description: "Target openEuler version; empty reads the tracking Issue"
+        required: false
+        type: string
+      scope:
+        description: "all or a comma-separated domain list; empty reads the Issue"
+        required: false
+        type: string
+      base_sha:
+        description: "Pinned target master SHA; empty uses OE_UPGRADE_BASE_SHA variable or current master HEAD"
+        required: false
+        type: string
+      dispatch_limit:
+        description: "Tasks dispatched per manual run"
+        required: false
+        default: "6"
+        type: string
+      skip_single_arch:
+        description: "Only dispatch dual-architecture tasks (true/false)"
+        required: false
+        default: "true"
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: >-
+    oe-upgrade-manual-dispatch-${{ inputs.tracking_issue_number ||
+    vars.OE_UPGRADE_TRACKING_ISSUE_NUMBER }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Dispatch worker runs from pinned task list
+    runs-on: >-
+      ${{ fromJSON(vars.ISSUE_POLL_RUNNER_LABELS ||
+          '["self-hosted","Linux","X64","oe-issue-poll"]') }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Validate manual inputs
+        env:
+          TRACKING_ISSUE_NUMBER: >-
+            ${{ inputs.tracking_issue_number ||
+                vars.OE_UPGRADE_TRACKING_ISSUE_NUMBER }}
+          DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '6' }}
+          SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'true' }}
+          BASE_SHA: ${{ inputs.base_sha || vars.OE_UPGRADE_BASE_SHA }}
+        run: |
+          case "${TRACKING_ISSUE_NUMBER}" in
+            ''|*[!0-9]*|0)
+              echo "tracking_issue_number must be a positive integer" >&2
+              exit 2
+              ;;
+          esac
+          case "${DISPATCH_LIMIT}" in
+            ''|*[!0-9]*|0)
+              echo "dispatch_limit must be a positive integer" >&2
+              exit 2
+              ;;
+          esac
+          case "${SKIP_SINGLE_ARCH}" in
+            true|false) ;;
+            *)
+              echo "skip_single_arch must be true or false" >&2
+              exit 2
+              ;;
+          esac
+          if [ -n "${BASE_SHA}" ]; then
+            case "${BASE_SHA}" in
+              *[!0-9a-f]*)
+                echo "base_sha must be a full lowercase 40-character commit SHA" >&2
+                exit 2
+                ;;
+            esac
+            if [ "${#BASE_SHA}" -ne 40 ]; then
+              echo "base_sha must be a full lowercase 40-character commit SHA" >&2
+              exit 2
+            fi
+          fi
+
+      - name: Clone current target repository
+        run: |
+          python3 scripts/harness/flow.py target-clone \
+            --source https://gitcode.com/openeuler/openeuler-docker-images.git \
+            --destination "${RUNNER_TEMP}/target" \
+            --branch master
+
+      - name: Build task list and dispatch pending workers
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_ISSUE_TOKEN: ${{ secrets.GITCODE_ISSUE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITCODE_USERNAME: ${{ vars.GITCODE_BOT_USERNAME }}
+          TRACKING_ISSUE_NUMBER: >-
+            ${{ inputs.tracking_issue_number ||
+                vars.OE_UPGRADE_TRACKING_ISSUE_NUMBER }}
+          OE_VERSION: ${{ inputs.oe_version }}
+          SCOPE: ${{ inputs.scope }}
+          BASE_SHA: ${{ inputs.base_sha || vars.OE_UPGRADE_BASE_SHA }}
+          DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '6' }}
+          SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'true' }}
+        run: |
+          if [ -z "${GITCODE_USERNAME}" ]; then
+            echo "GITCODE_BOT_USERNAME repository variable is required" >&2
+            exit 2
+          fi
+          skip_args=()
+          if [ "${SKIP_SINGLE_ARCH}" = "true" ]; then
+            skip_args+=(--skip-single-arch)
+          fi
+          python3 scripts/harness/flow.py oe-upgrade-dispatch \
+            --target-repo openeuler/openeuler-docker-images \
+            --issue-number "${TRACKING_ISSUE_NUMBER}" \
+            --workspace "${RUNNER_TEMP}/target" \
+            --oe-version "${OE_VERSION}" \
+            --scope "${SCOPE}" \
+            --base-sha "${BASE_SHA}" \
+            --trusted-author "${GITCODE_USERNAME}" \
+            --github-repository "${GITHUB_REPOSITORY}" \
+            --github-ref "${GITHUB_REF_NAME}" \
+            --worker-workflow oe_upgrade_worker.yml \
+            --dispatch-limit "${DISPATCH_LIMIT}" \
+            "${skip_args[@]}" \
+            --plan-output "${RUNNER_TEMP}/task-list.json" \
+            --result-output "${RUNNER_TEMP}/dispatch-result.json"
+
+      - name: Publish dispatch summary
+        if: ${{ always() }}
+        run: |
+          if [ ! -f "${RUNNER_TEMP}/dispatch-result.json" ]; then
+            echo "No dispatch result was produced." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          python3 - "${RUNNER_TEMP}/task-list.json" \
+            "${RUNNER_TEMP}/dispatch-result.json" >> "${GITHUB_STEP_SUMMARY}" <<'PY'
+          import json
+          import sys
+
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          result = json.load(open(sys.argv[2], encoding="utf-8"))
+          summary = plan["summary"]
+          print("## openEuler upgrade task dispatch")
+          print()
+          print(f"- Issue: `#{result['request']['tracking_issue_number']}`")
+          print(f"- Request key: `{result['request']['request_key']}`")
+          print(f"- Base SHA: `{result['request']['base_sha']}`")
+          print(f"- Eligible tasks: `{result['task_count']}`")
+          print(f"- Planning failures: `{result['planning_failed_count']}`")
+          print(f"- Dispatched this run: `{len(result['dispatched'])}`")
+          print(f"- Planning action: `{result['projection_action']}`")
+          if result["dispatched"]:
+              print()
+              print("### Dispatched tasks")
+              print()
+              for task in result["dispatched"]:
+                  print(f"- `{task['mdu_path']}`：`{task['version']}` → `{task['os_version']}`")
+          if summary.get("warning_count"):
+              print()
+              print(f"- Data quality warnings: `{summary['warning_count']}`")
+          PY
+
+      - name: Upload task list and dispatch result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oe-upgrade-dispatch-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/task-list.json
+            ${{ runner.temp }}/dispatch-result.json
+          if-no-files-found: warn
+          retention-days: 30

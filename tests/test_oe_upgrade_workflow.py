@@ -85,6 +85,27 @@ def test_worker_is_one_task_per_run_with_stable_run_name_and_concurrency():
     assert "qq_42020325" not in text
     assert "oe-upgrade-task-finalize" in text
 
+    prepare_steps = {
+        step.get("name"): step for step in data["jobs"]["prepare"]["steps"]
+    }
+    assert "--base-sha" in prepare_steps[
+        "Check current business state before expensive work"
+    ]["run"]
+    deliver_step = next(
+        step
+        for step in data["jobs"]["deliver"]["steps"]
+        if step.get("name") == "Promote stable branch and create PR"
+    )
+    assert "--source-issue-number" in deliver_step["run"]
+    assert "--no-close-related-issue" in deliver_step["run"]
+    finalize_step = next(
+        step
+        for step in data["jobs"]["finalize"]["steps"]
+        if step.get("name") == "Write Issue result and WorkerResult"
+    )
+    assert "oe-upgrade-task-finalize" in finalize_step["run"]
+    assert "--base-sha" in finalize_step["run"]
+
 
 def test_worker_prepare_outlives_the_doubled_test_agent_chain():
     data = _load(WORKER)

@@ -139,6 +139,7 @@ jobs:
             --target-repo openeuler/openeuler-docker-images \
             --issue-number "${{ inputs.tracking_issue_number }}" \
             --request-key "${{ inputs.request_key }}" \
+            --base-sha "${{ inputs.base_sha }}" \
             --task-spec "${RUNNER_TEMP}/oe-upgrade-prepare/task-spec.json" \
             --workspace "${RUNNER_TEMP}/phase1-target" \
             --trusted-author "${GITCODE_USERNAME}" \
@@ -692,6 +693,7 @@ jobs:
             --delivery-run-attempt "${{ github.run_attempt }}" \
             --workspace "${RUNNER_TEMP}/promotion" \
             --source-issue-number "${{ inputs.tracking_issue_number }}" \
+            --no-close-related-issue \
             --gitcode-username "${GITCODE_USERNAME}" \
             --environment production \
             --delivery-mode fork_pr \
@@ -781,6 +783,7 @@ jobs:
             --target-repo openeuler/openeuler-docker-images \
             --issue-number "${{ inputs.tracking_issue_number }}" \
             --request-key "${{ inputs.request_key }}" \
+            --base-sha "${{ inputs.base_sha }}" \
             --task-spec "${RUNNER_TEMP}/task-spec.json" \
             --outcome "${OUTCOME}" "${failure_args[@]}" \
             --run-id "${{ github.run_id }}" \

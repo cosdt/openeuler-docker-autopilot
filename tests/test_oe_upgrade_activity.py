@@ -242,7 +242,9 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
     from scripts.lib.oe_upgrade_activity import (
         ResolvedTaskState,
         render_failure_comment,
+        render_success_comment,
         render_summary_comment,
+        success_marker,
     )
 
     request = _request()
@@ -271,6 +273,24 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
     )
     assert "准备阶段：失败；候选封存：未执行；交付：未执行" in worker_failure
     assert "prepare=failure" not in worker_failure
+
+    success = render_success_comment(
+        request=request,
+        task=task,
+        pr_number=7,
+        pr_url="https://gitcode.com/openeuler/openeuler-docker-images/pulls/7",
+        run_url="https://github.example/actions/runs/125",
+        artifact_name="oe-upgrade-worker-125",
+        summary="prepare=success, package=success, delivery=success",
+    )
+    assert success_marker(request.request_key, task.task_key) in success
+    assert (
+        "https://gitcode.com/openeuler/openeuler-docker-images/pulls/7"
+        in success
+    )
+    assert "已关联跟踪 Issue" in success
+    assert "openEuler：`24.03-lts-sp4` → `26.03-lts`" in success
+    assert "准备阶段：成功；候选封存：成功；交付：成功" in success
 
     state = ResolvedTaskState(
         schema_version=1,

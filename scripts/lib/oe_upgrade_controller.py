@@ -167,16 +167,19 @@ def verify_worker_start(
     workspace: Path,
     trusted_author: str,
     head_revision: str,
+    base_sha: str | None = None,
 ) -> WorkerStartResult:
-    comments = client.list_issue_comments(
-        target_repo=target_repo, number=issue_number
-    )
-    request = parse_request_comment(comments, trusted_author=trusted_author)
-    if (
-        request.request_key != request_key
-        or request.tracking_issue_number != issue_number
-        or request.oe_version != task.os_version
-    ):
+    pinned_sha = base_sha or _git(workspace, "rev-parse", "HEAD")
+    try:
+        request = UpgradeRequest.create(
+            tracking_issue_number=issue_number,
+            oe_version=task.os_version,
+            scope=(task.domain,),
+            base_sha=pinned_sha,
+        )
+    except ValueError as error:
+        raise UpgradeControllerError("worker inputs do not match UpgradeRequest") from error
+    if request.request_key != request_key:
         raise UpgradeControllerError("worker inputs do not match UpgradeRequest")
     matching = [
         candidate
@@ -190,6 +193,9 @@ def verify_worker_start(
         return WorkerStartResult(False, "target-exists")
     if target == "inconsistent":
         return WorkerStartResult(False, "target-inconsistent")
+    comments = client.list_issue_comments(
+        target_repo=target_repo, number=issue_number
+    )
     failure_reasons = parse_failure_reasons(
         comments,
         request_key=request.request_key,

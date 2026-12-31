@@ -1,7 +1,8 @@
 name: Schedule openEuler Upgrade Tasks
 
-# 每 10 分钟手动派发一个场景三待处理任务；首次 6 并发由人工手动触发
-# monitor_oe_upgrade_issues.yml（dispatch_limit=6）完成。
+# 每 10 分钟补充 1 个场景三任务：直接触发独立手动派发器
+# dispatch_oe_upgrade_tasks.yml，不经过 monitor_oe_upgrade_issues.yml 控制器。
+# 首次 6 并发由人工手动触发 dispatch_oe_upgrade_tasks.yml 完成。
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -9,6 +10,14 @@ on:
     inputs:
       tracking_issue_number:
         description: "Tracking GitCode Issue number; empty uses repository variable"
+        required: false
+        type: string
+      oe_version:
+        description: "Target openEuler version; empty reads the tracking Issue"
+        required: false
+        type: string
+      base_sha:
+        description: "Pinned target master SHA; empty uses OE_UPGRADE_BASE_SHA variable or current master HEAD"
         required: false
         type: string
       dispatch_limit:
@@ -32,13 +41,13 @@ concurrency:
 
 jobs:
   dispatch:
-    name: Dispatch scenario-three controller tick
+    name: Dispatch scenario-three manual dispatcher tick
     runs-on: >-
       ${{ fromJSON(vars.ISSUE_POLL_RUNNER_LABELS ||
           '["self-hosted","Linux","X64","oe-issue-poll"]') }}
     timeout-minutes: 5
     steps:
-      - name: Dispatch monitor_oe_upgrade_issues.yml
+      - name: Dispatch dispatch_oe_upgrade_tasks.yml
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
@@ -46,6 +55,8 @@ jobs:
           TRACKING_ISSUE_NUMBER: >-
             ${{ inputs.tracking_issue_number ||
                 vars.OE_UPGRADE_TRACKING_ISSUE_NUMBER }}
+          OE_VERSION: ${{ inputs.oe_version }}
+          BASE_SHA: ${{ inputs.base_sha || vars.OE_UPGRADE_BASE_SHA }}
           DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '1' }}
           SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'true' }}
         run: |
@@ -79,16 +90,16 @@ jobs:
               "ref": os.environ["GH_REF_NAME"],
               "inputs": {
                   "tracking_issue_number": os.environ["TRACKING_ISSUE_NUMBER"],
-                  "oe_version": "",
+                  "oe_version": os.environ["OE_VERSION"],
                   "scope": "",
-                  "mode": "deliver",
+                  "base_sha": os.environ["BASE_SHA"],
                   "dispatch_limit": os.environ["DISPATCH_LIMIT"],
                   "skip_single_arch": os.environ["SKIP_SINGLE_ARCH"],
               },
           }).encode("utf-8")
           request = urllib.request.Request(
               f"https://api.github.com/repos/{repo}/actions/workflows/"
-              "monitor_oe_upgrade_issues.yml/dispatches",
+              "dispatch_oe_upgrade_tasks.yml/dispatches",
               data=payload,
               method="POST",
               headers={
@@ -106,7 +117,7 @@ jobs:
               detail = error.read().decode("utf-8", "replace")
               raise SystemExit(f"dispatch failed: HTTP {error.code}: {detail}")
           print(
-              "dispatched scenario-three controller",
+              "dispatched scenario-three manual dispatcher",
               f"issue={os.environ['TRACKING_ISSUE_NUMBER']}",
               f"dispatch_limit={os.environ['DISPATCH_LIMIT']}",
               f"skip_single_arch={os.environ['SKIP_SINGLE_ARCH']}",

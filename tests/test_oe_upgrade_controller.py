@@ -491,7 +491,7 @@ def test_finished_tasks_without_open_prs_close_the_tracking_issue(tmp_path):
 
 
 def test_worker_precheck_replans_task_and_self_retires_for_open_pr(tmp_path):
-    from scripts.lib.oe_upgrade_activity import render_request_comment, task_marker
+    from scripts.lib.oe_upgrade_activity import task_marker
     from scripts.lib.oe_upgrade_contract import UpgradeRequest
     from scripts.lib.oe_upgrade_controller import verify_worker_start
     from scripts.lib.oe_upgrade_planner import plan_upgrade
@@ -505,9 +505,6 @@ def test_worker_precheck_replans_task_and_self_retires_for_open_pr(tmp_path):
     )
     task = plan_upgrade(repo, request).tasks[0]
     client = Client()
-    client.comments.append(
-        {"body": render_request_comment(request), "user": {"login": "oe-bot"}}
-    )
     client.pulls.append(
         {
             "number": 8,

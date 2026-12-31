@@ -96,6 +96,8 @@ from scripts.lib.oe_upgrade_activity import (
     parse_request_comment,
     reject_issue_request,
     render_failure_comment,
+    render_success_comment,
+    success_marker,
 )
 from scripts.lib.oe_upgrade_advance import (
     list_github_workflow_runs,
@@ -105,6 +107,11 @@ from scripts.lib.oe_upgrade_controller import (
     UpgradeControllerError,
     run_activity,
     verify_worker_start,
+)
+from scripts.lib.oe_upgrade_dispatcher import (
+    UpgradeDispatchError,
+    dispatch_pending_tasks,
+    resolve_head_sha,
 )
 from scripts.lib.oe_upgrade_sanitizer import (
     SanitizationError,
@@ -382,41 +389,124 @@ def _oe_upgrade_advance(args: argparse.Namespace) -> None:
     )
 
 
+def _oe_upgrade_dispatch(args: argparse.Namespace) -> None:
+    gitcode_token = os.environ.get("GITCODE_TOKEN", "")
+    github_token = os.environ.get("GITHUB_TOKEN", "")
+    if not gitcode_token or not github_token:
+        raise UpgradeDispatchError("GITCODE_TOKEN and GITHUB_TOKEN are required")
+    if args.issue_number <= 0:
+        raise UpgradeDispatchError("--issue-number must be a positive integer")
+    if not args.trusted_author.strip():
+        raise UpgradeDispatchError("trusted GitCode bot author is required")
+    client = GitCodeClient(token=gitcode_token, issue_token=_issue_manage_token())
+    oe_version = args.oe_version.strip()
+    scope = args.scope.strip()
+    if not oe_version or not scope:
+        issue = client.get_issue(
+            target_repo=args.target_repo,
+            number=args.issue_number,
+        )
+        try:
+            parsed = parse_upgrade_issue(
+                args.issue_number,
+                str(issue.get("title", "")),
+                str(issue.get("body", "") or ""),
+                mode="deliver",
+            )
+        except UpgradeContractError as error:
+            raise UpgradeDispatchError(
+                f"cannot determine upgrade request from Issue: {error}"
+            ) from error
+        oe_version = oe_version or parsed.oe_version
+        scope = scope or parsed.scope
+    base_sha = args.base_sha.strip() or resolve_head_sha(args.workspace)
+    request = UpgradeRequest.create(
+        tracking_issue_number=args.issue_number,
+        oe_version=oe_version,
+        scope=scope,
+        base_sha=base_sha,
+    )
+    raw_runs = list_github_workflow_runs(
+        github_token=github_token,
+        github_repository=args.github_repository,
+        workflow=args.worker_workflow,
+    )
+    runs = parse_workflow_runs(raw_runs, request_key=request.request_key)
+
+    def dispatch(*, task: TaskSpec, request: UpgradeRequest, issue_number: int) -> None:
+        dispatch_github_workflow(
+            github_token=github_token,
+            github_repository=args.github_repository,
+            workflow=args.worker_workflow,
+            ref=args.github_ref,
+            inputs={
+                "task_spec_json": task.to_json(),
+                "tracking_issue_number": str(issue_number),
+                "request_key": request.request_key,
+                "base_sha": request.base_sha,
+                "task_display": (
+                    f"{request.request_key} / {task.task_key} / {task.mdu_path}"
+                ),
+            },
+        )
+
+    result = dispatch_pending_tasks(
+        client=client,
+        target_repo=args.target_repo,
+        workspace=args.workspace,
+        request=request,
+        trusted_author=args.trusted_author,
+        runs=runs,
+        dispatch=dispatch,
+        max_dispatch=args.dispatch_limit,
+        skip_single_arch=args.skip_single_arch,
+    )
+    _write_json(args.plan_output, result.plan.to_dict())
+    _write_json(
+        args.result_output,
+        {
+            "action": result.action,
+            "projection_action": result.projection_action,
+            "request": result.request.to_dict(),
+            "task_count": len(result.plan.tasks),
+            "planning_failed_count": result.plan.summary[
+                "planning_failed_count"
+            ],
+            "states": [state.to_dict() for state in result.states],
+            "dispatched": [task.to_dict() for task in result.dispatched],
+        },
+    )
+    _print_json(
+        {
+            "action": result.action,
+            "projection_action": result.projection_action,
+            "issue_number": args.issue_number,
+            "request_key": result.request.request_key,
+            "base_sha": request.base_sha,
+            "task_count": len(result.plan.tasks),
+            "dispatched_count": len(result.dispatched),
+            "dispatched": [task.mdu_path for task in result.dispatched],
+        }
+    )
+
+
 def _oe_upgrade_task_finalize(args: argparse.Namespace) -> None:
     token = os.environ.get("GITCODE_TOKEN", "")
     if not token:
         raise ActivityError("GITCODE_TOKEN is required")
     client = GitCodeClient(token=token, issue_token=_issue_manage_token())
-    comments = client.list_issue_comments(
-        target_repo=args.target_repo, number=args.issue_number
-    )
-    request = parse_request_comment(
-        comments, trusted_author=args.trusted_author
-    )
     task = _load_task(args.task_spec)
-    if (
-        request.request_key != args.request_key
-        or request.tracking_issue_number != args.issue_number
-        or request.oe_version != task.os_version
-    ):
-        raise ActivityError("worker result does not match its upgrade request")
-    if args.outcome == "failed":
-        marker = failure_marker(request.request_key, task.task_key or "")
-        ensure_issue_comment(
-            client=client,
-            target_repo=args.target_repo,
-            issue_number=args.issue_number,
-            body=render_failure_comment(
-                request=request,
-                task=task,
-                reason=args.reason,
-                run_url=args.run_url,
-                summary=args.summary,
-                artifact_name=args.artifact_name,
-            ),
-            marker=marker,
-            trusted_author=args.trusted_author,
+    try:
+        request = UpgradeRequest.create(
+            tracking_issue_number=args.issue_number,
+            oe_version=task.os_version,
+            scope=(task.domain,),
+            base_sha=args.base_sha,
         )
+    except UpgradeContractError as error:
+        raise ActivityError("worker result has invalid request inputs") from error
+    if request.request_key != args.request_key:
+        raise ActivityError("worker result does not match its upgrade request")
     result = WorkerResult.create(
         request_key=request.request_key,
         task=task,
@@ -427,6 +517,36 @@ def _oe_upgrade_task_finalize(args: argparse.Namespace) -> None:
         pr_number=args.pr_number,
         pr_url=args.pr_url,
         candidate_digest=args.candidate_digest,
+    )
+    if args.outcome == "failed":
+        marker = failure_marker(request.request_key, task.task_key or "")
+        body = render_failure_comment(
+            request=request,
+            task=task,
+            reason=args.reason,
+            run_url=args.run_url,
+            summary=args.summary,
+            artifact_name=args.artifact_name,
+        )
+    else:
+        assert args.pr_number is not None
+        marker = success_marker(request.request_key, task.task_key or "")
+        body = render_success_comment(
+            request=request,
+            task=task,
+            pr_number=args.pr_number,
+            pr_url=args.pr_url,
+            run_url=args.run_url,
+            artifact_name=args.artifact_name,
+            summary=args.summary,
+        )
+    ensure_issue_comment(
+        client=client,
+        target_repo=args.target_repo,
+        issue_number=args.issue_number,
+        body=body,
+        marker=marker,
+        trusted_author=args.trusted_author,
     )
     _write_json(args.output, result.to_dict())
     _print_json(result.to_dict())
@@ -446,6 +566,7 @@ def _oe_upgrade_worker_precheck(args: argparse.Namespace) -> None:
         workspace=args.workspace,
         trusted_author=args.trusted_author,
         head_revision=args.head_revision,
+        base_sha=args.base_sha or None,
     )
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as output:
@@ -1253,13 +1374,34 @@ def _add_task_commands(commands: argparse._SubParsersAction) -> None:
     advance.add_argument("--result-output", required=True, type=Path)
     advance.set_defaults(handler=_oe_upgrade_advance)
 
+    dispatch = commands.add_parser(
+        "oe-upgrade-dispatch",
+        help="Dispatch pending tasks from one pinned task list without Issue writes",
+    )
+    dispatch.add_argument("--target-repo", required=True)
+    dispatch.add_argument("--issue-number", required=True, type=int)
+    dispatch.add_argument("--workspace", required=True, type=Path)
+    dispatch.add_argument("--oe-version", default="")
+    dispatch.add_argument("--scope", default="")
+    dispatch.add_argument("--base-sha", default="")
+    dispatch.add_argument("--trusted-author", required=True)
+    dispatch.add_argument("--github-repository", required=True)
+    dispatch.add_argument("--github-ref", required=True)
+    dispatch.add_argument("--worker-workflow", default="oe_upgrade_worker.yml")
+    dispatch.add_argument("--dispatch-limit", type=int, default=1)
+    dispatch.add_argument("--skip-single-arch", action="store_true")
+    dispatch.add_argument("--plan-output", required=True, type=Path)
+    dispatch.add_argument("--result-output", required=True, type=Path)
+    dispatch.set_defaults(handler=_oe_upgrade_dispatch)
+
     finalize = commands.add_parser(
         "oe-upgrade-task-finalize",
-        help="Write one worker receipt and an idempotent failure comment",
+        help="Write one worker receipt and an idempotent result comment",
     )
     finalize.add_argument("--target-repo", required=True)
     finalize.add_argument("--issue-number", required=True, type=int)
     finalize.add_argument("--request-key", required=True)
+    finalize.add_argument("--base-sha", required=True)
     finalize.add_argument("--task-spec", required=True, type=Path)
     finalize.add_argument(
         "--outcome", required=True, choices=("pr-created", "failed")
@@ -1283,6 +1425,7 @@ def _add_task_commands(commands: argparse._SubParsersAction) -> None:
     precheck.add_argument("--target-repo", required=True)
     precheck.add_argument("--issue-number", required=True, type=int)
     precheck.add_argument("--request-key", required=True)
+    precheck.add_argument("--base-sha", default="")
     precheck.add_argument("--task-spec", required=True, type=Path)
     precheck.add_argument("--workspace", required=True, type=Path)
     precheck.add_argument("--trusted-author", required=True)

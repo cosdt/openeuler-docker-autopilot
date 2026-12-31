@@ -151,6 +151,10 @@ def failure_marker(request_key: str, task_key: str) -> str:
     return f"<!-- oe-upgrade-failure:{request_key}:{task_key} -->"
 
 
+def success_marker(request_key: str, task_key: str) -> str:
+    return f"<!-- oe-upgrade-success:{request_key}:{task_key} -->"
+
+
 def planning_path_key(mdu_path: str, oe_version: str) -> str:
     material = f"oe-upgrade\0{mdu_path}\0{oe_version}"
     return hashlib.sha256(material.encode()).hexdigest()[:16]
@@ -249,6 +253,47 @@ def render_failure_comment(
             failure_marker(request.request_key, task.task_key),
             f"<!-- oe-upgrade-reason:{reason} -->",
         ],
+    )
+
+
+def render_success_comment(
+    *,
+    request: UpgradeRequest,
+    task: TaskSpec,
+    pr_number: int,
+    pr_url: str,
+    run_url: str,
+    artifact_name: str,
+    summary: str = "",
+) -> str:
+    if pr_number <= 0:
+        raise ValueError("success comment requires a positive PR number")
+    if not pr_url.startswith("https://"):
+        raise ValueError("success comment PR URL must use HTTPS")
+    if not run_url.startswith("https://"):
+        raise ValueError("success comment run URL must use HTTPS")
+    assert task.task_key and task.mdu_path and task.derive_from
+    source_oe = task.derive_from.split("/", 1)[1]
+    human_summary = _humanize_worker_summary(summary)
+    lines = [
+        f"- 应用目录：`{task.mdu_path}`",
+        f"- 应用版本：`{task.version}`",
+        f"- openEuler：`{source_oe}` → `{task.os_version}`",
+        f"- Pull Request：`#{pr_number}`（已关联跟踪 Issue）",
+    ]
+    if artifact_name:
+        lines.append(f"- 证据产物：`{_brief(artifact_name, limit=200)}`")
+    return render_result_comment(
+        scenario=SCENARIO_OE_UPGRADE,
+        headline="openEuler 版本升级任务已创建 Pull Request",
+        status="✅ 已创建 PR",
+        run_url=run_url,
+        pr_url=pr_url,
+        summary_lines=lines,
+        extra_sections=(
+            (("执行摘要", (human_summary,)),) if human_summary else ()
+        ),
+        footer_lines=[success_marker(request.request_key, task.task_key)],
     )
 
 
