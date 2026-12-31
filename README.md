@@ -663,13 +663,15 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 | 工作流 | 触发 | 职责 |
 |--------|------|------|
 | [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（必填 `tracking_issue_number`） | 控制器：按 Issue 编号读取 `【自动升级需求】upgrade openEuler to ...` Issue（由 `monitor_auto_upgrade_issues.yml` 认领后传入）→ 生成固定请求（`request_key`）→ 在固定 `base_sha` 上全量扫描目标仓、按领域串行排任务 → 同一活动同一时刻只派发一个未完成任务 → worker 结束后回写 Issue 活动汇总 |
-| [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由控制器 `workflow_dispatch` | 单任务执行：prepare（复用或生成共享测试 → 确定性生成候选 → 门禁）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR → finalize 回写结果并唤醒控制器 |
+| [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由控制器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR → finalize 回写结果并唤醒控制器 |
 
 **一次只推进一个任务。** 控制器按固定顺序找出第一个尚未完成的任务派发；worker 的并发组按 `request_key` 串行，任务结束后由 finalize 唤醒控制器继续下一个。这样避免整批并发抢占构建机，也避免同一应用重复开 PR。
 
+**双架构容器重放。** prepare 阶段在 x86_64 容器里对确定性候选执行 `phase1-replay`，replay-aarch64 在 arm64 容器里对同一份候选再次重放并只修架构差异；只有双架构重放通过后才进入原生 round 校验；仅支持 x86_64 的任务跳过 arm64 重放，直接由 prepare 产出 round-1 候选。
+
 **请求在活动期间保持稳定。** 首次规划固定目标仓 `base_sha`，后续 worker 都克隆同一个 SHA；`request_key = sha256("oe-upgrade\0{issue}\0{oe_version}")[:16]`、`task_key = sha256("oe-upgrade\0{mdu_path}\0{version}\0{os_version}")[:16]`，共同构成 run 名称与任务命名空间。
 
-**测试脚本优先复用。** 目标仓已有 `<mdu>/tests/test.sh` 且通过运行时契约校验时直接复用；缺失时才调用 Testcase Creator 生成，随后仍走 QA 与门禁（需要 AI 凭据）。
+**测试脚本直接复用。** 场景三复用存量应用已有的 `<mdu>/tests/test.sh` 并校验运行时契约，不生成新测试；测试缺失时跳过测试继续执行，契约不通过时该任务失败。
 
 **双架构与修复。** 每个 round 在 `oe-upgrade-x64` / `oe-upgrade-arm64` 上原生构建并运行共享测试，同一候选在两个架构都通过才算收敛；失败由 Fixer 有界修复，最多 4 轮后停止并保留证据。
 
@@ -972,7 +974,7 @@ openeuler-docker-images-workflow/
 | [`scripts/lib/oe_upgrade_controller.py`](scripts/lib/oe_upgrade_controller.py) | 一次性控制器：写入活动汇总评论、核对 worker 运行、按顺序派发下一个任务、收口时按是否还有待合入 PR 决定保持「已挂起」还是置「已完成」并关闭 |
 | [`scripts/lib/oe_upgrade_advance.py`](scripts/lib/oe_upgrade_advance.py) | 纯状态投影：根据目标仓目录状态、已有 PR、worker 运行与失败标记判断下一步（等待 / 派发 / 完结） |
 | [`scripts/lib/oe_upgrade_candidate.py`](scripts/lib/oe_upgrade_candidate.py) | 确定性派生候选：复制既有版本目录、生成目标 oe 目录与 `meta.yml` 追加 |
-| [`scripts/lib/oe_upgrade_test_prep.py`](scripts/lib/oe_upgrade_test_prep.py) | 共享测试准备：已有 `tests/test.sh` 且通过契约则复用，缺失时调用 Testcase Creator 并走 QA |
+| [`scripts/lib/oe_upgrade_test_prep.py`](scripts/lib/oe_upgrade_test_prep.py) | 场景三测试准备：校验并复用存量 `tests/test.sh`，不生成测试；缺失时跳过测试，契约不通过时失败 |
 | [`scripts/lib/oe_upgrade_sanitizer.py`](scripts/lib/oe_upgrade_sanitizer.py) | Agent 改动的检查点与白名单清洗 |
 | [`scripts/lib/oe_upgrade_activity.py`](scripts/lib/oe_upgrade_activity.py) | 活动评论标记、请求评论解析、失败/汇总评论渲染 |
 

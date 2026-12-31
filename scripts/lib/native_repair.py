@@ -22,6 +22,7 @@ from scripts.lib.progress import log
 from scripts.lib.task_spec import TaskSpec
 from scripts.lib.target_contract import (
     TargetContractError,
+    has_scenario_three_tests,
     native_checks_pass,
     validate_add_version_target,
     validate_generated_target,
@@ -101,6 +102,13 @@ def _target_gate_report(
                 task=task,
                 base_sha=base_sha,
             )
+            if not has_scenario_three_tests(workspace, task):
+                return {
+                    **add_version,
+                    "test_allowed": False,
+                    "runtime_test_allowed": False,
+                    "test_skipped": True,
+                }
             tests = validate_test_contract(repo=workspace, task=task)
             return {
                 **add_version,
@@ -191,11 +199,13 @@ def _format_checker_commit(report: Mapping[str, object]) -> str:
 
 
 def _native_gate_ready(gate: Mapping[str, object]) -> bool:
-    """Build only when the image and its single runtime test are valid."""
+    """Build only when the image and its required runtime tests are valid."""
+    if gate.get("status") != "passed" or gate.get("build_allowed") is not True:
+        return False
+    if gate.get("test_skipped") is True:
+        return True
     return (
-        gate.get("status") == "passed"
-        and gate.get("build_allowed") is True
-        and gate.get("test_allowed") is True
+        gate.get("test_allowed") is True
         and gate.get("runtime_test_allowed") is True
     )
 

@@ -119,12 +119,16 @@ def _stage_worktree(repo: Path) -> None:
     _git(repo, "rm", "--cached", "-r", "--ignore-unmatch", "--", SCRATCH_DIR)
 
 
+def _app_root(task: TaskSpec) -> str:
+    return task.mdu_path or f"{task.domain}/{task.app}"
+
+
 def _dockerfile_rel(task: TaskSpec) -> str:
-    return f"{task.domain}/{task.app}/{task.version}/{task.os_version}/Dockerfile"
+    return f"{_app_root(task)}/{task.version}/{task.os_version}/Dockerfile"
 
 
 def _test_rel(task: TaskSpec) -> str:
-    return f"{task.domain}/{task.app}/tests/test.sh"
+    return f"{_app_root(task)}/tests/test.sh"
 
 
 def _push_url() -> tuple[str, str]:
@@ -178,6 +182,15 @@ def _build_prompt(
         + dockerfile_text.rstrip()
         + "\n```\n"
     )
+    if task.scenario == "oe-upgrade":
+        prompt += (
+            "\n## openEuler upgrade replay constraints\n\n"
+            f"- 目标 openEuler 版本：`{task.os_version}`\n"
+            "- 这是场景三存量应用升级的容器重放：保留应用版本、上游来源和既有测试语义，"
+            "只修复在目标 openEuler 或当前架构容器中暴露的构建/依赖/架构问题。\n"
+            "- Dockerfile 必须仍然使用目标 openEuler 基础镜像，不要回退到旧版本。\n"
+            "- 只返回 Dockerfile、必要的 tests/test.sh 修复和已声明的支持文件更新。\n"
+        )
     if test_script_text.strip():
         prompt += (
             "\n## Current tests/test.sh\n\n```bash\n"
@@ -237,7 +250,20 @@ def _review_candidate(
     candidate: str,
     payload: dict,
 ) -> CandidateReview:
-    findings = version_upgrade.check_dockerfile(candidate, task.version)
+    if task.scenario == "oe-upgrade":
+        stripped = (candidate or "").strip()
+        findings: list[str] = []
+        if not stripped:
+            findings.append("生成的 Dockerfile 为空")
+        else:
+            if re.search(r"(?im)^\s*FROM\s+\S+", stripped) is None:
+                findings.append("生成的 Dockerfile 缺少 FROM 指令")
+            if f"openeuler/openeuler:{task.os_version}" not in stripped:
+                findings.append(
+                    f"Dockerfile 必须使用目标 openEuler 基础镜像 {task.os_version}"
+                )
+    else:
+        findings = version_upgrade.check_dockerfile(candidate, task.version)
     findings += supporting_files.deterministic_findings(supporting)
     review_findings, updates = supporting_files.validate(supporting, payload)
     findings += review_findings
@@ -430,7 +456,7 @@ def run(
     push_url, push_repo = _push_url() if push else ("", "")
     message = (
         f"fix: replay {task.app} {task.version} on {architecture}"
-        if mode == "replay"
+        if mode == "replay" or task.scenario == "oe-upgrade"
         else f"feat: add {task.app} {task.version} on openEuler "
         f"{task.os_version}"
     )

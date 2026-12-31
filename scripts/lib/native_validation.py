@@ -20,7 +20,10 @@ from typing import Callable, Mapping, Sequence
 from scripts.lib import app_notes
 from scripts.lib.progress import log, run_streaming
 from scripts.lib.task_spec import TaskSpec
-from scripts.lib.target_contract import validate_test_contract
+from scripts.lib.target_contract import (
+    has_scenario_three_tests,
+    validate_test_contract,
+)
 
 
 class NativeValidationError(RuntimeError):
@@ -1395,6 +1398,10 @@ def validate_native_image(
         raise NativeValidationError(
             f"native validation input is missing: {dockerfile}"
         )
+    tests_missing = (
+        task.scenario == "oe-upgrade"
+        and not has_scenario_three_tests(workspace, task)
+    )
     test_contract = validate_test_contract(repo=workspace, task=task)
     waiter = _validate_tool(
         Path(__file__).resolve().parents[1] / "harness" / "wait_ready.sh",
@@ -1425,7 +1432,11 @@ def validate_native_image(
     image_os_identity: Mapping[str, object] | None = None
     # None distinguishes a check that was never reached from a failed check.
     required_checks = (
-        ("native_build", "os_identity", "runtime_test")
+        (
+            ("native_build", "os_identity")
+            if tests_missing
+            else ("native_build", "os_identity", "runtime_test")
+        )
         if task.scenario == "oe-upgrade"
         else _E2E_CHECKS
     )
@@ -1565,7 +1576,9 @@ def validate_native_image(
                         report_dir=report_path.parent,
                     ),
                 )
-            if test_contract["runtime_test_allowed"] is True:
+            if tests_missing:
+                log(stage, "SKIP runtime_test reason=tests-missing")
+            elif test_contract["runtime_test_allowed"] is True:
                 runtime_outcome = run_check(
                     "runtime_test",
                     lambda: _run_runtime_test(
@@ -1669,6 +1682,8 @@ def validate_native_image(
         report["task_key"] = task.task_key
     if task.scenario == "oe-upgrade" and image_os_identity is not None:
         report["image_os_identity"] = dict(image_os_identity)
+    if tests_missing:
+        report["test_skipped"] = True
     if format_check is not None:
         report["format_check"] = format_check
     if native_build_evidence:

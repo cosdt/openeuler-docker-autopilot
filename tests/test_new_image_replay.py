@@ -65,6 +65,59 @@ def test_generate_and_replay_prompts_differ():
     assert "Service tests must start the application themselves" in replay
 
 
+def test_oe_upgrade_replay_uses_target_base_contract_and_scenario_three_prompt():
+    from scripts.lib.task_spec import TaskSpec
+
+    task = TaskSpec.from_workflow_dispatch(
+        {
+            "schema_version": 2,
+            "scenario": "oe-upgrade",
+            "app": "redis",
+            "image_name": "redis",
+            "version": "8.2.1",
+            "os_version": "26.03-lts",
+            "domain": "Database",
+            "source_url": "",
+            "mdu_path": "Database/redis",
+            "derive_from": "8.2.1/24.03-lts-sp4",
+            "architectures": ["x86_64", "aarch64"],
+        }
+    )
+    prompt = phase1_replay._build_prompt(
+        task=task,
+        dockerfile_text="FROM openeuler/openeuler:26.03-lts\n",
+        test_script_text="",
+        session={
+            "staging": Path("/tmp/staging"),
+            "container": "oe-phase1-replay-redis-1",
+            "output_dockerfile": Path("/tmp/final-Dockerfile"),
+            "build_log": Path("/tmp/build-log.md"),
+            "arch": "aarch64",
+        },
+        supporting=[],
+        mode="replay",
+        arch="aarch64",
+        findings=None,
+    )
+    assert "openEuler upgrade replay constraints" in prompt
+    assert "26.03-lts" in prompt
+
+    ok = phase1_replay._review_candidate(
+        task=task,
+        supporting=[],
+        candidate="FROM openeuler/openeuler:26.03-lts\n",
+        payload={},
+    )
+    assert ok.findings == []
+    missing_base = phase1_replay._review_candidate(
+        task=task,
+        supporting=[],
+        candidate="FROM openeuler/openeuler:24.03-lts-sp4\n",
+        payload={},
+    )
+    assert any("目标 openEuler 基础镜像" in item for item in missing_base.findings)
+
+
 def test_replay_rejects_agent_declared_unbuildable_arch(tmp_path):
     def fake_run_agent(**kwargs):
         return SimpleNamespace(

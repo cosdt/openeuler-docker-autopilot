@@ -232,6 +232,54 @@ def test_oe_upgrade_aggregates_only_declared_architectures_at_nested_mdu(
     assert set(results["architectures"]) == {"x86_64"}
 
 
+def test_oe_upgrade_aggregates_without_runtime_test_when_tests_missing(tmp_path):
+    from scripts.utils.artifacts import aggregate_native_results
+
+    task = _oe_task()
+    workspace = tmp_path / "target"
+    (workspace / task.mdu_path).mkdir(parents=True)
+    reports = tmp_path / "native-reports"
+    reports.mkdir()
+    environment = _environment("x86_64")
+    environment["software_name"] = "redis"
+    environment["software_version"] = "8.2.1"
+    report = {
+        "status": "passed",
+        "task_id": task.task_id,
+        "task_key": task.task_key,
+        "architecture": "x86_64",
+        "platform": "linux/amd64",
+        "image_id": "sha256:x86",
+        "validated_patch_sha256": CANDIDATE_DIGEST,
+        "duration_seconds": 10.5,
+        "environment": environment,
+        "checks": {"native_build": True, "os_identity": True},
+        "test_skipped": True,
+    }
+    (reports / "x86_64.json").write_text(json.dumps(report))
+    (reports / "x86_64.junit.xml").write_text(
+        '<testsuite tests="1" failures="0" errors="0"><testcase/></testsuite>'
+    )
+
+    aggregate_native_results(
+        workspace=workspace,
+        task=task,
+        run_id="123456",
+        run_url="https://example.test/actions/runs/123456",
+        report_dir=reports,
+        results_output=tmp_path / "candidate/reports/results.json",
+    )
+
+    summary = json.loads(
+        (
+            workspace
+            / task.mdu_path
+            / "results/8.2.1/26.03-lts/validation-summary.json"
+        ).read_text()
+    )
+    assert summary["checks"] == ["native_build", "os_identity"]
+
+
 def test_aggregate_cli_routes_results_to_production_output(tmp_path):
     workspace = _workspace(tmp_path)
     reports = _reports(tmp_path)

@@ -62,6 +62,9 @@ NATIVE_REQUIRED_CHECKS = frozenset({"native_build", "runtime_test"})
 OE_UPGRADE_NATIVE_REQUIRED_CHECKS = frozenset(
     {"native_build", "os_identity", "runtime_test"}
 )
+OE_UPGRADE_NATIVE_REQUIRED_CHECKS_WITHOUT_TESTS = frozenset(
+    {"native_build", "os_identity"}
+)
 
 _ALLOWED_TEST_ASSETS = frozenset({"test.sh", "test_helpers.sh"})
 _RESERVED_CONTROL_ASSETS = frozenset(
@@ -107,12 +110,12 @@ def native_checks_pass(checks: object, *, oe_upgrade: bool = False) -> bool:
         value is True for value in checks.values()
     ):
         return False
-    expected = (
-        OE_UPGRADE_NATIVE_REQUIRED_CHECKS
-        if oe_upgrade
-        else NATIVE_REQUIRED_CHECKS
-    )
-    return frozenset(checks) == expected
+    if oe_upgrade:
+        return frozenset(checks) in {
+            OE_UPGRADE_NATIVE_REQUIRED_CHECKS,
+            OE_UPGRADE_NATIVE_REQUIRED_CHECKS_WITHOUT_TESTS,
+        }
+    return frozenset(checks) == NATIVE_REQUIRED_CHECKS
 
 
 def junit_pass_rate(content: bytes) -> float:
@@ -661,6 +664,18 @@ def _validate_reserved_control_assets(
         )
 
 
+def has_scenario_three_tests(repo: Path, task: TaskSpec) -> bool:
+    """Return whether the existing MDU carries a non-empty shared test.sh."""
+
+    app_root = (
+        task.mdu_path
+        if task.schema_version == 2 and task.mdu_path
+        else f"{task.domain}/{task.app}"
+    )
+    entrypoint = Path(repo) / app_root / "tests" / "test.sh"
+    return entrypoint.is_file() and entrypoint.stat().st_size > 0
+
+
 def validate_test_contract(
     *,
     repo: Path,
@@ -1085,6 +1100,14 @@ def validate_generated_add_version_target(
         task=task,
         base_sha=base_sha,
     )
+    if not has_scenario_three_tests(repo, task):
+        return {
+            **add_version,
+            "test_allowed": False,
+            "runtime_test_allowed": False,
+            "test_skipped": True,
+            "findings": list(add_version.get("findings", ())),
+        }
     tests = validate_test_contract(repo=repo, task=task)
     if tests["runtime_test_allowed"] is not True:
         errors = [str(message) for message in tests.get("errors", ())]
@@ -1370,16 +1393,30 @@ def validate_final_target(
             "task_id": task.task_id,
             "task_key": task.task_key,
             "architectures": list(architectures),
-            "checks": ["native_build", "os_identity", "runtime_test"],
         }
+        allowed_check_sets = {
+            ("native_build", "os_identity", "runtime_test"),
+            ("native_build", "os_identity"),
+        }
+        summary_checks = (
+            validation_summary.get("checks")
+            if isinstance(validation_summary, dict)
+            else None
+        )
+        checks_valid = (
+            isinstance(summary_checks, list)
+            and tuple(summary_checks) in allowed_check_sets
+        )
         if (
             not isinstance(validation_summary, dict)
             or any(
                 validation_summary.get(key) != value
                 for key, value in expected_summary.items()
             )
+            or not checks_valid
             or set(validation_summary) != {
                 *expected_summary,
+                "checks",
                 "validated_run_id",
             }
             or not re.fullmatch(

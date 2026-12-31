@@ -68,6 +68,9 @@ def test_worker_is_one_task_per_run_with_stable_run_name_and_concurrency():
     text = WORKER.read_text()
     assert "oe-upgrade-prepare" in text
     assert "oe-upgrade-test-prepare" in text
+    assert "Validate and reuse existing shared tests" in text
+    assert "Reuse or generate shared tests" not in text
+    assert "--opencode" in text
     assert text.count("./.github/workflows/_create_new_image_rounds.yml") == 4
     assert "architectures:" in text
     assert "task_key:" in text
@@ -101,7 +104,7 @@ def test_worker_reports_preparation_gate_failures_as_contract():
 
     assert gate["id"] == "gate"
     assert prepare["outputs"]["failure_reason"] == (
-        "${{ steps.gate.outcome == 'failure' && 'contract' || 'generation' }}"
+        "${{ (steps.gate.outcome == 'failure' || steps.replay_gate.outcome == 'failure') && 'contract' || 'generation' }}"
     )
     assert "needs.prepare.outputs.failure_reason" in result_step["env"]["REASON"]
 
@@ -132,6 +135,7 @@ def test_worker_runner_labels_follow_scenario_one_style_pools():
 
     expected = {
         "prepare": "SCENARIO_THREE_X64_RUNNER_LABELS",
+        "replay-aarch64": "SCENARIO_THREE_ARM64_RUNNER_LABELS",
         "package-candidate": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
         "release-x86-builders": "SCENARIO_THREE_X64_RUNNER_LABELS",
         "release-arm-builders": "SCENARIO_THREE_ARM64_RUNNER_LABELS",
@@ -175,6 +179,36 @@ def test_finalize_only_entry_rewrites_one_issue_without_rerunning_the_pipeline()
     # 轻量回写：不得重新触发发现/构建/验证链路。
     assert set(_on(data)) == {"workflow_dispatch"}
     assert "gh workflow run" not in text
+
+
+def test_worker_uses_scenario_one_replay_architecture():
+    data = _load(WORKER)
+    prepare = data["jobs"]["prepare"]
+    prepare_steps = {step.get("name"): step for step in prepare["steps"]}
+    replay = data["jobs"]["replay-aarch64"]
+    replay_text = yaml.safe_dump(replay, width=10**6)
+    prepare_text = yaml.safe_dump(prepare, width=10**6)
+
+    assert "Replay candidate in x86_64 container" in prepare_steps
+    x86_replay = prepare_steps["Replay candidate in x86_64 container"]["run"]
+    assert "phase1-replay" in x86_replay
+    assert "--architecture x86_64" in x86_replay
+    assert "--mode generate" in x86_replay
+    assert "oe-upgrade-prepare/changes.patch" in x86_replay
+
+    assert replay["needs"] == "prepare"
+    assert "SCENARIO_THREE_ARM64_RUNNER_LABELS" in replay["runs-on"]
+    assert "./.github/actions/phase1-replay" in replay_text
+    assert "phase1-generation-${{ github.run_id }}" in replay_text
+    assert "--architecture aarch64" in replay_text
+    assert "--mode replay" in replay_text
+    assert "phase1-patch1-${{ github.run_id }}" in replay_text
+    assert "phase1-generation-${{ github.run_id }}" in prepare_text
+
+    round_one = data["jobs"]["round-1"]
+    assert round_one["needs"] == ["prepare", "replay-aarch64"]
+    assert "needs.replay-aarch64.result == 'success'" in round_one["if"]
+    assert "needs.replay-aarch64.result == 'skipped'" in round_one["if"]
 
 
 def test_worker_uses_declared_architectures_for_package_and_cleanup():

@@ -236,6 +236,20 @@ def aggregate_native_results(
         },
         "version_info.json": _json_bytes(version_info),
     }
+    checks_lists = {
+        tuple(reports[architecture].get("checks", {}).keys())
+        for architecture in architectures
+    }
+    if len(checks_lists) != 1:
+        raise ResultAggregationError(
+            "declared architectures have inconsistent native checks"
+        )
+    reported_checks = set(next(iter(checks_lists)))
+    validation_checks = [
+        name
+        for name in ("native_build", "os_identity", "runtime_test")
+        if name in reported_checks
+    ]
     if task.scenario == "oe-upgrade":
         files["validation-summary.json"] = _json_bytes(
             {
@@ -245,7 +259,7 @@ def aggregate_native_results(
                 "task_key": task.task_key,
                 "validated_run_id": run_id,
                 "architectures": list(architectures),
-                "checks": ["native_build", "os_identity", "runtime_test"],
+                "checks": validation_checks,
             }
         )
     total_bytes = sum(len(content) for content in files.values())

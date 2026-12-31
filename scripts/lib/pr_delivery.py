@@ -638,6 +638,7 @@ def compose_pull_request(
     )
     changes = tuple(changed_files) if changed_files is not None else _patch_changes(bundle)
     rows: list[tuple[str, str, str, str, str]] = []
+    tests_skipped = False
     image_tag = (
         f"openeulertest/{task.image_name or task.app}:"
         f"{task.version}-{_os_tag(task.os_version)}"
@@ -654,6 +655,8 @@ def compose_pull_request(
             checks, oe_upgrade=task.scenario == "oe-upgrade"
         ):
             raise PRDeliveryError(f"{architecture} checks are incomplete")
+        if isinstance(checks, dict) and "runtime_test" not in checks:
+            tests_skipped = True
         junit_pass_rate(
             bundle.root / "reports" / f"{architecture}.junit.xml",
             architecture,
@@ -693,7 +696,10 @@ def compose_pull_request(
         origin_row = ("派生自", f"`{task.derive_from}`")
         markers = (task_marker(task.task_key or ""),)
         scenario_note = (
-            "已声明架构的原生构建 + 功能测试已在自托管 Runner 上通过。"
+            "已声明架构的原生构建 + 目标系统版本校验已在自托管 Runner 上通过；"
+            "存量 tests/test.sh 缺失，已跳过功能测试。"
+            if tests_skipped
+            else "已声明架构的原生构建 + 功能测试已在自托管 Runner 上通过。"
         )
         prompt_context = (
             f"openEuler 版本升级需求：应用 `{task.app}`（目录 `{task.mdu_path}`），"

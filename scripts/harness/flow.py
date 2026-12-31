@@ -226,16 +226,11 @@ def _oe_upgrade_prepare(args: argparse.Namespace) -> None:
 
 
 def _oe_upgrade_test_prepare(args: argparse.Namespace) -> None:
-    api_key = os.environ.get("DEEPSEEK_API_KEY", "")
     result = prepare_upgrade_tests(
         workspace=args.workspace,
         task=_load_task(args.task_spec),
-        base_sha=args.base_sha,
-        checkpoint_dir=args.checkpoint,
         report_path=args.report_dir / "testcase-sanitization.json",
         evidence_dir=args.report_dir,
-        executable=args.opencode,
-        api_key=api_key,
     )
     _write_json(
         args.report_dir / "test-preparation.json",
@@ -1202,14 +1197,11 @@ def _add_task_commands(commands: argparse._SubParsersAction) -> None:
 
     test_prepare = commands.add_parser(
         "oe-upgrade-test-prepare",
-        help="Reuse or generate shared tests for one upgrade candidate",
+        help="Validate and reuse existing shared tests for one upgrade candidate",
     )
     test_prepare.add_argument("--workspace", required=True, type=Path)
     test_prepare.add_argument("--task-spec", required=True, type=Path)
-    test_prepare.add_argument("--base-sha", required=True)
-    test_prepare.add_argument("--checkpoint", required=True, type=Path)
     test_prepare.add_argument("--report-dir", required=True, type=Path)
-    test_prepare.add_argument("--opencode", required=True, type=Path)
     test_prepare.set_defaults(handler=_oe_upgrade_test_prepare)
 
     checkpoint = commands.add_parser(

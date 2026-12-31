@@ -61,7 +61,7 @@ jobs:
       task_key: ${{ steps.task.outputs.task_key }}
       proceed: ${{ steps.precheck.outputs.proceed }}
       failure_reason: >-
-        ${{ steps.gate.outcome == 'failure' && 'contract' || 'generation' }}
+        ${{ (steps.gate.outcome == 'failure' || steps.replay_gate.outcome == 'failure') && 'contract' || 'generation' }}
     steps:
       - name: Check out workflow source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -154,20 +154,15 @@ jobs:
             --report-dir \
               "${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports"
 
-      - name: Reuse or generate shared tests
+      - name: Validate and reuse existing shared tests
         if: ${{ steps.precheck.outputs.proceed == 'true' }}
-        env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
             oe-upgrade-test-prepare \
             --workspace "${RUNNER_TEMP}/phase1-target" \
             --task-spec "${RUNNER_TEMP}/oe-upgrade-prepare/task-spec.json" \
-            --base-sha "${{ inputs.base_sha }}" \
-            --checkpoint "${RUNNER_TEMP}/testcase-checkpoint" \
             --report-dir \
-              "${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports" \
-            --opencode "${{ steps.tools.outputs.opencode_path }}"
+              "${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports"
 
       - name: Gate and lint prepared candidate
         id: gate
@@ -196,16 +191,71 @@ jobs:
             --base-sha "${{ inputs.base_sha }}" \
             > "${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports/gates.json"
 
-      - name: Emit round 1 candidate
+      - name: Replay candidate in x86_64 container
         if: ${{ steps.precheck.outputs.proceed == 'true' }}
-        uses: ./.github/actions/phase1-emit-patch
-        with:
-          workspace: ${{ runner.temp }}/phase1-target
-          input-dir: ${{ runner.temp }}/oe-upgrade-prepare
-          output-dir: ${{ runner.temp }}/phase1-patch1
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
+        run: |
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-replay \
+            --workspace "${RUNNER_TEMP}/phase1-target" \
+            --task-spec "${RUNNER_TEMP}/oe-upgrade-prepare/task-spec.json" \
+            --base-sha "${{ inputs.base_sha }}" \
+            --architecture x86_64 \
+            --mode generate \
+            --patch-out "${RUNNER_TEMP}/oe-upgrade-prepare/changes.patch" \
+            --report-dir \
+              "${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports" \
+            --opencode "${{ steps.tools.outputs.opencode_path }}"
 
-      - name: Upload round 1 candidate
+      - name: Re-gate replayed candidate
+        id: replay_gate
         if: ${{ steps.precheck.outputs.proceed == 'true' }}
+        run: |
+          dockerfile="$("${RUNNER_TEMP}/phase1-venv/bin/python" - \
+            "${RUNNER_TEMP}/oe-upgrade-prepare/task-spec.json" <<'PY'
+          import sys
+          from scripts.lib.task_spec import TaskSpec
+          task = TaskSpec.from_json(open(sys.argv[1], encoding="utf-8").read())
+          print(f"{task.mdu_path}/{task.version}/{task.os_version}/Dockerfile")
+          PY
+          )"
+          lint_report="${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports/hadolint.txt"
+          lint_status=0
+          "${{ steps.tools.outputs.hadolint_path }}" \
+            "${RUNNER_TEMP}/phase1-target/${dockerfile}" \
+            > "${lint_report}" 2>&1 || lint_status=$?
+          cat "${lint_report}"
+          printf 'Hadolint advisory exit status: %s\n' "${lint_status}"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/gate_diff.py \
+            task-contract \
+            --phase generated \
+            --workspace "${RUNNER_TEMP}/phase1-target" \
+            --task-spec "${RUNNER_TEMP}/oe-upgrade-prepare/task-spec.json" \
+            --base-sha "${{ inputs.base_sha }}" \
+            > "${RUNNER_TEMP}/oe-upgrade-prepare/generation-reports/gates.json"
+
+      - name: Stage round 1 candidate for x86-only task
+        if: >-
+          ${{ steps.precheck.outputs.proceed == 'true' &&
+              !contains(steps.task.outputs.architectures, 'aarch64') }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/phase1-patch1"
+          cp "${RUNNER_TEMP}/oe-upgrade-prepare/task-spec.json" \
+            "${RUNNER_TEMP}/oe-upgrade-prepare/base-sha.txt" \
+            "${RUNNER_TEMP}/oe-upgrade-prepare/changes.patch" \
+            "${RUNNER_TEMP}/phase1-patch1/"
+
+      - name: Upload round 1 candidate for x86-only task
+        if: >-
+          ${{ steps.precheck.outputs.proceed == 'true' &&
+              !contains(steps.task.outputs.architectures, 'aarch64') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: phase1-patch1-${{ github.run_id }}
@@ -222,12 +272,117 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  round-1:
-    name: "Round 1: validate and fix"
+  replay-aarch64:
+    name: Replay aarch64
     needs: prepare
     if: >-
-      ${{ needs.prepare.result == 'success' &&
-          needs.prepare.outputs.proceed == 'true' }}
+      ${{ always() &&
+          needs.prepare.result == 'success' &&
+          needs.prepare.outputs.proceed == 'true' &&
+          contains(fromJSON(needs.prepare.outputs.architectures), 'aarch64') }}
+    runs-on: >-
+      ${{ fromJSON(inputs.arm64_runner_labels || vars.SCENARIO_THREE_ARM64_RUNNER_LABELS ||
+          '["self-hosted","Linux","ARM64","oe-upgrade-arm64"]') }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up native runner
+        id: tools
+        uses: ./.github/actions/phase1-setup
+        with:
+          arch: aarch64
+          preflight: "true"
+
+      - name: Download generation artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: phase1-generation-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase1-generation
+
+      - name: Replay generation patch
+        id: replay
+        uses: ./.github/actions/phase1-replay
+        with:
+          input-dir: ${{ runner.temp }}/phase1-generation
+          workspace: ${{ runner.temp }}/phase1-target
+          architecture: aarch64
+          evidence-dir: ${{ runner.temp }}/phase1-arm-replay
+
+      - name: Replay Dockerfile on aarch64
+        if: ${{ steps.replay.outputs.replayed == 'true' }}
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          DEEPSEEK_API_KEY: ${{ secrets.AI_API_KEY || secrets.DEEPSEEK_API_KEY || '' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gateway/deepseek-v4-pro' }}
+          AI_PROVIDER_ID: ${{ vars.AI_PROVIDER_ID || 'gateway' }}
+          OPENAI_BASE_URL: >-
+            ${{ vars.OPENAI_BASE_URL || 'https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1' }}
+          OPENCODE_BIN: ${{ steps.tools.outputs.opencode_path }}
+        run: |
+          base_sha="$(tr -d '\n' < "${RUNNER_TEMP}/phase1-generation/base-sha.txt")"
+          "${RUNNER_TEMP}/phase1-venv/bin/python" scripts/harness/flow.py \
+            phase1-replay \
+            --workspace "${RUNNER_TEMP}/phase1-target" \
+            --task-spec "${RUNNER_TEMP}/phase1-generation/task-spec.json" \
+            --base-sha "${base_sha}" \
+            --architecture aarch64 \
+            --mode replay \
+            --patch-out "${RUNNER_TEMP}/phase1-patch1/changes.patch" \
+            --report-dir "${RUNNER_TEMP}/phase1-arm-replay" \
+            --opencode "${{ steps.tools.outputs.opencode_path }}"
+
+      - name: Stage round 1 candidate
+        run: |
+          mkdir -p "${RUNNER_TEMP}/phase1-patch1"
+          cp "${RUNNER_TEMP}/phase1-generation/task-spec.json" \
+            "${RUNNER_TEMP}/phase1-generation/base-sha.txt" \
+            "${RUNNER_TEMP}/phase1-patch1/"
+
+      - name: Upload round 1 candidate
+        if: ${{ steps.replay.outputs.replayed == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-patch1-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase1-patch1/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload arm replay evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-arm-replay-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase1-arm-replay/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Cleanup replay containers
+        if: ${{ always() }}
+        run: |
+          ids=$(docker ps -aq --filter "name=oe-phase1-replay-" || true)
+          if [ -n "${ids}" ]; then
+            docker rm -f ${ids} || true
+          fi
+
+      - name: Fail when replay did not run
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
+        run: |
+          echo "candidate replay did not run; refusing to continue" >&2
+          exit 1
+
+  round-1:
+    name: "Round 1: validate and fix"
+    needs: [prepare, replay-aarch64]
+    if: >-
+      ${{ always() &&
+          needs.prepare.result == 'success' &&
+          needs.prepare.outputs.proceed == 'true' &&
+          ((contains(fromJSON(needs.prepare.outputs.architectures), 'aarch64') &&
+            needs.replay-aarch64.result == 'success') ||
+           (!contains(fromJSON(needs.prepare.outputs.architectures), 'aarch64') &&
+            needs.replay-aarch64.result == 'skipped')) }}
     uses: ./.github/workflows/_create_new_image_rounds.yml
     with:
       round: "1"
@@ -559,6 +714,7 @@ jobs:
       contents: read
     needs:
       - prepare
+      - replay-aarch64
       - round-1
       - round-2
       - round-3
@@ -587,6 +743,7 @@ jobs:
           REASON: >-
             ${{ needs.prepare.result == 'failure' &&
                 needs.prepare.outputs.failure_reason ||
+                needs.replay-aarch64.result == 'failure' && 'generation' ||
                 contains(needs.round-1.outputs.terminal_status, 'dependency') && 'dependency' ||
                 contains(needs.round-2.outputs.terminal_status, 'dependency') && 'dependency' ||
                 contains(needs.round-3.outputs.terminal_status, 'dependency') && 'dependency' ||
@@ -629,7 +786,7 @@ jobs:
               "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             "${success_args[@]}" \
             --summary \
-              "prepare=${{ needs.prepare.result }}, package=${{ needs.package-candidate.result }}, delivery=${{ needs.deliver.result }}" \
+              "prepare=${{ needs.prepare.result }}, replay=${{ needs.replay-aarch64.result }}, package=${{ needs.package-candidate.result }}, delivery=${{ needs.deliver.result }}" \
             --artifact-name "oe-upgrade-worker-${{ github.run_id }}" \
             --trusted-author "${GITCODE_USERNAME}" \
             --output "${RUNNER_TEMP}/worker-result.json"

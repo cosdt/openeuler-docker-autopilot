@@ -131,6 +131,37 @@ def test_final_add_version_contract_validates_summary_identity(tmp_path):
     assert report["status"] == "passed"
 
 
+def test_generated_gate_skips_missing_tests(tmp_path):
+    from scripts.lib.target_contract import validate_generated_add_version_target
+
+    repo, base_sha = _repo(tmp_path)
+    _valid_candidate(repo)
+
+    report = validate_generated_add_version_target(
+        repo=repo, task=_task(), base_sha=base_sha
+    )
+
+    assert report["status"] == "passed"
+    assert report["delivery_allowed"] is True
+    assert report["test_skipped"] is True
+
+
+def test_final_contract_accepts_validation_summary_with_skipped_tests(tmp_path):
+    from scripts.lib.target_contract import validate_final_target
+
+    repo, base_sha = _repo(tmp_path)
+    _valid_candidate(repo)
+    _valid_results(repo)
+    summary = repo / "Database/redis/results/8.2.1/26.03-lts/validation-summary.json"
+    payload = json.loads(summary.read_text())
+    payload["checks"] = ["native_build", "os_identity"]
+    summary.write_text(json.dumps(payload))
+
+    report = validate_final_target(repo=repo, task=_task(), base_sha=base_sha)
+
+    assert report["status"] == "passed"
+
+
 def test_final_add_version_contract_rejects_forged_summary(tmp_path):
     from scripts.lib.target_contract import TargetContractError, validate_final_target
 
