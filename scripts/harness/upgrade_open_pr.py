@@ -33,6 +33,10 @@ _TEST_STATUS_TEXT = {
     "existing-repaired": (
         "该应用已有 `tests/test.sh`，本次修复该脚本后复用原有测试"
     ),
+    "existing-expanded": (
+        "该应用已有 `tests/test.sh` 但只有 1 个测试用例，"
+        "本次保留原用例并补充多个测试用例"
+    ),
     "pending": (
         "该应用缺 `tests/test.sh`，本次生成未通过"
         "（不阻断本次升级，测试脚本待补）"
@@ -77,7 +81,12 @@ def _fallback_changed_files(item: dict, test_status: str) -> list[dict[str, str]
         {"status": "M", "path": f"{app_path}/meta.yml"},
         {"status": "M", "path": f"{app_path}/README.md"},
     ]
-    if test_status in {"added", "existing-fixed", "existing-repaired"}:
+    if test_status in {
+        "added",
+        "existing-fixed",
+        "existing-repaired",
+        "existing-expanded",
+    }:
         files.append(
             {
                 "status": "A" if test_status == "added" else "M",
@@ -106,6 +115,8 @@ def _change_description(path: str, status: str, item: dict, test_status: str) ->
             return "修正测试脚本兼容性后复用"
         if test_status == "existing-repaired":
             return "修复功能测试脚本后复用"
+        if test_status == "existing-expanded":
+            return "补充多个测试用例后复用"
         return "修改功能测试脚本"
     if path.endswith("/aarch64.patch"):
         return "新增 aarch64 架构适配补丁"
@@ -170,7 +181,11 @@ def _resolve_test_status(
         if status == "A":
             return "added"
         if status == "M":
-            if test_status in {"existing-fixed", "existing-repaired"}:
+            if test_status in {
+                "existing-fixed",
+                "existing-repaired",
+                "existing-expanded",
+            }:
                 return test_status
             return "existing-repaired"
         if status == "D":

@@ -343,6 +343,20 @@ def _compares_ci_tag_version(text: str) -> bool:
     return False
 
 
+def test_case_names(text: str) -> list[str]:
+    """Return the valid KunpengTest ``test*`` case function names in a script."""
+
+    names: list[str] = []
+    for line in _shell_function_lines(text):
+        match = _FUNC_DEF_RE.match(line)
+        if match is None:
+            continue
+        name = match.group(1)
+        if _VALID_TEST_FUNC_RE.match(name):
+            names.append(name)
+    return names
+
+
 def check_test_script(path: Path) -> list[dict[str, str]]:
     """Return delivery-stop findings for a KunpengTest ``test.sh``.
 
@@ -390,7 +404,7 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
             )
         )
 
-    case_names: list[str] = []
+    case_names = test_case_names(text)
     for line in _shell_function_lines(text):
         match = _FUNC_DEF_RE.match(line)
         if match is None:
@@ -398,9 +412,7 @@ def check_test_script(path: Path) -> list[dict[str, str]]:
         name = match.group(1)
         if not name.startswith("test"):
             continue
-        if _VALID_TEST_FUNC_RE.match(name):
-            case_names.append(name)
-        else:
+        if not _VALID_TEST_FUNC_RE.match(name):
             findings.append(
                 _finding(
                     "kunpeng.test_func_name",

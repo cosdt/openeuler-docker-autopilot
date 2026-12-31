@@ -42,6 +42,7 @@ from scripts.lib import (  # noqa: E402
     upstream_evidence,
     version_upgrade,
 )
+from scripts.harness import testgen_generate  # noqa: E402
 from scripts.lib.agent_policy import build_policy  # noqa: E402
 from scripts.lib.agent_runtime import run_agent  # noqa: E402
 from scripts.lib.pr_template import with_ai_coauthor  # noqa: E402
@@ -291,11 +292,15 @@ def _ensure_test_script(
     最小改写；其余违规交给 Agent 就地修复 test.sh（保留原有测试语义，只允许
     改这一个文件），修复后复检；仍不通过才失败并还原原脚本。
     """
-    from scripts.lib.kunpeng_test_contract import check_test_script
+    from scripts.lib.kunpeng_test_contract import (
+        check_test_script,
+        test_case_names,
+    )
 
     app_dir = repo_dir / domain / app
     existing = _existing_test_script(app_dir)
     if existing is not None:
+        status = "existing"
         findings = check_test_script(existing)
         codes = {finding["code"] for finding in findings}
         if findings and codes <= _FIXABLE_CODES:
@@ -314,10 +319,11 @@ def _ensure_test_script(
                         f"{existing.relative_to(repo_dir).as_posix()} 中 "
                         "KunpengTest 禁止的 set -e / 补 mktemp trap 清理后复用",
                     )
-                    return "existing-fixed"
-                # 复检仍失败时还原，避免把半成品写进升级分支。
-                with existing.open("w", encoding="utf-8", newline="") as handle:
-                    handle.write(original)
+                    status = "existing-fixed"
+                else:
+                    # 复检仍失败时还原，避免把半成品写进升级分支。
+                    with existing.open("w", encoding="utf-8", newline="") as handle:
+                        handle.write(original)
         if findings:
             api_key = ai_provider.api_key()
             executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
@@ -335,6 +341,7 @@ def _ensure_test_script(
                     api_key=api_key,
                     executable=Path(executable),
                 )
+                findings = remaining
                 if not remaining:
                     log_stage(
                         "upgrade-apply",
@@ -342,18 +349,87 @@ def _ensure_test_script(
                         f"{existing.relative_to(repo_dir).as_posix()} "
                         "的静态契约违规后复用",
                     )
-                    return "existing-repaired"
-                with existing.open("w", encoding="utf-8", newline="") as handle:
-                    handle.write(original)
-                findings = remaining
-            detail = "; ".join(
-                f"{finding['code']}: {finding['message']}" for finding in findings
-            )
-            raise version_upgrade.UpgradeError(
-                f"{app}: 现有测试脚本 "
-                f"{existing.relative_to(repo_dir).as_posix()} 未通过静态契约：{detail}"
-            )
-        return "existing"
+                    status = "existing-repaired"
+                else:
+                    with existing.open("w", encoding="utf-8", newline="") as handle:
+                        handle.write(original)
+            if findings:
+                detail = "; ".join(
+                    f"{finding['code']}: {finding['message']}" for finding in findings
+                )
+                raise version_upgrade.UpgradeError(
+                    f"{app}: 现有测试脚本 "
+                    f"{existing.relative_to(repo_dir).as_posix()} 未通过静态契约：{detail}"
+                )
+
+        if len(
+            test_case_names(existing.read_text(encoding="utf-8", errors="replace"))
+        ) == testgen_generate.SINGLE_CASE_COUNT:
+            api_key = ai_provider.api_key()
+            executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
+            if api_key and executable:
+                extra_context = (
+                    f"## 本次升级目标\n\n"
+                    f"目标版本：{item['version']} on {plan.os_version}。\n"
+                )
+                if dockerfile_text.strip():
+                    extra_context += (
+                        "目标 Dockerfile 内容如下：\n\n"
+                        f"```dockerfile\n{dockerfile_text.rstrip()}\n```\n\n"
+                    )
+                evidence_prompt = upstream_evidence.render_prompt(
+                    upstream_evidence.for_non_dockerfile(item.get("evidence"))
+                )
+                if evidence_prompt.strip():
+                    extra_context += "\n" + evidence_prompt.strip() + "\n"
+                try:
+                    expand_findings = (
+                        testgen_generate.expand_single_case_test_script(
+                            repo_dir=repo_dir,
+                            test_path=existing,
+                            app=app,
+                            domain=domain,
+                            dockerfile_rel=(
+                                plan.src_dir / "Dockerfile"
+                            ).relative_to(repo_dir).as_posix(),
+                            source_url=str(item.get("source_url") or ""),
+                            latest_version=str(item["version"]),
+                            api_key=api_key,
+                            executable=Path(executable),
+                            extra_context=extra_context,
+                            timeout=_TEST_REPAIR_TIMEOUT_SECONDS,
+                        )
+                    )
+                except Exception as error:  # noqa: BLE001 - 扩展用例不阻断升级
+                    log_stage(
+                        "upgrade-apply",
+                        f"{app}: 单用例测试脚本扩展异常，保留原脚本继续："
+                        f"{type(error).__name__}: {error}",
+                    )
+                    expand_findings = None
+                if expand_findings == []:
+                    log_stage(
+                        "upgrade-apply",
+                        f"{app}: 原测试脚本只有 1 个用例，已扩展为 "
+                        f"{testgen_generate.MIN_EXPANDED_TEST_CASES}+ 个用例后复用",
+                    )
+                    return "existing-expanded"
+                if expand_findings:
+                    detail = "; ".join(
+                        f"{finding['code']}: {finding['message']}"
+                        for finding in expand_findings
+                    )
+                    log_stage(
+                        "upgrade-apply",
+                        f"{app}: 单用例测试脚本扩展失败，保留原脚本继续：{detail}",
+                    )
+            else:
+                log_stage(
+                    "upgrade-apply",
+                    f"{app}: 原测试脚本只有 1 个用例，但缺少 AI 凭证/opencode，"
+                    "跳过扩展",
+                )
+        return status
 
     api_key = ai_provider.api_key()
     executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
@@ -405,6 +481,51 @@ def _ensure_test_script(
     if findings:
         detail = "; ".join(f"{f['code']}: {f['message']}" for f in findings)
         raise version_upgrade.UpgradeError(f"{app}: 测试脚本生成未通过：{detail}")
+    generated_test = _existing_test_script(app_dir)
+    if (
+        generated_test is not None
+        and len(
+            test_case_names(
+                generated_test.read_text(encoding="utf-8", errors="replace")
+            )
+        )
+        == testgen_generate.SINGLE_CASE_COUNT
+    ):
+        try:
+            expand_findings = testgen_generate.expand_single_case_test_script(
+                repo_dir=repo_dir,
+                test_path=generated_test,
+                app=app,
+                domain=domain,
+                dockerfile_rel=(plan.src_dir / "Dockerfile").relative_to(repo_dir).as_posix(),
+                source_url=str(item.get("source_url") or ""),
+                latest_version=str(item["version"]),
+                api_key=api_key,
+                executable=Path(executable),
+                extra_context=extra_context,
+                timeout=_TEST_REPAIR_TIMEOUT_SECONDS,
+            )
+        except Exception as error:  # noqa: BLE001 - 扩展用例不阻断升级
+            log_stage(
+                "upgrade-apply",
+                f"{app}: 新生成测试脚本单用例扩展异常，保留原脚本继续："
+                f"{type(error).__name__}: {error}",
+            )
+            expand_findings = None
+        if expand_findings:
+            detail = "; ".join(
+                f"{f['code']}: {f['message']}" for f in expand_findings
+            )
+            log_stage(
+                "upgrade-apply",
+                f"{app}: 新生成测试脚本只有 1 个用例，扩展失败但保留原脚本：{detail}",
+            )
+        elif expand_findings == []:
+            log_stage(
+                "upgrade-apply",
+                f"{app}: 新生成测试脚本只有 1 个用例，已扩展为 "
+                f"{testgen_generate.MIN_EXPANDED_TEST_CASES}+ 个用例",
+            )
     return "added"
 
 

@@ -820,7 +820,7 @@ class DryRunTest(unittest.TestCase):
 
 
 class EnsureTestScriptTest(unittest.TestCase):
-    """审计链路为缺 test.sh 的应用补测试。"""
+    """审计链路为缺 test.sh 的应用补测试或扩展单用例测试。"""
 
     def test_existing_test_is_left_alone(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -835,6 +835,71 @@ class EnsureTestScriptTest(unittest.TestCase):
 
         self.assertEqual(paths, [])
         generate.assert_not_called()
+
+    def test_single_case_test_is_expanded(self) -> None:
+        from scripts.harness import testgen_generate
+        from scripts.lib.kunpeng_test_contract import test_case_names
+
+        single = """#!/bin/bash
+set -uo pipefail
+: "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
+test_version() {
+    local out
+    out="$(srun --version 2>&1 || true)"
+    if [ "${out}" = "${EXPECTED_VERSION}" ]; then
+        echo "PASS: exact version ${out}"
+        return 0
+    fi
+    echo "FAIL: version mismatch"
+    return 1
+}
+main() {
+    local failures=0
+    test_version || failures=$((failures + 1))
+    if [ "${failures}" -eq 0 ]; then
+        echo "ALL_TESTS_PASSED"
+        return 0
+    fi
+    echo "TESTS_FAILED: ${failures} failure(s)"
+    return 1
+}
+main "$@"
+"""
+        from test_kunpeng_test_contract import _COMPLIANT_SCRIPT
+
+        expanded = _COMPLIANT_SCRIPT
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_repo(Path(tmp))
+            test_path = repo / "Others" / "slurm" / "tests" / "test.sh"
+            test_path.write_text(single, encoding="utf-8")
+            context = upgrade_audit.collect_context(repo, _ITEM)
+            with (
+                mock.patch.dict("os.environ", {"OPENCODE_BIN": "/bin/true"}),
+                mock.patch.object(
+                    upgrade_audit.ai_provider, "api_key", return_value="key"
+                ),
+                mock.patch.object(
+                    testgen_generate,
+                    "run_agent",
+                    side_effect=lambda **kwargs: test_path.write_text(
+                        expanded, encoding="utf-8"
+                    ),
+                ) as agent,
+                mock.patch(
+                    "scripts.harness.testgen_generate.generate_test_script"
+                ) as generate,
+            ):
+                paths = upgrade_audit.ensure_test_script(repo, context)
+            expanded_text = test_path.read_text(encoding="utf-8")
+            script_snapshot = context["test_scripts"][0]["content"]
+
+        self.assertEqual(paths, [test_path])
+        generate.assert_not_called()
+        agent.assert_called_once()
+        self.assertGreaterEqual(
+            len(test_case_names(expanded_text)), 3
+        )
+        self.assertIn("test_temp_cleanup", script_snapshot)
 
     def test_generated_test_is_recorded_in_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

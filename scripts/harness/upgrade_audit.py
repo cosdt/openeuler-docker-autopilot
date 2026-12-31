@@ -551,21 +551,105 @@ def _reset_workspace(repo_dir: Path) -> None:
 
 
 def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
-    """缺功能测试时按 testgen 链路补一个 ``tests/test.sh``。
+    """补功能测试：缺 test.sh 时生成，已有但只有 1 个用例时就地扩展。
 
-    复用 ``testgen_generate.generate_test_script``：在单应用总超时预算内最多
-    运行三轮 Creator，每轮都以 KunpengTest 静态契约收口。生成失败只记日志、
-    不阻断本次修复（双架构校验会给出最终结论）。调用前工作树必须是干净的
-    ——生成器会先 reset workspace，因此这一步要放在 ``run_agent_fix`` 之后、
-    写修复/Dockerfile 之前。
+    复用 ``testgen_generate.generate_test_script`` / ``expand_single_case_test_script``：
+    在单应用总超时预算内最多运行三轮 Creator，每轮都以 KunpengTest 静态契约收口。
+    生成或扩展失败只记日志、不阻断本次修复（双架构校验会给出最终结论）。调用前
+    工作树必须是干净的——生成器会先 reset workspace，因此这一步要放在
+    ``run_agent_fix`` 之后、写修复/Dockerfile 之前。
 
-    返回新增的文件列表；已有测试或生成失败时为空。
+    返回新增或扩展的文件列表；无需处理或处理失败时为空。
     """
     from scripts.harness import testgen_scan
+    from scripts.lib.kunpeng_test_contract import test_case_names
 
     app_dir = repo_dir / str(context["domain"]) / str(context["app"])
-    if testgen_scan.has_any_test_script(app_dir):
-        return []
+    source_url = str(context.get("source_url") or "").strip()
+    if not source_url.startswith("https://"):
+        source_url = "https://gitcode.com/openeuler/openeuler-docker-images"
+
+    def expand_single_case(test_path: Path) -> bool:
+        findings = testgen_generate.expand_single_case_test_script(
+            repo_dir=repo_dir,
+            test_path=test_path,
+            app=str(context["app"]),
+            domain=str(context["domain"]),
+            dockerfile_rel=str(context["dockerfile_path"]),
+            source_url=source_url,
+            latest_version=str(context["version"]),
+            api_key=api_key or "",
+            executable=Path(executable or ""),
+            extra_context=upstream_evidence.render_prompt(
+                upstream_evidence.for_non_dockerfile(context["evidence"])
+            ),
+            timeout=_audit_timeout_seconds(context),
+        )
+        if findings:
+            detail = "; ".join(
+                f"{finding['code']}: {finding['message']}"
+                for finding in findings
+            )
+            log_stage(
+                "upgrade-audit",
+                f"{context['app']}: 单用例测试脚本扩展失败（不阻断修复，保留原脚本）: "
+                f"{detail}",
+            )
+            return False
+        test_path.chmod(test_path.stat().st_mode | 0o111)
+        log_stage(
+            "upgrade-audit",
+            f"{context['app']}: 测试脚本只有 1 个用例，已扩展到 "
+            f"{testgen_generate.MIN_EXPANDED_TEST_CASES}+ 个用例："
+            f"{test_path.relative_to(repo_dir).as_posix()}",
+        )
+        return True
+
+    existing_scripts = find_test_scripts(app_dir)
+    single_case_scripts = [
+        path
+        for path in existing_scripts
+        if len(test_case_names(_read(path))) == testgen_generate.SINGLE_CASE_COUNT
+    ]
+    if existing_scripts:
+        if not single_case_scripts:
+            return []
+        api_key = ai_provider.api_key()
+        executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
+        if not api_key or not executable:
+            log_stage(
+                "upgrade-audit",
+                f"{context['app']}: 测试脚本只有 1 个用例，但缺少 AI 凭证/opencode，"
+                "跳过扩展",
+            )
+            return []
+        expanded: list[Path] = []
+        for test_path in single_case_scripts:
+            try:
+                if expand_single_case(test_path):
+                    expanded.append(test_path)
+            except RuntimeError as error:
+                if not is_agent_error(error):
+                    raise
+                log_stage(
+                    "upgrade-audit",
+                    f"{context['app']}: 单用例测试脚本扩展失败（不阻断修复）: {error}",
+                )
+            except Exception as error:  # noqa: BLE001 - 扩展用例不阻断审计修复
+                log_stage(
+                    "upgrade-audit",
+                    f"{context['app']}: 单用例测试脚本扩展异常（不阻断修复）: "
+                    f"{type(error).__name__}: {error}",
+                )
+        if expanded:
+            context["test_scripts"] = [
+                {
+                    "path": path.relative_to(repo_dir).as_posix(),
+                    "content": _truncate(_read(path)),
+                }
+                for path in find_test_scripts(app_dir)
+            ]
+        return expanded
 
     api_key = ai_provider.api_key()
     executable = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
@@ -575,10 +659,6 @@ def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
             f"{context['app']}: 缺少 AI 凭证/opencode，跳过补测试",
         )
         return []
-
-    source_url = str(context.get("source_url") or "").strip()
-    if not source_url.startswith("https://"):
-        source_url = "https://gitcode.com/openeuler/openeuler-docker-images"
 
     try:
         findings = testgen_generate.generate_test_script(
@@ -625,6 +705,25 @@ def ensure_test_script(repo_dir: Path, context: dict) -> list[Path]:
 
     # 校验契约要求可执行位；生成器只负责写内容，这里统一补齐。
     test_path.chmod(test_path.stat().st_mode | 0o111)
+    if (
+        len(test_case_names(_read(test_path)))
+        == testgen_generate.SINGLE_CASE_COUNT
+    ):
+        try:
+            expand_single_case(test_path)
+        except RuntimeError as error:
+            if not is_agent_error(error):
+                raise
+            log_stage(
+                "upgrade-audit",
+                f"{context['app']}: 新生成测试脚本单用例扩展失败（不阻断修复）: {error}",
+            )
+        except Exception as error:  # noqa: BLE001 - 扩展用例不阻断审计修复
+            log_stage(
+                "upgrade-audit",
+                f"{context['app']}: 新生成测试脚本单用例扩展异常（不阻断修复）: "
+                f"{type(error).__name__}: {error}",
+            )
     relative = test_path.relative_to(repo_dir).as_posix()
     context["test_scripts"] = [
         {"path": relative, "content": _truncate(_read(test_path))}

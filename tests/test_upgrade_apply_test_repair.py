@@ -35,6 +35,37 @@ main "$@"
 """
 
 
+SINGLE_CASE_SCRIPT = """#!/bin/bash
+set -uo pipefail
+
+: "${EXPECTED_VERSION:?EXPECTED_VERSION is required}"
+
+test_version() {
+    local out
+    out="$(myapp --version 2>&1 || true)"
+    if [ "${out}" = "myapp version ${EXPECTED_VERSION}" ]; then
+        echo "PASS: exact version ${out}"
+        return 0
+    fi
+    echo "FAIL: expected 'myapp version ${EXPECTED_VERSION}', got '${out}'"
+    return 1
+}
+
+main() {
+    local failures=0
+    test_version || failures=$((failures + 1))
+    if [ "${failures}" -eq 0 ]; then
+        echo "ALL_TESTS_PASSED"
+        return 0
+    fi
+    echo "TESTS_FAILED: ${failures} failure(s)"
+    return 1
+}
+
+main "$@"
+"""
+
+
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -99,6 +130,42 @@ def test_repairs_existing_test_script_with_agent(tmp_path: Path, monkeypatch) ->
     assert status == "existing-repaired"
     assert calls["role"] == "testgen_creator"
     assert "EXPECTED_VERSION" in calls["prompt"]
+    assert not (repo / "Cloud" / "eino" / "stray.txt").exists()
+
+
+def test_single_case_script_is_expanded_by_agent(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from scripts.harness import testgen_generate
+    from scripts.lib.kunpeng_test_contract import test_case_names
+
+    repo, test_path = _repo(tmp_path)
+    test_path.write_text(SINGLE_CASE_SCRIPT, encoding="utf-8")
+    test_path.chmod(0o755)
+    _enable_agent(monkeypatch)
+    calls: dict = {}
+
+    def fake_run_agent(**kwargs):
+        calls.update(kwargs)
+        test_path.write_text(_COMPLIANT_SCRIPT, encoding="utf-8")
+        test_path.chmod(0o755)
+        (repo / "Cloud" / "eino" / "stray.txt").write_text("x", encoding="utf-8")
+
+    monkeypatch.setattr(testgen_generate, "run_agent", fake_run_agent)
+
+    status = upgrade_apply._ensure_test_script(
+        repo_dir=repo,
+        app="eino",
+        domain="Cloud",
+        plan=_plan(repo),
+        item={"version": "0.9.23"},
+        dockerfile_text="",
+    )
+
+    assert status == "existing-expanded"
+    assert calls["role"] == "testgen_creator"
+    assert "只有 1 个测试用例" in calls["prompt"]
+    assert len(test_case_names(test_path.read_text(encoding="utf-8"))) >= 3
     assert not (repo / "Cloud" / "eino" / "stray.txt").exists()
 
 

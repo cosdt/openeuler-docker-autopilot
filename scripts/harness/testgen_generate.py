@@ -36,7 +36,10 @@ from scripts.lib.ci_gitcode_api import (  # noqa: E402
     create_pull_request,
     find_any_pr_by_head_branch,
 )
-from scripts.lib.kunpeng_test_contract import check_test_script  # noqa: E402
+from scripts.lib.kunpeng_test_contract import (  # noqa: E402
+    check_test_script,
+    test_case_names,
+)
 from scripts.lib.pr_template import render_pr_body, with_ai_coauthor  # noqa: E402
 from scripts.lib.stage_common import (  # noqa: E402
     agent_prompt_file,
@@ -50,6 +53,9 @@ DEFAULT_TARGET_BRANCH = "master"
 
 # 首次生成 + 最多 2 轮修复。
 MAX_REPAIR_ROUNDS = 2
+# 仅有一个测试用例的脚本需要扩展到的目标用例数（保留原有 1 个，至少新增 2 个）。
+MIN_EXPANDED_TEST_CASES = 3
+SINGLE_CASE_COUNT = 1
 
 # 单应用 Agent 生成超时（秒）；批量入口按应用覆盖。
 DEFAULT_AGENT_TIMEOUT = 3600
@@ -316,6 +322,204 @@ def generate_test_script(
         if not findings:
             return []
         log_stage("testgen", f"{app}: findings={len(findings)}")
+    return findings
+
+
+def build_expand_prompt(
+    *,
+    app: str,
+    domain: str,
+    dockerfile_rel: str,
+    source_url: str,
+    latest_version: str,
+    test_script_path: str,
+    current_script: str,
+    sample_paths: list[str],
+    findings: list[dict] | None = None,
+    extra_context: str = "",
+) -> str:
+    """Prompt for expanding an existing single-case test.sh in place."""
+
+    prompt = Path(agent_prompt_file("testgen-creator")).read_text(encoding="utf-8")
+    contract = {
+        "package_name": app,
+        "domain": domain,
+        "dockerfile_path": dockerfile_rel,
+        "repo_url": source_url,
+        "latest_version": latest_version,
+        "test_script_path": test_script_path,
+        "sample_test_paths": sample_paths,
+        "existing_case_count": SINGLE_CASE_COUNT,
+        "min_test_cases": MIN_EXPANDED_TEST_CASES,
+        "allowed_change_paths": [test_script_path],
+    }
+    prompt += (
+        "\n\n## Immutable task contract\n\n"
+        + json.dumps(contract, indent=2, ensure_ascii=False)
+        + "\n\n## Existing test script expansion mode\n\n"
+        "- 本次不是新建脚本，而是**就地扩展现有 test.sh**；上面角色说明中"
+        "“缺功能测试脚本 / 不得修改现有文件”不适用于本次任务。\n"
+        "- 只允许修改 `test_script_path` 指向的现有 test.sh；不得新建、修改、"
+        "移动或删除其它任何文件。\n"
+        "- 当前脚本只有 1 个测试用例：保留原有用例及其断言语义，并至少新增 "
+        f"{MIN_EXPANDED_TEST_CASES - SINGLE_CASE_COUNT} 个独立的 `test[A-Za-z0-9_]+` "
+        f"测试用例，使最终脚本至少包含 {MIN_EXPANDED_TEST_CASES} 个用例函数。\n"
+        "- 新增用例必须覆盖不同的真实功能路径、输入边界或错误路径，不能只复制"
+        "原用例、只改输出文案，或添加恒真断言凑数量。\n"
+        "- 新增用例中的命令和预期输出必须来自当前 Dockerfile 和固定版本上游"
+        "证据；无法验证的断言不要加入。\n"
+        "- 保持 KunpengTest 全部硬规则：禁 `set -e`、必须守卫并精确比较 "
+        "`EXPECTED_VERSION`（无独立版本源时按角色规则标注）、每个用例输出且只输出"
+        "一条 `PASS:`/`FAIL:`、`main` 汇总所有用例并最终 `main \"$@\"`、"
+        "使用 `mktemp` 必须有 cleanup trap。\n"
+        "- 在 `main` 中调用所有新增用例，并保留原有调用。\n"
+    )
+    if extra_context:
+        prompt += "\n\n" + extra_context.strip() + "\n"
+    prompt += (
+        "\n\n## Current tests/test.sh\n\n```bash\n"
+        + current_script.rstrip()
+        + "\n```\n"
+    )
+    if findings:
+        prompt += (
+            "\n## Previous attempt findings to resolve\n\n"
+            "上一轮扩展结果未通过检查，逐条修正后重新覆盖写回同一路径：\n"
+            + json.dumps(findings, indent=2, ensure_ascii=False)
+            + "\n"
+        )
+    prompt += (
+        "\n## Final response contract\n\n"
+        "最终响应必须恰好是一个 JSON 对象，包含以下键："
+        "success(bool)、package_name(str)、test_script_path(str)、"
+        "files_created(list[str])、command_evidence(list)、summary(str)、"
+        "error(null 或 str)。\n"
+    )
+    return prompt
+
+
+def _restore_outside_allowed(repo_dir: Path, allowed_prefix: str) -> None:
+    if not (repo_dir / ".git").exists():
+        return
+    status = _git(repo_dir, "status", "--porcelain").stdout.splitlines()
+    for line in status:
+        entry = line[3:].strip().strip('"')
+        if not entry or entry.startswith(allowed_prefix):
+            continue
+        _git(repo_dir, "checkout", "--", entry, check=False)
+        _git(repo_dir, "clean", "-fd", "--", entry, check=False)
+
+
+def expand_single_case_test_script(
+    *,
+    repo_dir: Path,
+    test_path: Path,
+    app: str,
+    domain: str,
+    dockerfile_rel: str,
+    source_url: str,
+    latest_version: str,
+    api_key: str,
+    executable: Path,
+    extra_context: str = "",
+    timeout: int = DEFAULT_AGENT_TIMEOUT,
+) -> list[dict]:
+    """Expand an existing one-case test.sh to at least three cases.
+
+    Returns [] on success; on failure the original script is restored and the
+    final findings are returned.  Callers decide whether failure is blocking.
+    """
+
+    relative = test_path.relative_to(repo_dir).as_posix()
+    allowed_prefix = f"{domain}/{app}/tests/"
+    original = test_path.read_text(encoding="utf-8", errors="replace")
+    current = original
+    deadline = time.monotonic() + timeout
+    findings: list[dict] = []
+    for round_no in range(MAX_REPAIR_ROUNDS + 1):
+        remaining = int(deadline - time.monotonic())
+        if remaining <= 0:
+            findings.append(
+                {
+                    "code": "kunpeng.timeout",
+                    "level": "delivery_stop",
+                    "owner": "testgen_creator",
+                    "source": "kunpeng_test_protocol",
+                    "message": f"{app}: case expansion exceeded {timeout}s budget",
+                    "check": "kunpeng_contract",
+                }
+            )
+            break
+        test_path.write_text(current, encoding="utf-8", newline="\n")
+        test_path.chmod(test_path.stat().st_mode | 0o111)
+        prompt = build_expand_prompt(
+            app=app,
+            domain=domain,
+            dockerfile_rel=dockerfile_rel,
+            source_url=source_url,
+            latest_version=latest_version,
+            test_script_path=relative,
+            current_script=current,
+            sample_paths=_sample_paths(repo_dir, domain, app),
+            findings=findings or None,
+            extra_context=extra_context,
+        )
+        log_stage(
+            "testgen",
+            f"{app}: expand single-case test.sh round {round_no + 1}",
+        )
+        run_agent(
+            executable=Path(executable),
+            role="testgen_creator",
+            prompt=prompt,
+            workspace=repo_dir,
+            api_key=api_key,
+            required_keys=REQUIRED_AGENT_KEYS,
+            timeout=max(60, remaining),
+        )
+        _restore_outside_allowed(repo_dir, allowed_prefix)
+        if not test_path.is_file():
+            findings = [
+                {
+                    "code": "kunpeng.missing",
+                    "level": "delivery_stop",
+                    "owner": "testgen_creator",
+                    "source": "kunpeng_test_protocol",
+                    "message": f"test script disappeared during expansion: {relative}",
+                    "check": "kunpeng_contract",
+                }
+            ]
+            continue
+        test_path.chmod(test_path.stat().st_mode | 0o111)
+        current = test_path.read_text(encoding="utf-8", errors="replace")
+        names = test_case_names(current)
+        findings = check_test_script(test_path)
+        if (repo_dir / ".git").exists():
+            findings += _scope_findings(repo_dir, allowed_prefix)
+        if len(names) < MIN_EXPANDED_TEST_CASES:
+            findings.append(
+                {
+                    "code": "kunpeng.too_few_cases",
+                    "level": "delivery_stop",
+                    "owner": "testgen_creator",
+                    "source": "kunpeng_test_protocol",
+                    "message": (
+                        f"test script must contain at least "
+                        f"{MIN_EXPANDED_TEST_CASES} test cases after expansion, "
+                        f"found {len(names)}: {', '.join(names) or '(none)'}"
+                    ),
+                    "check": "kunpeng_contract",
+                }
+            )
+        if not findings:
+            return []
+        log_stage(
+            "testgen",
+            f"{app}: expansion findings={len(findings)}",
+        )
+    test_path.write_text(original, encoding="utf-8", newline="\n")
+    test_path.chmod(test_path.stat().st_mode | 0o111)
+    _restore_outside_allowed(repo_dir, allowed_prefix)
     return findings
 
 
