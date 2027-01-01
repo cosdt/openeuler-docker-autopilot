@@ -171,11 +171,11 @@ def test_worker_runner_labels_follow_scenario_one_style_pools():
         "prepare": "SCENARIO_THREE_X64_RUNNER_LABELS",
         "replay-aarch64": "SCENARIO_THREE_ARM64_RUNNER_LABELS",
         "package-candidate": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
-        "release-x86-builders": "SCENARIO_THREE_X64_RUNNER_LABELS",
-        "release-arm-builders": "SCENARIO_THREE_ARM64_RUNNER_LABELS",
         "deliver": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
         "finalize": "SCENARIO_THREE_NEUTRAL_RUNNER_LABELS",
     }
+    assert "release-x86-builders" not in jobs
+    assert "release-arm-builders" not in jobs
     for name, var in expected.items():
         labels = _squash(jobs[name]["runs-on"])
         assert var in labels, name
@@ -183,7 +183,7 @@ def test_worker_runner_labels_follow_scenario_one_style_pools():
         assert "oe-image-arm64" not in labels, name
 
     assert "oe-upgrade-x64" in _squash(jobs["prepare"]["runs-on"])
-    assert "oe-upgrade-arm64" in _squash(jobs["release-arm-builders"]["runs-on"])
+    assert "oe-upgrade-arm64" in _squash(jobs["replay-aarch64"]["runs-on"])
     assert "oe-any" in _squash(jobs["package-candidate"]["runs-on"])
     assert "runner.arch == 'ARM64'" in _squash(jobs["package-candidate"]["steps"])
     # 并行调度由每 10 分钟的调度工作流触发，worker finalize 不再唤醒控制器
@@ -246,17 +246,15 @@ def test_worker_uses_scenario_one_replay_architecture():
     assert "needs.replay-aarch64.result == 'skipped'" in round_one["if"]
 
 
-def test_worker_uses_declared_architectures_for_package_and_cleanup():
+def test_worker_uses_declared_architectures_for_package_without_cleanup_jobs():
     data = _load(WORKER)
-    package = yaml.safe_dump(data["jobs"]["package-candidate"], width=10**6)
+    jobs = data["jobs"]
+    package = yaml.safe_dump(jobs["package-candidate"], width=10**6)
 
     assert "copy-declared-native-evidence" in package
     assert "candidate-create" in package
     assert "--request-key" in package
     assert "inputs.request_key" in package
-    assert "contains(fromJSON(needs.prepare.outputs.architectures), 'x86_64')" in (
-        data["jobs"]["release-x86-builders"]["if"]
-    )
-    assert "contains(fromJSON(needs.prepare.outputs.architectures), 'aarch64')" in (
-        data["jobs"]["release-arm-builders"]["if"]
-    )
+    assert "release-x86-builders" not in jobs
+    assert "release-arm-builders" not in jobs
+    assert jobs["deliver"]["needs"] == ["package-candidate"]

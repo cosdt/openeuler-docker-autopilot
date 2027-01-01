@@ -621,47 +621,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  release-x86-builders:
-    name: Clean Environment (x86_64)
-    needs: [prepare, round-1, round-2, round-3, round-4]
-    if: >-
-      ${{ always() &&
-          contains(fromJSON(needs.prepare.outputs.architectures), 'x86_64') }}
-    runs-on: >-
-      ${{ fromJSON(inputs.x64_runner_labels || vars.SCENARIO_THREE_X64_RUNNER_LABELS ||
-          '["self-hosted","Linux","X64","oe-upgrade-x64"]') }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: ./.github/actions/phase1-setup
-      - run: >-
-          python3 scripts/harness/flow.py phase1-native-release
-          --workspace "${GITHUB_WORKSPACE}" --architecture x86_64
-          --run-id "${{ github.run_id }}"
-          --task-key "${{ needs.prepare.outputs.task_key }}"
-
-  release-arm-builders:
-    name: Clean Environment (aarch64)
-    needs: [prepare, round-1, round-2, round-3, round-4]
-    if: >-
-      ${{ always() &&
-          contains(fromJSON(needs.prepare.outputs.architectures), 'aarch64') }}
-    runs-on: >-
-      ${{ fromJSON(inputs.arm64_runner_labels || vars.SCENARIO_THREE_ARM64_RUNNER_LABELS ||
-          '["self-hosted","Linux","ARM64","oe-upgrade-arm64"]') }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: ./.github/actions/phase1-setup
-      - run: >-
-          python3 scripts/harness/flow.py phase1-native-release
-          --workspace "${GITHUB_WORKSPACE}" --architecture aarch64
-          --run-id "${{ github.run_id }}"
-          --task-key "${{ needs.prepare.outputs.task_key }}"
-
   deliver:
     name: Create production PR
-    needs: [package-candidate, release-x86-builders, release-arm-builders]
+    needs: [package-candidate]
     if: ${{ always() && needs.package-candidate.result == 'success' }}
     runs-on: >-
       ${{ fromJSON(inputs.neutral_runner_labels || vars.SCENARIO_THREE_NEUTRAL_RUNNER_LABELS ||
