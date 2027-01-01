@@ -35,6 +35,7 @@ class DerivationReport:
     dockerfile_rewrites: tuple[dict[str, str], ...]
     meta_entry: dict[str, object]
     readme: dict[str, object]
+    image_info: dict[str, object]
     source_identity: dict[str, object]
 
     def to_dict(self) -> dict[str, object]:
@@ -327,15 +328,21 @@ def _append_meta(meta: Path, task: TaskSpec) -> dict[str, object]:
     }
 
 
-def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, object]:
-    relative = f"{task.mdu_path}/README.md"
-    if not readme.is_file():
+def _append_version_table_row(
+    path: Path,
+    *,
+    relative: str,
+    task: TaskSpec,
+    source_oe: str,
+    label: str,
+) -> dict[str, object]:
+    if not path.is_file():
         return {
             "path": relative,
             "row_added": False,
-            "reason": "readme-update-skipped: file is missing",
+            "reason": f"{label}-update-skipped: file is missing",
         }
-    content = readme.read_text(encoding="utf-8")
+    content = path.read_text(encoding="utf-8")
     source_tag_suffix = source_oe.replace("-lts-sp", "sp").replace("-lts", "lts")
     source_tag = f"{task.version}-oe{source_tag_suffix.replace('.', '').replace('-', '')}"
     target_tag = _target_tag(task)
@@ -354,12 +361,12 @@ def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, ob
         return {
             "path": relative,
             "row_added": False,
-            "reason": "readme-update-skipped: source tag table row is ambiguous",
+            "reason": f"{label}-update-skipped: source tag table row is ambiguous",
         }
     new_row = lines[matches[0]]
-    # README display text frequently uses upper-case LTS/SP while paths use
-    # the normalized lower-case form.  Replace the openEuler version before
-    # replacing the source path/tag: when the target version extends the
+    # README / image-info display text frequently uses upper-case LTS/SP while
+    # paths use the normalized lower-case form.  Replace the openEuler version
+    # before replacing the source path/tag: when the target version extends the
     # source version (24.03-lts -> 24.03-lts-sp5), replacing the path first
     # would let this substitution match the newly inserted target path again
     # and produce a doubled suffix (24.03-lts-sp5-sp5).
@@ -373,13 +380,35 @@ def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, ob
     if existing_target:
         if existing_target == [new_row]:
             return {"path": relative, "row_added": False, "reason": "already-present"}
-        raise CandidateDerivationError("README target tag row conflicts")
+        raise CandidateDerivationError(f"{label} target tag row conflicts")
     insert_at = matches[0] + 1
     while insert_at < len(lines) and lines[insert_at].lstrip().startswith("|"):
         insert_at += 1
     lines.insert(insert_at, new_row)
-    readme.write_text("".join(lines), encoding="utf-8")
+    path.write_text("".join(lines), encoding="utf-8")
     return {"path": relative, "row_added": True, "reason": ""}
+
+
+def _append_readme(readme: Path, task: TaskSpec, source_oe: str) -> dict[str, object]:
+    return _append_version_table_row(
+        readme,
+        relative=f"{task.mdu_path}/README.md",
+        task=task,
+        source_oe=source_oe,
+        label="readme",
+    )
+
+
+def _append_image_info(
+    image_info: Path, task: TaskSpec, source_oe: str
+) -> dict[str, object]:
+    return _append_version_table_row(
+        image_info,
+        relative=f"{task.mdu_path}/doc/image-info.yml",
+        task=task,
+        source_oe=source_oe,
+        label="image-info",
+    )
 
 
 def prepare_upgrade_candidate(
@@ -434,6 +463,9 @@ def prepare_upgrade_candidate(
     target_dockerfile.write_text(rewritten, encoding="utf-8")
     meta_entry = _append_meta(mdu / "meta.yml", task)
     readme_report = _append_readme(mdu / "README.md", task, source_oe)
+    image_info_report = _append_image_info(
+        mdu / "doc" / "image-info.yml", task, source_oe
+    )
     report = DerivationReport(
         schema_version=1,
         task_key=task.task_key,
@@ -447,6 +479,7 @@ def prepare_upgrade_candidate(
         dockerfile_rewrites=rewrites,
         meta_entry=meta_entry,
         readme=readme_report,
+        image_info=image_info_report,
         source_identity=source_identity,
     )
     report_dir.mkdir(parents=True, exist_ok=True)

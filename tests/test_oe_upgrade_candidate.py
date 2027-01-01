@@ -268,6 +268,52 @@ def test_prepare_candidate_rewrites_case_insensitive_oe_display_in_real_table(tm
     assert "24.03-LTS-SP1" not in added
 
 
+def test_prepare_candidate_appends_image_info_row_from_unique_source_row(tmp_path):
+    from scripts.lib.oe_upgrade_candidate import prepare_upgrade_candidate
+
+    repo, _ = _repo(
+        tmp_path,
+        "ARG BASE=openeuler/openeuler:24.03-lts-sp1\nFROM $BASE\n",
+    )
+    image_info = repo / "Database" / "redis" / "doc" / "image-info.yml"
+    image_info.parent.mkdir(parents=True)
+    image_info.write_text(
+        "name: redis\n"
+        "tags: |\n"
+        "  | Tags | Currently | Architectures |\n"
+        "  | --- | --- | --- |\n"
+        "  |[8.2.1-oe2403sp1](https://gitcode.com/openeuler/"
+        "openeuler-docker-images/blob/master/Database/redis/8.2.1/"
+        "24.03-lts-sp1/Dockerfile) | redis 8.2.1 on openEuler "
+        "24.03-LTS-SP1 | amd64, arm64 |\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add image-info")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+
+    report = prepare_upgrade_candidate(
+        workspace=repo,
+        task=_task(),
+        base_sha=base_sha,
+        report_dir=tmp_path / "reports",
+    )
+
+    content = image_info.read_text(encoding="utf-8")
+    assert "8.2.1-oe2403sp1" in content
+    assert (
+        "8.2.1-oe2603lts](https://gitcode.com/openeuler/"
+        "openeuler-docker-images/blob/master/Database/redis/8.2.1/"
+        "26.03-lts/Dockerfile)"
+    ) in content
+    assert "redis 8.2.1 on openEuler 26.03-lts" in content
+    assert report.image_info == {
+        "path": "Database/redis/doc/image-info.yml",
+        "row_added": True,
+        "reason": "",
+    }
+
+
 def test_prepare_candidate_rejects_symlink_in_source_tree(tmp_path):
     from scripts.lib.oe_upgrade_candidate import CandidateDerivationError, prepare_upgrade_candidate
 
