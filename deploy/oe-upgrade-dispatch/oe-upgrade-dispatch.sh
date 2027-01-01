@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从轮询机（hwy2）每 6 分钟派发场景三独立手动派发器
+# 从轮询机（hwy2）每 5 分钟派发场景三独立手动派发器
 # dispatch_oe_upgrade_tasks.yml，绕过 GitHub Actions schedule 不准时的问题。
 # 与 oe-issue-poll.sh / runner-disk-guard.sh 共用同一个 token 文件。
 set -euo pipefail
