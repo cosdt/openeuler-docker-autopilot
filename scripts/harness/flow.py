@@ -460,6 +460,7 @@ def _oe_upgrade_dispatch(args: argparse.Namespace) -> None:
         dispatch=dispatch,
         max_dispatch=args.dispatch_limit,
         skip_single_arch=args.skip_single_arch,
+        max_running=args.max_running,
     )
     _write_json(args.plan_output, result.plan.to_dict())
     _write_json(
@@ -472,6 +473,8 @@ def _oe_upgrade_dispatch(args: argparse.Namespace) -> None:
             "planning_failed_count": result.plan.summary[
                 "planning_failed_count"
             ],
+            "active_running": result.active_running,
+            "max_running": args.max_running,
             "states": [state.to_dict() for state in result.states],
             "dispatched": [task.to_dict() for task in result.dispatched],
         },
@@ -484,6 +487,8 @@ def _oe_upgrade_dispatch(args: argparse.Namespace) -> None:
             "request_key": result.request.request_key,
             "base_sha": request.base_sha,
             "task_count": len(result.plan.tasks),
+            "active_running": result.active_running,
+            "max_running": args.max_running,
             "dispatched_count": len(result.dispatched),
             "dispatched": [task.mdu_path for task in result.dispatched],
         }
@@ -1389,6 +1394,7 @@ def _add_task_commands(commands: argparse._SubParsersAction) -> None:
     dispatch.add_argument("--github-ref", required=True)
     dispatch.add_argument("--worker-workflow", default="oe_upgrade_worker.yml")
     dispatch.add_argument("--dispatch-limit", type=int, default=1)
+    dispatch.add_argument("--max-running", type=int, default=0)
     dispatch.add_argument("--skip-single-arch", action="store_true")
     dispatch.add_argument("--plan-output", required=True, type=Path)
     dispatch.add_argument("--result-output", required=True, type=Path)

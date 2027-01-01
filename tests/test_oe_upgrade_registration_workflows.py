@@ -93,11 +93,13 @@ def test_oe_upgrade_dispatch_timer_contract():
     timer = (deploy / "oe-upgrade-dispatch.timer").read_text(encoding="utf-8")
     install = (deploy / "install.sh").read_text(encoding="utf-8")
 
-    assert "OnCalendar=*:0/5" in timer
+    assert "OnCalendar=*:0/1" in timer
     assert "AccuracySec=1s" in timer
     assert "dispatch_oe_upgrade_tasks.yml" in script
     assert "TRACKING_ISSUE_NUMBER" in script
-    assert "dispatch_limit" in script
+    assert "TARGET_RUNNING" in script
+    assert "REQUEST_KEY" in script
+    assert "max_running" in script
     assert "skip_single_arch" in script
     assert "oe-upgrade-dispatch.timer" in install
 
@@ -114,6 +116,7 @@ def test_manual_dispatcher_workflow_contract():
         "scope",
         "base_sha",
         "dispatch_limit",
+        "max_running",
         "skip_single_arch",
     }
     assert inputs["dispatch_limit"]["default"] == "6"
@@ -126,6 +129,7 @@ def test_manual_dispatcher_workflow_contract():
     assert "oe_upgrade_worker.yml" in text
     assert "monitor_oe_upgrade_issues.yml" not in text
     assert "GITCODE_TOKEN" in text
+    assert "max_running" in text
     assert "OE_UPGRADE_TRACKING_ISSUE_NUMBER" in text
     assert "ISSUE_POLL_RUNNER_LABELS" in job["runs-on"]
     assert "ubuntu-latest" not in text

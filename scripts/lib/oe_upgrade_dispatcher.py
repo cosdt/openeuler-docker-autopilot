@@ -34,6 +34,7 @@ class DispatchProjection:
     action: str
     projection_action: str
     dispatched: tuple[TaskSpec, ...]
+    active_running: int = 0
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -100,11 +101,26 @@ def dispatch_pending_tasks(
     dispatch: Dispatch,
     max_dispatch: int = 1,
     skip_single_arch: bool = False,
+    max_running: int = 0,
 ) -> DispatchProjection:
     """Plan, select pending tasks, and dispatch them without touching Issue comments."""
 
     if max_dispatch < 1:
         raise UpgradeDispatchError("max_dispatch must be a positive integer")
+    if max_running < 0:
+        raise UpgradeDispatchError("max_running must be a non-negative integer")
+    active_running = len(
+        {
+            run.task_key
+            for run in runs
+            if run.status in {"queued", "in_progress"}
+        }
+    )
+    effective_limit = max_dispatch
+    if max_running > 0:
+        effective_limit = min(
+            max_dispatch, max(0, max_running - active_running)
+        )
     plan = plan_upgrade(workspace, request)
     eligible = _eligible_tasks(plan.tasks, skip_single_arch=skip_single_arch)
     if len(eligible) != len(plan.tasks):
@@ -112,6 +128,16 @@ def dispatch_pending_tasks(
             plan,
             tasks=eligible,
             summary={**plan.summary, "task_count": len(eligible)},
+        )
+    if effective_limit == 0:
+        return DispatchProjection(
+            request=request,
+            plan=plan,
+            states=(),
+            action="capacity-full",
+            projection_action="capacity-full",
+            dispatched=(),
+            active_running=active_running,
         )
     comments = client.list_issue_comments(
         target_repo=target_repo,
@@ -140,7 +166,7 @@ def dispatch_pending_tasks(
         pull_requests=pull_requests,
         failure_reasons=failure_reasons,
         runs=runs,
-        max_dispatch=max_dispatch,
+        max_dispatch=effective_limit,
     )
     dispatched: tuple[TaskSpec, ...] = ()
     if projection.next_tasks:
@@ -158,4 +184,5 @@ def dispatch_pending_tasks(
         action="dispatched" if dispatched else projection.action,
         projection_action=projection.action,
         dispatched=dispatched,
+        active_running=active_running,
     )

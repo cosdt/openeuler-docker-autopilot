@@ -24,9 +24,14 @@ on:
         required: false
         type: string
       dispatch_limit:
-        description: "Tasks dispatched per manual run"
+        description: "Maximum tasks dispatched per manual run"
         required: false
         default: "6"
+        type: string
+      max_running:
+        description: "Keep at most this many active worker runs; 0 disables the cap"
+        required: false
+        default: "0"
         type: string
       skip_single_arch:
         description: "Only dispatch dual-architecture tasks (true/false)"
@@ -61,6 +66,7 @@ jobs:
             ${{ inputs.tracking_issue_number ||
                 vars.OE_UPGRADE_TRACKING_ISSUE_NUMBER }}
           DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '6' }}
+          MAX_RUNNING: ${{ inputs.max_running || '0' }}
           SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'true' }}
           BASE_SHA: ${{ inputs.base_sha || vars.OE_UPGRADE_BASE_SHA }}
         run: |
@@ -73,6 +79,12 @@ jobs:
           case "${DISPATCH_LIMIT}" in
             ''|*[!0-9]*|0)
               echo "dispatch_limit must be a positive integer" >&2
+              exit 2
+              ;;
+          esac
+          case "${MAX_RUNNING}" in
+            ''|*[!0-9]*)
+              echo "max_running must be a non-negative integer" >&2
               exit 2
               ;;
           esac
@@ -116,6 +128,7 @@ jobs:
           SCOPE: ${{ inputs.scope }}
           BASE_SHA: ${{ inputs.base_sha || vars.OE_UPGRADE_BASE_SHA }}
           DISPATCH_LIMIT: ${{ inputs.dispatch_limit || '6' }}
+          MAX_RUNNING: ${{ inputs.max_running || '0' }}
           SKIP_SINGLE_ARCH: ${{ inputs.skip_single_arch || 'true' }}
         run: |
           if [ -z "${GITCODE_USERNAME}" ]; then
@@ -138,6 +151,7 @@ jobs:
             --github-ref "${GITHUB_REF_NAME}" \
             --worker-workflow oe_upgrade_worker.yml \
             --dispatch-limit "${DISPATCH_LIMIT}" \
+            --max-running "${MAX_RUNNING}" \
             "${skip_args[@]}" \
             --plan-output "${RUNNER_TEMP}/task-list.json" \
             --result-output "${RUNNER_TEMP}/dispatch-result.json"
@@ -164,6 +178,8 @@ jobs:
           print(f"- Base SHA: `{result['request']['base_sha']}`")
           print(f"- Eligible tasks: `{result['task_count']}`")
           print(f"- Planning failures: `{result['planning_failed_count']}`")
+          print(f"- Active worker runs: `{result.get('active_running', 0)}`")
+          print(f"- Max running cap: `{result.get('max_running', 0)}`")
           print(f"- Dispatched this run: `{len(result['dispatched'])}`")
           print(f"- Planning action: `{result['projection_action']}`")
           if result["dispatched"]:

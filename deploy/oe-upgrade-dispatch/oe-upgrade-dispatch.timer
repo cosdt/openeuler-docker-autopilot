@@ -1,8 +1,8 @@
 [Unit]
-Description=Dispatch openEuler upgrade manual task dispatcher every 5 minutes
+Description=Maintain 8 concurrent openEuler upgrade worker runs
 
 [Timer]
-OnCalendar=*:0/5
+OnCalendar=*:0/1
 AccuracySec=1s
 Unit=oe-upgrade-dispatch.service
 

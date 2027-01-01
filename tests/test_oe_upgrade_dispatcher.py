@@ -169,6 +169,92 @@ def test_dispatcher_skips_running_failed_open_pr_and_planning_failures(tmp_path)
     assert client.comment_writes == 0
 
 
+def test_dispatcher_fills_only_free_running_slots(tmp_path):
+    from scripts.lib.oe_upgrade_advance import RunView
+    from scripts.lib.oe_upgrade_dispatcher import dispatch_pending_tasks
+    from scripts.lib.oe_upgrade_planner import plan_upgrade
+
+    repo = _repo(tmp_path, extra=True)
+    request = _request(repo)
+    tasks = {task.mdu_path: task for task in plan_upgrade(repo, request).tasks}
+    client = Client()
+    dispatched = []
+
+    result = dispatch_pending_tasks(
+        client=client,
+        target_repo="openeuler/openeuler-docker-images",
+        workspace=repo,
+        request=request,
+        trusted_author="oe-bot",
+        runs=(
+            RunView(
+                run_id="22",
+                task_key=tasks["Database/a"].task_key,
+                status="in_progress",
+                conclusion="",
+                url="https://github.example/actions/runs/22",
+            ),
+            RunView(
+                run_id="23",
+                task_key=tasks["Database/b"].task_key,
+                status="queued",
+                conclusion="",
+                url="https://github.example/actions/runs/23",
+            ),
+        ),
+        dispatch=lambda **kwargs: dispatched.append(kwargs),
+        max_dispatch=5,
+        max_running=3,
+    )
+
+    assert result.active_running == 2
+    assert [item["task"].mdu_path for item in dispatched] == ["Database/c"]
+    assert [task.mdu_path for task in result.dispatched] == ["Database/c"]
+
+
+def test_dispatcher_stops_when_running_cap_is_reached(tmp_path):
+    from scripts.lib.oe_upgrade_advance import RunView
+    from scripts.lib.oe_upgrade_dispatcher import dispatch_pending_tasks
+    from scripts.lib.oe_upgrade_planner import plan_upgrade
+
+    repo = _repo(tmp_path)
+    request = _request(repo)
+    tasks = {task.mdu_path: task for task in plan_upgrade(repo, request).tasks}
+    client = Client()
+    dispatched = []
+
+    result = dispatch_pending_tasks(
+        client=client,
+        target_repo="openeuler/openeuler-docker-images",
+        workspace=repo,
+        request=request,
+        trusted_author="oe-bot",
+        runs=(
+            RunView(
+                run_id="22",
+                task_key=tasks["Database/a"].task_key,
+                status="in_progress",
+                conclusion="",
+                url="https://github.example/actions/runs/22",
+            ),
+            RunView(
+                run_id="23",
+                task_key=tasks["Database/b"].task_key,
+                status="in_progress",
+                conclusion="",
+                url="https://github.example/actions/runs/23",
+            ),
+        ),
+        dispatch=lambda **kwargs: dispatched.append(kwargs),
+        max_dispatch=5,
+        max_running=2,
+    )
+
+    assert dispatched == []
+    assert result.action == "capacity-full"
+    assert result.active_running == 2
+
+
 def test_dispatcher_returns_noop_when_nothing_is_pending(tmp_path):
     from scripts.lib.oe_upgrade_dispatcher import dispatch_pending_tasks
 
