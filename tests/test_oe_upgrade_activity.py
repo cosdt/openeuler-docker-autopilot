@@ -295,7 +295,10 @@ def test_failure_and_summary_comments_are_bounded_and_machine_readable():
     )
     assert "已关联跟踪 Issue" in success
     assert "openEuler：`24.03-lts-sp4` → `26.03-lts`" in success
-    assert "准备阶段：成功；候选封存：成功；交付：成功" in success
+    assert "证据产物" not in success
+    assert "执行摘要" not in success
+    assert "prepare=success" not in success
+    assert "准备阶段" not in success
 
     state = ResolvedTaskState(
         schema_version=1,

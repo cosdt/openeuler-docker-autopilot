@@ -272,25 +272,18 @@ def render_success_comment(
         raise ValueError("success comment run URL must use HTTPS")
     assert task.task_key and task.mdu_path and task.derive_from
     source_oe = task.derive_from.split("/", 1)[1]
-    human_summary = _humanize_worker_summary(summary)
-    lines = [
-        f"- 应用目录：`{task.mdu_path}`",
-        f"- 应用版本：`{task.version}`",
-        f"- openEuler：`{source_oe}` → `{task.os_version}`",
-        f"- Pull Request：`#{pr_number}`（已关联跟踪 Issue）",
-    ]
-    if artifact_name:
-        lines.append(f"- 证据产物：`{_brief(artifact_name, limit=200)}`")
     return render_result_comment(
         scenario=SCENARIO_OE_UPGRADE,
         headline="openEuler 版本升级任务已创建 Pull Request",
         status="✅ 已创建 PR",
         run_url=run_url,
         pr_url=pr_url,
-        summary_lines=lines,
-        extra_sections=(
-            (("执行摘要", (human_summary,)),) if human_summary else ()
-        ),
+        summary_lines=[
+            f"- 应用目录：`{task.mdu_path}`",
+            f"- 应用版本：`{task.version}`",
+            f"- openEuler：`{source_oe}` → `{task.os_version}`",
+            f"- Pull Request：`#{pr_number}`（已关联跟踪 Issue）",
+        ],
         footer_lines=[success_marker(request.request_key, task.task_key)],
     )
 
