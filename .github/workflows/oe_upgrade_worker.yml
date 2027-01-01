@@ -807,3 +807,10 @@ jobs:
         if: ${{ needs.prepare.outputs.proceed != 'true' }}
         run: |
           echo "Task is already terminal in an external truth source; no work needed."
+      - name: Mark run failed when task did not create a PR
+        if: >-
+          ${{ needs.prepare.outputs.proceed == 'true' &&
+              needs.deliver.result != 'success' }}
+        run: |
+          echo "openEuler upgrade task failed; see the Issue result comment for details." >&2
+          exit 1

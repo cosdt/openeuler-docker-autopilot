@@ -105,6 +105,14 @@ def test_worker_is_one_task_per_run_with_stable_run_name_and_concurrency():
     )
     assert "oe-upgrade-task-finalize" in finalize_step["run"]
     assert "--base-sha" in finalize_step["run"]
+    fail_step = next(
+        step
+        for step in data["jobs"]["finalize"]["steps"]
+        if step.get("name") == "Mark run failed when task did not create a PR"
+    )
+    assert "needs.prepare.outputs.proceed == 'true'" in fail_step["if"]
+    assert "needs.deliver.result != 'success'" in fail_step["if"]
+    assert "exit 1" in fail_step["run"]
 
 
 def test_worker_prepare_outlives_the_doubled_test_agent_chain():
