@@ -415,7 +415,9 @@ def _merge_image_list(workspace: TargetWorkspace, task: TaskSpec) -> None:
     path = workspace.path / task.domain / "image-list.yml"
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     images = data.setdefault("images", {})
-    images[task.app] = task.app
+    # Keep existing mappings intact (e.g. nested layouts such as
+    # ``searchqna: opea/searchqna``); only register genuinely new apps.
+    images.setdefault(task.app, task.app)
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 

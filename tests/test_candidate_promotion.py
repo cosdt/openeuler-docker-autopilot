@@ -151,6 +151,23 @@ def test_promotes_exact_candidate_to_one_bot_commit_on_deterministic_branch(
     ).read_text() == "FROM scratch\n"
 
 
+def test_merge_image_list_preserves_existing_nested_mapping(tmp_path):
+    from scripts.lib.candidate_bundle import _merge_image_list
+
+    (tmp_path / "Database").mkdir()
+    image_list = tmp_path / "Database" / "image-list.yml"
+    image_list.write_text(
+        "images:\n  kvrocks: nested/kvrocks\n  redis: redis\n"
+    )
+    workspace = type("Workspace", (), {"path": tmp_path})()
+
+    _merge_image_list(workspace, _task())
+
+    assert image_list.read_text() == (
+        "images:\n  kvrocks: nested/kvrocks\n  redis: redis\n"
+    )
+
+
 def test_run_id_mismatch_fails_before_patch_is_applied(tmp_path):
     from scripts.lib.candidate_bundle import CandidateBundleError
     from scripts.lib.candidate_bundle import promote_candidate
