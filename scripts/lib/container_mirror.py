@@ -32,12 +32,16 @@ PROBE_TIMEOUT_SECONDS = 5.0
 PROBE_MAX_BYTES = 2 * 1024 * 1024
 DOCKER_TIMEOUT_SECONDS = 60
 
-# Direct official CDN plus the slow legacy origin and common public mirrors.
-# Mirrors without the requested release/architecture are skipped by the probe.
+# Official openEuler endpoints only.  Third-party public mirrors often lag the
+# latest SP release, lack ``everything``/``update`` or serve inconsistent CDN
+# nodes; selecting them based on an OS-only speed test caused avoidable build
+# failures.  Keep their URL patterns only for rewriting existing container repo
+# files.
 DEFAULT_MIRROR_ROOTS: tuple[str, ...] = (
     "https://dl-cdn.openeuler.openatom.cn",
-    "https://repo.openeuler.openatom.cn",
     "https://repo.openeuler.org",
+)
+KNOWN_MIRROR_ROOTS: tuple[str, ...] = DEFAULT_MIRROR_ROOTS + (
     "https://mirrors.huaweicloud.com/openeuler",
     "https://repo.huaweicloud.com/openeuler",
     "https://mirrors.aliyun.com/openeuler",
@@ -162,20 +166,40 @@ def _probe_mirror(
         return MirrorProbe(root, False, status, error="empty or non-2xx repomd")
 
     missing_repos: list[str] = []
+    repo_dir = repo_dir_name(os_version)
     for repo in PROBE_REQUIRED_REPOS:
-        repo_url = (
+        repo_repomd_url = (
             root.rstrip("/")
-            + f"/{repo_dir_name(os_version)}/{repo}/{arch}/repodata/repomd.xml"
+            + f"/{repo_dir}/{repo}/{arch}/repodata/repomd.xml"
         )
         try:
-            with _open_with_dns_retry(repo_url, timeout) as response:
+            with _open_with_dns_retry(repo_repomd_url, timeout) as response:
                 repo_status = int(getattr(response, "status", 200) or 200)
-                repo_body = response.read(1024)
+                repo_body = response.read(1024 * 1024)
+            if (
+                repo_status < 200
+                or repo_status >= 300
+                or not repo_body
+            ):
+                missing_repos.append(repo)
+                continue
+            repo_primary = _primary_href(repo_body)
+            if not repo_primary:
+                missing_repos.append(repo)
+                continue
+            primary_url = primary_metadata_url(repo_repomd_url, repo_primary)
+            with _open_with_dns_retry(primary_url, timeout) as response:
+                primary_status = int(getattr(response, "status", 200) or 200)
+                primary_sample = response.read(1024)
+            if (
+                primary_status < 200
+                or primary_status >= 300
+                or not primary_sample
+            ):
+                missing_repos.append(repo)
         except Exception:  # noqa: BLE001 - missing repo disqualifies the mirror
             missing_repos.append(repo)
             continue
-        if repo_status < 200 or repo_status >= 300 or not repo_body:
-            missing_repos.append(repo)
     if missing_repos:
         return MirrorProbe(
             root,
@@ -318,7 +342,7 @@ def clear_probe_cache() -> None:
 
 
 def _sed_expressions(
-    root: str, roots: tuple[str, ...] = DEFAULT_MIRROR_ROOTS
+    root: str, roots: tuple[str, ...] = KNOWN_MIRROR_ROOTS
 ) -> list[str]:
     chosen = root.rstrip("/")
     if not chosen.startswith(("http://", "https://")):
@@ -354,7 +378,7 @@ def dockerfile_needs_mirror_injection(text: str) -> bool:
 
 
 def build_dockerfile_mirror_run(
-    root: str, *, roots: tuple[str, ...] = DEFAULT_MIRROR_ROOTS
+    root: str, *, roots: tuple[str, ...] = KNOWN_MIRROR_ROOTS
 ) -> str:
     """Return a Dockerfile RUN block that rewrites yum repos in the build stage."""
 
@@ -378,7 +402,7 @@ def build_dockerfile_mirror_run(
 
 
 def inject_mirror_into_dockerfile(
-    text: str, root: str, *, roots: tuple[str, ...] = DEFAULT_MIRROR_ROOTS
+    text: str, root: str, *, roots: tuple[str, ...] = KNOWN_MIRROR_ROOTS
 ) -> str:
     """Inject the runtime mirror switch after every non-scratch FROM."""
 
@@ -401,7 +425,7 @@ def inject_mirror_into_dockerfile(
 
 
 def build_repo_rewrite_script(
-    root: str, *, roots: tuple[str, ...] = DEFAULT_MIRROR_ROOTS
+    root: str, *, roots: tuple[str, ...] = KNOWN_MIRROR_ROOTS
 ) -> str:
     """Return a POSIX sh script that rewrites yum repos inside one container."""
 
