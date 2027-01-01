@@ -87,18 +87,23 @@ def test_scheduled_oe_upgrade_dispatch_workflow_contract():
     assert "ubuntu-latest" not in text
 
 
-def test_oe_upgrade_dispatch_timer_contract():
+
+
+
+def test_oe_upgrade_dispatch_monitor_contract():
     deploy = ROOT / "deploy" / "oe-upgrade-dispatch"
     script = (deploy / "oe-upgrade-dispatch.sh").read_text(encoding="utf-8")
-    timer = (deploy / "oe-upgrade-dispatch.timer").read_text(encoding="utf-8")
+    service = (deploy / "oe-upgrade-dispatch.service").read_text(encoding="utf-8")
     install = (deploy / "install.sh").read_text(encoding="utf-8")
 
-    assert "OnCalendar=*:0/5" in timer
-    assert "AccuracySec=1s" in timer
-    assert "dispatch_oe_upgrade_tasks.yml" in script
-    assert "TRACKING_ISSUE_NUMBER" in script
-    assert "dispatch_limit" in script
-    assert "skip_single_arch" in script
+    assert "oe_upgrade_worker.yml" in script
+    assert "TASK_LIST_FILE" in script
+    assert "TARGET_RUNNING" in script
+    assert "POLL_SECONDS" in script
+    assert "task_display" in script
+    assert "Type=simple" in service
+    assert "Restart=always" in service
+    assert "oe-upgrade-dispatch.service" in install
     assert "oe-upgrade-dispatch.timer" in install
 
 

@@ -1,8 +1,10 @@
 [Unit]
-Description=Dispatch openEuler upgrade manual task dispatcher every 5 minutes
+Description=Maintain 12 concurrent openEuler upgrade worker runs
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+Type=simple
 ExecStart=/usr/local/bin/oe-upgrade-dispatch.sh
+Restart=always
+RestartSec=5
