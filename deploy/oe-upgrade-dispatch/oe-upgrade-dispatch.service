@@ -1,5 +1,5 @@
 [Unit]
-Description=Dispatch openEuler upgrade manual task dispatcher every 8 minutes
+Description=Dispatch openEuler upgrade manual task dispatcher every 6 minutes
 After=network-online.target
 Wants=network-online.target
 

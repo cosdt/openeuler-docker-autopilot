@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在轮询机（hwy2）上安装场景三独立手动派发器的 8 分钟 systemd 定时器。
+# 在轮询机（hwy2）上安装场景三独立手动派发器的 6 分钟 systemd 定时器。
 #
 # 用法（root）：
 #   ./install.sh

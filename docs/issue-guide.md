@@ -224,7 +224,7 @@
 
 ### 5.3 提交后会发生什么
 
-扫描器识别并认领场景三 Issue 后只回评「已认领」，不会自动派发任务；需要维护者手动触发独立派发器 `dispatch_oe_upgrade_tasks.yml`。派发器按 Issue 固化 `request_key`，为本批任务固定 `base_sha`（可用仓库变量 `OE_UPGRADE_BASE_SHA` 固定多批基线），按 Scope 扫描目标仓生成固定任务清单；每次可按 `dispatch_limit` 并行派发多个任务（首次可用默认 `6`，后续由 hwy2 上的 `oe-upgrade-dispatch.timer` 每 8 分钟补充 `1`），每个软件一个独立 worker run，每个任务完成 prepare → 双架构容器重放 → 4 轮双架构校验 → 封存 → PR；worker 无论成功还是失败都回写跟踪 Issue，成功 PR 会关联跟踪 Issue。
+扫描器识别并认领场景三 Issue 后只回评「已认领」，不会自动派发任务；需要维护者手动触发独立派发器 `dispatch_oe_upgrade_tasks.yml`。派发器按 Issue 固化 `request_key`，为本批任务固定 `base_sha`（可用仓库变量 `OE_UPGRADE_BASE_SHA` 固定多批基线），按 Scope 扫描目标仓生成固定任务清单；每次可按 `dispatch_limit` 并行派发多个任务（首次可用默认 `6`，后续由 hwy2 上的 `oe-upgrade-dispatch.timer` 每 6 分钟补充 `1`），每个软件一个独立 worker run，每个任务完成 prepare → 双架构容器重放 → 4 轮双架构校验 → 封存 → PR；worker 无论成功还是失败都回写跟踪 Issue，成功 PR 会关联跟踪 Issue。
 
 ---
 
