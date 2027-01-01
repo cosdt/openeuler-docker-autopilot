@@ -1,8 +1,8 @@
 [Unit]
-Description=Dispatch openEuler upgrade manual task dispatcher every 10 minutes
+Description=Dispatch openEuler upgrade manual task dispatcher every 8 minutes
 
 [Timer]
-OnCalendar=*:0/10
+OnCalendar=*:0/8
 AccuracySec=1s
 Unit=oe-upgrade-dispatch.service
 
