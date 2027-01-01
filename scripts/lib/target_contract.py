@@ -597,10 +597,21 @@ def _lint_shell_file(
     )
 
 
+def _is_reserved_test_control_asset(relative: Path) -> bool:
+    lowered_parts = {part.lower() for part in relative.parts}
+    return (
+        relative.name.lower() in _RESERVED_CONTROL_ASSETS
+        or relative.name.lower() in _AGENT_CONTROL_NAMES
+        or bool(lowered_parts & _AGENT_CONTROL_DIRECTORIES)
+    )
+
+
 def _validate_tests(
     repo: Path,
     app_root: str,
     findings: list[dict[str, str]],
+    *,
+    allow_legacy_test_assets: bool = False,
 ) -> None:
     shared = repo / app_root / "tests"
     if shared.is_dir():
@@ -609,6 +620,14 @@ def _validate_tests(
                 continue
             relative = path.relative_to(shared)
             if len(relative.parts) != 1 or path.name not in _ALLOWED_TEST_ASSETS:
+                # Scenario-three reuses the existing application tests; upstream
+                # MDUs may ship legacy test fixtures (e.g. goss.yaml /
+                # goss_wait.yaml) beside test.sh.  Keep rejecting workflow
+                # control assets, but do not fail on pre-existing test data.
+                if allow_legacy_test_assets and not _is_reserved_test_control_asset(
+                    relative
+                ):
+                    continue
                 findings.append(
                     _test_finding(
                         "tests.forbidden_control_asset",
@@ -701,7 +720,12 @@ def validate_test_contract(
                     check=check,
                 )
             )
-    _validate_tests(repo, app_root, findings)
+    _validate_tests(
+        repo,
+        app_root,
+        findings,
+        allow_legacy_test_assets=task.scenario == "oe-upgrade",
+    )
     blocking = [
         finding
         for finding in findings

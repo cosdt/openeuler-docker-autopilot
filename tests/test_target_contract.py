@@ -1,5 +1,6 @@
 import subprocess
 import json
+import os
 import shutil
 import xml.etree.ElementTree as ET
 
@@ -995,6 +996,83 @@ def test_contract_rejects_removed_test_control_assets(tmp_path, relative):
     assert any(
         finding["code"] == "tests.forbidden_control_asset"
         and finding["check"] == "runtime_test"
+        for finding in report["findings"]
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bit and bash")
+def test_oe_upgrade_contract_allows_existing_legacy_test_fixtures(tmp_path):
+    from scripts.lib.target_contract import validate_test_contract
+    from scripts.lib.task_spec import TaskSpec
+
+    repo, _ = _repo(tmp_path)
+    app = repo / "Database" / "kvrocks"
+    tests = app / "tests"
+    tests.mkdir(parents=True)
+    entry = tests / "test.sh"
+    entry.write_text("#!/bin/bash\nset -euo pipefail\ntrue\n")
+    entry.chmod(0o755)
+    (tests / "goss.yaml").write_text("port:\n  tcp:6666:\n    listening: true\n")
+    (tests / "goss_wait.yaml").write_text(
+        "port:\n  tcp:6666:\n    listening: true\n"
+    )
+    task = TaskSpec.from_workflow_dispatch(
+        {
+            "schema_version": 2,
+            "scenario": "oe-upgrade",
+            "app": "kvrocks",
+            "image_name": "kvrocks",
+            "version": "2.16.0",
+            "os_version": "26.03-lts",
+            "domain": "Database",
+            "source_url": "",
+            "mdu_path": "Database/kvrocks",
+            "derive_from": "2.16.0/24.03-lts-sp4",
+            "architectures": ["x86_64"],
+        }
+    )
+
+    report = validate_test_contract(repo=repo, task=task)
+
+    assert report["status"] == "passed"
+    assert report["runtime_test_allowed"] is True
+    assert report["findings"] == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bit and bash")
+def test_oe_upgrade_contract_still_rejects_test_control_assets(tmp_path):
+    from scripts.lib.target_contract import validate_test_contract
+    from scripts.lib.task_spec import TaskSpec
+
+    repo, _ = _repo(tmp_path)
+    tests = repo / "Database" / "kvrocks" / "tests"
+    tests.mkdir(parents=True)
+    entry = tests / "test.sh"
+    entry.write_text("#!/bin/bash\nset -euo pipefail\ntrue\n")
+    entry.chmod(0o755)
+    (tests / "wait_ready.sh").write_text("#!/bin/bash\nexit 0\n")
+    task = TaskSpec.from_workflow_dispatch(
+        {
+            "schema_version": 2,
+            "scenario": "oe-upgrade",
+            "app": "kvrocks",
+            "image_name": "kvrocks",
+            "version": "2.16.0",
+            "os_version": "26.03-lts",
+            "domain": "Database",
+            "source_url": "",
+            "mdu_path": "Database/kvrocks",
+            "derive_from": "2.16.0/24.03-lts-sp4",
+            "architectures": ["x86_64"],
+        }
+    )
+
+    report = validate_test_contract(repo=repo, task=task)
+
+    assert report["status"] == "failed"
+    assert report["runtime_test_allowed"] is False
+    assert any(
+        finding["code"] == "tests.forbidden_control_asset"
         for finding in report["findings"]
     )
 

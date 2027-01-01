@@ -1,4 +1,5 @@
 import subprocess
+import os
 from pathlib import Path
 from unittest import mock
 
@@ -141,3 +142,23 @@ def test_invalid_existing_test_contract_fails(tmp_path):
                 report_path=tmp_path / "reports" / "sanitization.json",
                 evidence_dir=tmp_path / "reports",
             )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bit and bash")
+def test_existing_test_with_legacy_goss_fixtures_is_reused(tmp_path):
+    from scripts.lib.oe_upgrade_test_prep import prepare_upgrade_tests
+
+    repo, _base_sha = _candidate(tmp_path, test=True)
+    tests = repo / "AI" / "kserve" / "agent" / "tests"
+    (tests / "goss.yaml").write_text("port:\n  tcp:6666:\n    listening: true\n")
+    (tests / "goss_wait.yaml").write_text("port:\n  tcp:6666:\n    listening: true\n")
+
+    result = prepare_upgrade_tests(
+        workspace=repo,
+        task=_task(),
+        report_path=tmp_path / "reports" / "sanitization.json",
+        evidence_dir=tmp_path / "reports",
+    )
+
+    assert result.status == "reused-existing"
+    assert result.reused_existing is True
