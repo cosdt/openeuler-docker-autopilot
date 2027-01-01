@@ -48,6 +48,7 @@ def _candidate(
     gate_delivery_allowed=True,
     task=None,
     image_install_mode="",
+    patch_text=None,
 ):
     from scripts.lib.candidate_bundle import CandidateBundle
 
@@ -59,23 +60,26 @@ def _candidate(
     )
     root = tmp_path / "candidate"
     (root / "reports" / "agents").mkdir(parents=True)
-    (root / "changes.patch").write_text(
-        "diff --git a/Database/image-list.yml "
-        "b/Database/image-list.yml\n"
-        "index 1111111..2222222 100644\n"
-        "--- a/Database/image-list.yml\n"
-        "+++ b/Database/image-list.yml\n"
-        "@@ -1 +1,2 @@\n"
-        "+  kvrocks: kvrocks\n"
-        "diff --git "
-        "a/Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile "
-        "b/Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile\n"
-        "new file mode 100644\n"
-        "--- /dev/null\n"
-        "+++ b/Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile\n"
-        "@@ -0,0 +1 @@\n"
-        "+FROM openeuler/openeuler:24.03-lts-sp4\n"
-    )
+    if patch_text is None:
+        (root / "changes.patch").write_text(
+            "diff --git a/Database/image-list.yml "
+            "b/Database/image-list.yml\n"
+            "index 1111111..2222222 100644\n"
+            "--- a/Database/image-list.yml\n"
+            "+++ b/Database/image-list.yml\n"
+            "@@ -1 +1,2 @@\n"
+            "+  kvrocks: kvrocks\n"
+            "diff --git "
+            "a/Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile "
+            "b/Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/Database/kvrocks/2.16.0/24.03-lts-sp4/Dockerfile\n"
+            "@@ -0,0 +1 @@\n"
+            "+FROM openeuler/openeuler:24.03-lts-sp4\n"
+        )
+    else:
+        (root / "changes.patch").write_text(patch_text)
     for architecture in architectures:
         checks = {
             "native_build": True,
@@ -434,6 +438,36 @@ def test_oe_upgrade_pr_content_uses_task_marker_and_declared_architectures(tmp_p
     assert "## 结论" not in content.body
     assert "已验证运行" not in content.body
     assert "候选包 SHA256" not in content.body
+
+
+def test_oe_upgrade_pr_title_uses_detected_dockerfile_install_mode(tmp_path):
+    from scripts.harness.compose_pr import compose_pull_request
+
+    task = _oe_upgrade_task()
+    target = "Database/redis/8.2.1/26.03-lts/Dockerfile"
+    bundle = _candidate(
+        tmp_path,
+        task=task,
+        patch_text=(
+            f"diff --git a/{target} b/{target}\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            f"+++ b/{target}\n"
+            "@@ -0,0 +1,2 @@\n"
+            "+ARG BASE=openeuler/openeuler:24.03-lts-sp4\n"
+            "+RUN curl -fSL --output redis.tar.gz "
+            "https://example.test/releases/download/v8.2.1/redis.tar.gz && "
+            "tar -xzf redis.tar.gz -C /usr/local/bin\n"
+        ),
+    )
+
+    content = compose_pull_request(bundle)
+
+    assert bundle.manifest.install_mode == "binary"
+    assert content.title == (
+        "【自动升级】[kunpeng-install:binary] upgrade redis 8.2.1 "
+        "on openEuler 26.03-lts"
+    )
 
 
 def test_pr_content_hides_internal_fixer_details(tmp_path):

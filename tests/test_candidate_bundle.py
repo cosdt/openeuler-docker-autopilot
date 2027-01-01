@@ -177,6 +177,53 @@ def test_candidate_bundle_rejects_invalid_agent_install_mode(tmp_path):
         )
 
 
+def test_oe_upgrade_manifest_detects_install_mode_from_final_dockerfile(
+    tmp_path,
+):
+    from scripts.lib.candidate_bundle import CandidateBundle
+
+    task = _oe_task()
+    _payload(tmp_path)
+    (tmp_path / "reports/aarch64.json").unlink()
+    (tmp_path / "reports/aarch64.junit.xml").unlink()
+    native = json.loads((tmp_path / "reports/x86_64.json").read_text())
+    native["task_key"] = task.task_key
+    native["checks"]["os_identity"] = True
+    (tmp_path / "reports/x86_64.json").write_text(json.dumps(native))
+    results_path = tmp_path / "reports/results.json"
+    results = json.loads(results_path.read_text())
+    results["task_id"] = task.task_id
+    results["task_key"] = task.task_key
+    results["architectures"] = {"x86_64": results["architectures"]["x86_64"]}
+    results["architectures"]["x86_64"]["checks"]["os_identity"] = True
+    results_path.write_text(json.dumps(results))
+    (tmp_path / "reports/agents/derivation-report.json").write_text(
+        '{"schema_version":1}\n'
+    )
+    target = "Database/redis/8.2.1/26.03-lts/Dockerfile"
+    (tmp_path / "changes.patch").write_text(
+        f"diff --git a/{target} b/{target}\n"
+        "new file mode 100644\n"
+        f"--- /dev/null\n"
+        f"+++ b/{target}\n"
+        "@@ -0,0 +1,2 @@\n"
+        "+ARG BASE=openeuler/openeuler:24.03-lts-sp1\n"
+        "+RUN curl -fSL --output app.tar.gz "
+        "https://example.test/releases/download/v8.2.1/app.tar.gz && "
+        "tar -xzf app.tar.gz -C /usr/local/bin\n"
+    )
+
+    bundle = CandidateBundle.create(
+        tmp_path,
+        task=task,
+        base_sha=BASE_SHA,
+        validated_run_id="123456",
+        request_key="a" * 16,
+    )
+
+    assert bundle.manifest.install_mode == "binary"
+
+
 def test_oe_upgrade_candidate_requires_only_declared_architecture(tmp_path):
     from scripts.lib.candidate_bundle import CandidateBundle
 

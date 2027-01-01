@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from scripts.lib.git_workspace import TargetWorkspace
+from scripts.lib.install_mode import detect_install_mode
 from scripts.lib.task_spec import TaskSpec, TaskSpecError
 from scripts.lib.target_contract import (
     junit_pass_rate as _strict_junit_pass_rate,
@@ -91,10 +92,45 @@ def _architectures(task: TaskSpec) -> tuple[str, ...]:
     )
 
 
-def _image_install_mode(root: Path, task: TaskSpec) -> str:
-    """读取场景一 Image Creator 最终判定的安装方式（source/binary）。"""
-    if task.scenario == "oe-upgrade":
+def _oe_upgrade_dockerfile(root: Path, task: TaskSpec) -> str:
+    if not task.mdu_path or not task.version:
         return ""
+    relative = (
+        f"{task.mdu_path}/{task.version}/{task.os_version}/Dockerfile"
+    )
+    try:
+        patch_text = (root / "changes.patch").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    lines = patch_text.splitlines()
+    collecting = False
+    body: list[str] = []
+    for line in lines:
+        match = re.fullmatch(r"diff --git a/(.+) b/(.+)", line)
+        if match:
+            collecting = match.group(2) == relative
+            continue
+        if not collecting:
+            continue
+        if (
+            line.startswith("+++")
+            or line.startswith("---")
+            or line.startswith("@@")
+            or line.startswith("\\")
+        ):
+            continue
+        if line.startswith("+"):
+            body.append(line[1:])
+    if not body:
+        return ""
+    return "\n".join(body) + "\n"
+
+
+def _image_install_mode(root: Path, task: TaskSpec) -> str:
+    """读取最终 Dockerfile 判定的安装方式（source/binary）。"""
+    if task.scenario == "oe-upgrade":
+        dockerfile = _oe_upgrade_dockerfile(root, task)
+        return detect_install_mode(dockerfile) if dockerfile else "source"
     agents = root / "reports" / "agents"
     for name in (
         "image-creator-precheck-repair.json",
