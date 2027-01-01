@@ -93,13 +93,11 @@ def test_oe_upgrade_dispatch_timer_contract():
     timer = (deploy / "oe-upgrade-dispatch.timer").read_text(encoding="utf-8")
     install = (deploy / "install.sh").read_text(encoding="utf-8")
 
-    assert "OnCalendar=*:0/1" in timer
+    assert "OnCalendar=*:0/5" in timer
     assert "AccuracySec=1s" in timer
     assert "dispatch_oe_upgrade_tasks.yml" in script
     assert "TRACKING_ISSUE_NUMBER" in script
-    assert "TARGET_RUNNING" in script
-    assert "REQUEST_KEY" in script
-    assert "max_running" in script
+    assert "dispatch_limit" in script
     assert "skip_single_arch" in script
     assert "oe-upgrade-dispatch.timer" in install
 

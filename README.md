@@ -664,14 +664,14 @@ python -m pytest tests/test_ci_fix_workflow.py tests/test_ci_gitcode_api.py \
 |--------|------|------|
 | [`dispatch_oe_upgrade_tasks.yml`](.github/workflows/dispatch_oe_upgrade_tasks.yml) | 手动 `workflow_dispatch` | 独立手动派发器：读取跟踪 Issue 或输入的版本/领域，克隆目标仓生成固定 `base_sha` 的任务清单，按列表直接派发 `oe_upgrade_worker.yml`；不运行控制器、不写规划/汇总评论 |
 | [`oe_upgrade_worker.yml`](.github/workflows/oe_upgrade_worker.yml) | 由派发器 `workflow_dispatch` | 单任务执行：prepare（校验并复用既有共享测试 → 确定性生成候选 → 门禁 → x86_64 容器重放）→ replay-aarch64（aarch64 容器重放并修架构差异）→ round-1..4 双架构校验与有界修复 → package-candidate 封存 → deliver 推分支开 PR（关联跟踪 Issue，不因单个 PR 合入关闭整批 Issue）→ finalize 成功/失败都回写 Issue 结果 |
-| [`schedule_oe_upgrade_tasks.yml`](.github/workflows/schedule_oe_upgrade_tasks.yml) | 手动 `workflow_dispatch`（备用入口） | 按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 触发手动派发器 `dispatch_limit=1`，逐个补充新任务；日常并发监控由 hwy2 上的 `oe-upgrade-dispatch.timer` 负责 |
+| [`schedule_oe_upgrade_tasks.yml`](.github/workflows/schedule_oe_upgrade_tasks.yml) | 手动 `workflow_dispatch`（备用入口） | 按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 触发手动派发器 `dispatch_limit=1`，逐个补充新任务；实际每 5 分钟定时由 hwy2 上的 `oe-upgrade-dispatch.timer` 触发 |
 | [`monitor_oe_upgrade_issues.yml`](.github/workflows/monitor_oe_upgrade_issues.yml) | 手动 `workflow_dispatch`（保留） | 旧版活动控制器（会写规划/汇总评论）；场景三日常调度已改走独立手动派发器，不再自动触发 |
 
-**并发监控。** hwy2 上的 `deploy/oe-upgrade-dispatch/oe-upgrade-dispatch.timer` 每分钟检查本活动正在排队/运行的 worker 数量；低于 `TARGET_RUNNING=8` 且没有派发器正在运行时，触发 `dispatch_oe_upgrade_tasks.yml`，按缺口数 `dispatch_limit=deficit`、`max_running=8` 补齐到 8 个并发任务。
+**定时来源。** GitHub Actions `schedule` 的 `*/10` 存在延迟和漏触发，场景三改用 hwy2 上的 `deploy/oe-upgrade-dispatch/oe-upgrade-dispatch.timer`（`OnCalendar=*:0/5`，`AccuracySec=1s`）调用 GitHub API 每 5 分钟派发 `dispatch_oe_upgrade_tasks.yml`（`dispatch_limit=1`）；GitHub 侧不再配置 `schedule`。
 
 **认领与派发分离。** `monitor_auto_upgrade_issues.yml` 扫描到场景三 Issue 后只认领并回评「已认领」，不会自动触发控制器或派发器；后续交付由维护者手动触发 `dispatch_oe_upgrade_tasks.yml`（全部输入留空时按仓库变量 `OE_UPGRADE_TRACKING_ISSUE_NUMBER` 与 Issue 标题/正文解析目标版本和领域）。
 
-**并行与节流调度。** 首次手动触发派发器可用默认 `dispatch_limit=6` 同时启动 6 个任务，之后由 hwy2 上的 `oe-upgrade-dispatch.timer` 维持 8 个并发 worker（缺口若干就补几个，派发器也支持 `max_running` 上限）；每个任务对应一个独立 worker run（`task_display` 唯一并发组）。`skip_single_arch=true` 会仅调度同时支持 `x86_64` 与 `aarch64` 的任务。派发器生成的任务清单写入 `oe-upgrade-dispatch-<run_id>` artifact，后续手动触发可按同一 `base_sha` 复用同一任务列表。
+**并行与节流调度。** 首次手动触发派发器可用默认 `dispatch_limit=6` 同时启动 6 个任务，之后由 hwy2 上的 `oe-upgrade-dispatch.timer` 每 5 分钟补充派发 1 个新任务；每个任务对应一个独立 worker run（`task_display` 唯一并发组）。`skip_single_arch=true` 会仅调度同时支持 `x86_64` 与 `aarch64` 的任务。派发器生成的任务清单写入 `oe-upgrade-dispatch-<run_id>` artifact，后续手动触发可按同一 `base_sha` 复用同一任务列表。
 
 **双架构容器重放。** prepare 阶段在 x86_64 容器里对确定性候选执行 `phase1-replay`，replay-aarch64 在 arm64 容器里对同一份候选再次重放并只修架构差异；只有双架构重放通过后才进入原生 round 校验；仅支持 x86_64 的任务跳过 arm64 重放，直接由 prepare 产出 round-1 候选。
 
@@ -879,7 +879,7 @@ openeuler-docker-images-workflow/
 │   └── upgrade-apps.yml                     # ② 场景二软件清单（人工维护，不遍历目标仓）
 ├── deploy/
 │   ├── auto-upgrade-issue-poll/             # 轮询机上的 5 分钟统一 Issue 监控 timer 与安装脚本
-│   ├── oe-upgrade-dispatch/                 # 轮询机上的场景三并发监控 timer（维持 8 个 worker）与安装脚本
+│   ├── oe-upgrade-dispatch/                 # 轮询机上的场景三 5 分钟定时派发 timer 与安装脚本
 │   └── runner-disk-guard/                   # 轮询机上的 30 分钟磁盘巡检 timer 与安装脚本
 ├── scripts/
 │   ├── harness/

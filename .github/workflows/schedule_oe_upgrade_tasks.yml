@@ -1,7 +1,8 @@
 name: Schedule openEuler Upgrade Tasks
 
-# 手动备用入口：日常由 hwy2 上的 oe-upgrade-dispatch.timer 维持 8 个并发
-# worker，不足时直接触发 dispatch_oe_upgrade_tasks.yml 补齐。
+# 手动备用入口：实际定时由 hwy2 上的 oe-upgrade-dispatch.timer 每 5 分钟直接
+# 派发 dispatch_oe_upgrade_tasks.yml（dispatch_limit=1）；GitHub Actions schedule
+# 延迟/漏触发问题较多，不再作为定时来源。
 on:
   workflow_dispatch:
     inputs:
