@@ -140,6 +140,11 @@ class MirrorProbeTest(unittest.TestCase):
             "repodata/abc-primary.xml.zst",
         )
 
+    def test_required_repos_cover_everything_epol_and_update(self) -> None:
+        self.assertIn("everything", mirror.PROBE_REQUIRED_REPOS)
+        self.assertIn("EPOL/main", mirror.PROBE_REQUIRED_REPOS)
+        self.assertIn("update", mirror.PROBE_REQUIRED_REPOS)
+
 
 class ContainerRewriteTest(unittest.TestCase):
     def test_rewrite_script_replaces_candidate_roots_and_disables_metalink(

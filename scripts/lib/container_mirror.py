@@ -78,6 +78,17 @@ def repo_repomd_path(os_version: str, arch: str) -> str:
     )
 
 
+# openEuler base images have these repositories enabled and packages such as
+# GeoIP-devel live in ``everything``.  A mirror that only carries OS/EPOL is
+# therefore not a complete replacement: switching to it silently loses packages
+# (the image's skip_if_unavailable hides the 404 until yum install fails).
+PROBE_REQUIRED_REPOS: tuple[str, ...] = (
+    "everything",
+    "EPOL/main",
+    "update",
+)
+
+
 def mirror_repomd_url(root: str, os_version: str, arch: str) -> str:
     return root.rstrip("/") + repo_repomd_path(os_version, arch)
 
@@ -149,6 +160,29 @@ def _probe_mirror(
         return MirrorProbe(root, False, error=f"{type(error).__name__}: {error}")
     if status < 200 or status >= 300 or not body:
         return MirrorProbe(root, False, status, error="empty or non-2xx repomd")
+
+    missing_repos: list[str] = []
+    for repo in PROBE_REQUIRED_REPOS:
+        repo_url = (
+            root.rstrip("/")
+            + f"/{repo_dir_name(os_version)}/{repo}/{arch}/repodata/repomd.xml"
+        )
+        try:
+            with _open_with_dns_retry(repo_url, timeout) as response:
+                repo_status = int(getattr(response, "status", 200) or 200)
+                repo_body = response.read(1024)
+        except Exception:  # noqa: BLE001 - missing repo disqualifies the mirror
+            missing_repos.append(repo)
+            continue
+        if repo_status < 200 or repo_status >= 300 or not repo_body:
+            missing_repos.append(repo)
+    if missing_repos:
+        return MirrorProbe(
+            root,
+            False,
+            status,
+            error="missing repos: " + ", ".join(missing_repos),
+        )
 
     primary = _primary_href(body)
     if not primary:
