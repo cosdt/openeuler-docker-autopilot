@@ -346,19 +346,14 @@ def test_write_agent_uses_pinned_model_and_scoped_permissions(tmp_path):
 
     assert result.payload["success"] is True
     call = runner.calls[0]
-    assert call["command"][:8] == [
+    assert call["command"][:7] == [
         str(executable),
         "run",
-        "-",
         "--model",
         "gateway/deepseek-v4-pro",
         "--format",
         "json",
         "--auto",
-    ]
-    assert call["command"][-2:] == [
-        "--dir",
-        str(workspace),
     ]
     assert call["prompt"] == "Create the task-scoped image files."
     assert "--continue" not in call["command"]
@@ -407,14 +402,11 @@ def test_run_agent_sends_large_prompt_via_file_and_stdin(tmp_path):
     assert call["command"] == [
         str(executable),
         "run",
-        "-",
         "--model",
         "gateway/deepseek-v4-pro",
         "--format",
         "json",
         "--auto",
-        "--dir",
-        str(workspace),
     ]
     assert "OE_AGENT_PROMPT_FILE" in call["env"]
 
@@ -894,7 +886,7 @@ def test_contract_failure_uses_one_tool_free_same_session_recovery(tmp_path):
     assert result.payload == payload
     assert len(runner.calls) == 2
     recovery = runner.calls[1]
-    assert recovery["command"][:3] == [str(executable), "run", "-"]
+    assert recovery["command"][:3] == [str(executable), "run", "--session"]
     assert recovery["command"][recovery["command"].index("--session") + 1] == session_id
     assert "--auto" not in recovery["command"]
     assert "Review the testcases." not in recovery["command"]

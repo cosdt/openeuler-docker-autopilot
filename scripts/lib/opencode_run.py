@@ -4,7 +4,7 @@ opencode 调用统一封装 - Python 版本
 参考 portal-workflow 实现
 
 关键工程要点:
-  1. 用 bash + 真实管道喂 prompt: cat $promptFile | opencode run - ...
+  1. 用 bash + 真实管道喂 prompt: cat $promptFile | opencode run ...
   2. stdbuf -oL -eL: 强制行缓冲，workflow 日志实时可见
   3. stdout/stderr 由读取线程实时转发到 workflow log 与 log file
      （早期用 communicate() 会缓冲到进程退出，构建类任务几十分钟内日志全空）
@@ -35,7 +35,7 @@ DEFAULT_MODEL = ai_provider.model()
 # 统一由 scripts/lib/ai_provider.py 解析。
 DEFAULT_PROVIDER_ID = ai_provider.provider_id()
 DEFAULT_AGENT = 'build'
-DEFAULT_EXTRA_RAW = '--dangerously-skip-permissions'
+DEFAULT_EXTRA_RAW = '--auto'
 DEFAULT_TIMEOUT = ai_provider.timeout_ms()
 
 
@@ -184,7 +184,7 @@ def run_opencode(
     
     opencode_bin = os.getenv('OPENCODE_BIN', 'opencode')
     extra_args = extra_args_raw.split() if extra_args_raw else []
-    opencode_args = ['run', '-', '--model', model, '--agent', agent] + extra_args
+    opencode_args = ['run', '--model', model, '--agent', agent] + extra_args
     
     # 组装 bash 命令
     # stdbuf 行缓冲 → workflow 日志实时可见

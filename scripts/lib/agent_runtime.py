@@ -769,14 +769,11 @@ def run_agent(
     command = [
         str(executable),
         "run",
-        "-",
         "--model",
         model_name,
         "--format",
         "json",
         "--auto",
-        "--dir",
-        str(workspace),
     ]
     prompt_file = _write_prompt_file(prompt)
     env = {
@@ -873,15 +870,12 @@ def run_agent(
         recovery_command = [
             str(executable),
             "run",
-            "-",
             "--session",
             session_id,
             "--model",
             MODEL,
             "--format",
             "json",
-            "--dir",
-            str(workspace),
         ]
         recovery_env = dict(env)
         recovery_env["OE_AGENT_PROMPT_FILE"] = str(recovery_file)
