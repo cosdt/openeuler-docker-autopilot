@@ -39,20 +39,20 @@
       }
     },
     "opencode": {
-      "version": "1.18.8",
+      "version": "2.7.0",
       "binary": "opencode",
       "assets": {
         "x86_64": {
-          "url": "https://github.com/anomalyco/opencode/releases/download/v1.18.8/opencode-linux-x64.tar.gz",
+          "url": "https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-x64.tar.gz",
           "format": "tar.gz",
-          "sha256": "b72014b8b53427fdb5a628d2433569ee7ccd289bd5c4490636064b24791c1305",
-          "binary_sha256": "8179ed5ef819eb5a11310ceeb7a4e30e2ecbf29b1486ea06531f8b8375003972"
+          "sha256": "da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60",
+          "binary_sha256": "bf3ddd8cf109662af4653847461b6e557dc3cf5b1595af72bfea8dbc837f9f6a"
         },
         "aarch64": {
-          "url": "https://github.com/anomalyco/opencode/releases/download/v1.18.8/opencode-linux-arm64.tar.gz",
+          "url": "https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-arm64.tar.gz",
           "format": "tar.gz",
-          "sha256": "3e1b4f3bd12764c911f9211910608f85429b6209900a662c7ed27196c9033b93",
-          "binary_sha256": "cbda492128e61f48466aeb8c2d0a1f4bc457a453e5fb58ca4b4503314bf12d21"
+          "sha256": "15ed34ebf68256a86b808ccbd99d32e9ab654186487c06d8199acb662edb498a",
+          "binary_sha256": "e29b27b0ac43d013952c163ad1162c5fed9cf1f5155ecb4dfa66bc3d4321458e"
         }
       }
     }
